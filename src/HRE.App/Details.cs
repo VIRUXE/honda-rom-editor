@@ -55,7 +55,7 @@ public static class Details {
     public const string SupportedRomsUrl = "https://github.com/VIRUXE/honda-rom-editor/wiki/Supported-ROMs";
 
     /// <summary>What can be done in the cells of a table, said under them: the keys are not to be guessed.</summary>
-    public const string GridHelp = "Move with the arrow keys; hold Shift to select more cells. Type a number and press Enter to change the selected cells, or press + and - to raise and lower them a step. Ctrl+C copies, Ctrl+V pastes.";
+    public const string GridHelp = "Move with the arrow keys; hold Shift to select more cells. Type a number and press Enter to change the selected cells, or press + and - to raise and lower them a step, Page Up and Page Down for a larger step. Ctrl+E sets them, adds to them or changes them by a percentage. Ctrl+C copies, Ctrl+V pastes. The right mouse button shows all of these.";
 
     /// <summary>
     /// What the two pictures of a table show and what can be done in them, said under the keys of

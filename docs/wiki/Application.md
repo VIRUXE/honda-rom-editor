@@ -56,9 +56,14 @@ A table's page starts with its cells, and they take the keyboard focus when the 
 | Select more cells | Hold Shift while moving, or drag with the mouse. Ctrl+A selects all. Ctrl with a click adds single cells |
 | Change the selected cells | Type a number and press Enter. Esc leaves them as they were. F2 changes the number that is there |
 | Raise or lower them | + and -. Each press is one step, the smallest change the cell can take |
+| Raise or lower them more | Page Up and Page Down. Each press is the larger step of the table: one degree in an ignition table, two percent of each cell in a fuel table and the others. A cell always moves at least one step |
+| Set them, add to them or change them by a percentage | **Edit > Change selected cells...** (Ctrl+E). Choose one of the three ways, type the amount and press Enter. A negative amount takes away; a percentage may have decimals. The window opens on a percentage for fuel and on an amount for ignition |
 | Copy and paste | Ctrl+C and Ctrl+V. What is copied is text, one line per row with tabs between values, so it goes to and from a spreadsheet. One copied number is pasted into every selected cell; a block is laid down from the top left selected cell |
+| See all of these | The right mouse button, or the menu key, on the cells. A right click on a cell outside the selection selects that cell first |
 
 A number may be typed with a point or with a comma as its decimal mark. It is stored as the nearest value the cell can hold; a number that is too large or too small becomes the largest or the smallest the cell can hold, and the line under the cells says so. That line says what the last action did.
+
+A change of many cells at once says what it came to after each cell was rounded to what it can hold, when that differs from what was asked: "Changed 12 cells by +4 percent. After rounding to what a cell holds, they changed by +3.6 to +4.4 percent." Cells that could not go as far as asked are counted: "2 cells stopped at the end of what they can hold." A percentage is of the size of each value, so plus raises a negative value too.
 
 While a number is being typed, + and - are part of the number. To type a negative number, press F2 first.
 
@@ -107,7 +112,7 @@ As in a table, a point or a comma may be typed as the decimal mark, the number i
 
 ## Undo and redo
 
-Every change is one step: typing a value into one cell or into fifty, a press of + or -, a paste, a new value of a setting. **Edit > Undo** (Ctrl+Z) takes the last step back and **Edit > Redo** (Ctrl+Y) makes it again; both name the step in the menu ("Undo Change Fuel Map (Low Cam)"). The steps go back to the moment the file was opened, and saving does not end them. What the command did is written on the line under the cells or the field.
+Every change is one step: typing a value into one cell or into fifty, a press of + or - or of Page Up or Page Down, a change from the change window, a paste, a new value of a setting. **Edit > Undo** (Ctrl+Z) takes the last step back and **Edit > Redo** (Ctrl+Y) makes it again; both name the step in the menu ("Undo Change Fuel Map (Low Cam)"). The steps go back to the moment the file was opened, and saving does not end them. What the command did is written on the line under the cells or the field.
 
 While a number is being typed into a cell, Ctrl+Z takes back the typing, not the last step.
 
@@ -151,10 +156,11 @@ Every value on a page is a field that can be reached with Tab, selected and copi
 | Ctrl+O, Ctrl+W | Open a file, close it |
 | Ctrl+S, Ctrl+Shift+S | Save; save as another file |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
+| Ctrl+E | Change the selected cells of a table: set, add or percent |
 | F6, Shift+F6 | Moves between the list and the page |
 | Tab, Shift+Tab | Moves through the cells, the pictures, the fields and the buttons of the page, and to the divider, which the arrow keys move |
-| Page Up, Page Down, Ctrl+Home, Ctrl+End | Scroll the page. In the cells of a table they move between cells |
-| Arrow keys, Shift, a number, Enter, Esc, F2, +, -, Ctrl+A, Ctrl+C, Ctrl+V | In the cells of a table: see [The cells of a table](#the-cells-of-a-table) |
+| Page Up, Page Down, Ctrl+Home, Ctrl+End | Scroll the page. In the cells of a table Page Up and Page Down raise and lower the selected cells by the larger step, and Ctrl+Home and Ctrl+End move between cells |
+| Arrow keys, Shift, a number, Enter, Esc, F2, +, -, Page Up, Page Down, Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+E | In the cells of a table: see [The cells of a table](#the-cells-of-a-table) |
 | Arrow keys, Home | In the surface of a table: turn and tilt it, and bring back the view it starts with |
 | Arrow keys, Ctrl with left and right, Esc | In the graph of a table: see [The surface and the graph](#the-surface-and-the-graph) |
 | A number, Enter, the up and down arrow keys | In the field of a setting: see [A setting](#a-setting) |

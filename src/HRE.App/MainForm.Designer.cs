@@ -26,6 +26,10 @@ partial class MainForm {
         this.editMenu = new System.Windows.Forms.ToolStripMenuItem();
         this.undoItem = new System.Windows.Forms.ToolStripMenuItem();
         this.redoItem = new System.Windows.Forms.ToolStripMenuItem();
+        this.editSeparator = new System.Windows.Forms.ToolStripSeparator();
+        this.changeCellsItem = new System.Windows.Forms.ToolStripMenuItem();
+        this.raiseMoreItem = new System.Windows.Forms.ToolStripMenuItem();
+        this.lowerMoreItem = new System.Windows.Forms.ToolStripMenuItem();
         this.viewMenu = new System.Windows.Forms.ToolStripMenuItem();
         this.technicalItem = new System.Windows.Forms.ToolStripMenuItem();
         this.viewSeparator = new System.Windows.Forms.ToolStripSeparator();
@@ -141,7 +145,11 @@ partial class MainForm {
         //
         this.editMenu.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.undoItem,
-            this.redoItem});
+            this.redoItem,
+            this.editSeparator,
+            this.changeCellsItem,
+            this.raiseMoreItem,
+            this.lowerMoreItem});
         this.editMenu.Name = "editMenu";
         this.editMenu.Text = "&Edit";
         //
@@ -160,6 +168,34 @@ partial class MainForm {
         this.redoItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Y)));
         this.redoItem.Text = "&Redo";
         this.redoItem.Click += new System.EventHandler(this.RedoItem_Click);
+        //
+        // editSeparator
+        //
+        this.editSeparator.Name = "editSeparator";
+        //
+        // changeCellsItem
+        //
+        this.changeCellsItem.AccessibleDescription = "Set the selected cells to a value, add to them, or change them by a percentage";
+        this.changeCellsItem.Name = "changeCellsItem";
+        this.changeCellsItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.E)));
+        this.changeCellsItem.Text = "&Change selected cells...";
+        this.changeCellsItem.Click += new System.EventHandler(this.ChangeCellsItem_Click);
+        //
+        // raiseMoreItem
+        //
+        this.raiseMoreItem.AccessibleDescription = "Raise the selected cells by the larger step of the table";
+        this.raiseMoreItem.Name = "raiseMoreItem";
+        this.raiseMoreItem.ShortcutKeyDisplayString = "Page Up";
+        this.raiseMoreItem.Text = "Raise by a &larger step";
+        this.raiseMoreItem.Click += new System.EventHandler(this.RaiseMoreItem_Click);
+        //
+        // lowerMoreItem
+        //
+        this.lowerMoreItem.AccessibleDescription = "Lower the selected cells by the larger step of the table";
+        this.lowerMoreItem.Name = "lowerMoreItem";
+        this.lowerMoreItem.ShortcutKeyDisplayString = "Page Down";
+        this.lowerMoreItem.Text = "Lo&wer by a larger step";
+        this.lowerMoreItem.Click += new System.EventHandler(this.LowerMoreItem_Click);
         //
         // viewMenu
         //
@@ -385,6 +421,10 @@ partial class MainForm {
     private System.Windows.Forms.ToolStripMenuItem editMenu;
     private System.Windows.Forms.ToolStripMenuItem undoItem;
     private System.Windows.Forms.ToolStripMenuItem redoItem;
+    private System.Windows.Forms.ToolStripSeparator editSeparator;
+    private System.Windows.Forms.ToolStripMenuItem changeCellsItem;
+    private System.Windows.Forms.ToolStripMenuItem raiseMoreItem;
+    private System.Windows.Forms.ToolStripMenuItem lowerMoreItem;
     private System.Windows.Forms.ToolStripMenuItem viewMenu;
     private System.Windows.Forms.ToolStripMenuItem technicalItem;
     private System.Windows.Forms.ToolStripSeparator viewSeparator;

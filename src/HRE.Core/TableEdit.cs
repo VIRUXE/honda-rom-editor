@@ -5,6 +5,31 @@ namespace HRE.Core;
 /// <summary>A cell of a table.</summary>
 public readonly record struct CellRef(int Row, int Col);
 
+/// <summary>How a change of several cells at once works on each of them.</summary>
+public enum ChangeMode {
+    /// <summary>Every cell is set to the amount.</summary>
+    Set,
+
+    /// <summary>The amount is added to what every cell shows; a negative amount takes away.</summary>
+    Add,
+
+    /// <summary>Every cell changes by the amount, in percent of what it shows.</summary>
+    Percent,
+}
+
+/// <summary>
+/// The larger step of a kind of table, which Page Up and Page Down take: an amount in what the
+/// cells show (ignition in degrees), or a percentage of each cell (fuel).
+/// </summary>
+public readonly record struct LargeStep(ChangeMode Mode, float Amount, string Words);
+
+/// <summary>
+/// What a change of several cells did, after each was rounded to what it can hold. Least and
+/// Most are what the cells show after a Set, by how much they changed after an Add, and by how
+/// many percent after a Percent (cells that showed zero have no percentage and are left out).
+/// </summary>
+public readonly record struct ChangeOutcome(int Changed, int AtEnd, float Least, float Most);
+
 /// <summary>
 /// Table cells as the user reads and writes them: the text of a cell, the number a text stands
 /// for, and the byte writes that set, raise, lower or paste cells. Values are in display units;
@@ -93,6 +118,75 @@ public static class TableEdit {
         return writes;
     }
 
+    /// <summary>
+    /// The byte writes that change every one of <paramref name="cells"/> by <paramref name="percent"/>
+    /// percent of what it shows (a negative percentage takes away). Each cell lands on the nearest value it can hold.
+    /// </summary>
+    public static List<(int Address, byte Value)> Percent(RomImage image, ParamDef def, IEnumerable<CellRef> cells, float percent) {
+        var writes = new List<(int, byte)>();
+        foreach (var cell in cells) AddSet(writes, image, def, cell, Target(image, def, cell, ChangeMode.Percent, percent));
+        return writes;
+    }
+
+    /// <summary>The byte writes of a change of <paramref name="cells"/> in the given way.</summary>
+    public static List<(int Address, byte Value)> Change(RomImage image, ParamDef def, IReadOnlyCollection<CellRef> cells, ChangeMode mode, float amount) => mode switch {
+        ChangeMode.Set => Set(image, def, cells, amount),
+        ChangeMode.Add => Add(image, def, cells, amount),
+        ChangeMode.Percent => Percent(image, def, cells, amount),
+        _ => throw new ArgumentOutOfRangeException(nameof(mode)),
+    };
+
+    /// <summary>
+    /// What a change did to <paramref name="cells"/>, from the image before it to the image after
+    /// it: how many cells changed, how many could not go as far as asked because a cell holds no
+    /// more (or no less), and the range of what came out once each was rounded to what it can hold.
+    /// </summary>
+    public static ChangeOutcome Outcome(RomImage before, RomImage after, ParamDef def, IReadOnlyCollection<CellRef> cells, ChangeMode mode, float amount) {
+        var (changed, atEnd, least, most) = (0, 0, float.MaxValue, float.MinValue);
+        foreach (var cell in cells) {
+            var (was, now) = (ParamAccess.CellDisplay(before, def, cell.Row, cell.Col), ParamAccess.CellDisplay(after, def, cell.Row, cell.Col));
+            if (ParamAccess.Cell(before, def, cell.Row, cell.Col) != ParamAccess.Cell(after, def, cell.Row, cell.Col)) changed++;
+            if (!Fits(before, def, cell.Col, Target(before, def, cell, mode, amount))) atEnd++;
+            float? measure = mode switch {
+                ChangeMode.Set => now,
+                ChangeMode.Add => now - was,
+                _ => was == 0f ? null : (now - was) / MathF.Abs(was) * 100f,
+            };
+            if (measure is { } m) (least, most) = (MathF.Min(least, m), MathF.Max(most, m));
+        }
+        return least == float.MaxValue ? new ChangeOutcome(changed, atEnd, 0f, 0f) : new ChangeOutcome(changed, atEnd, least, most);
+    }
+
+    /// <summary>
+    /// The larger step of a table: one degree for ignition, 0.02 for a table in lambda, and two
+    /// percent of each cell for fuel and the rest. Temperatures ("°C") are not ignition.
+    /// </summary>
+    public static LargeStep LargeStepOf(ParamDef def) {
+        var unit = def.Unit.Trim();
+        if (unit == "°" || unit.Contains("TDC", StringComparison.Ordinal)) return new LargeStep(ChangeMode.Add, 1f, "1 degree");
+        if (unit is "λ" || unit.Equals("lambda", StringComparison.OrdinalIgnoreCase)) return new LargeStep(ChangeMode.Add, 0.02f, "0.02 lambda");
+        return new LargeStep(ChangeMode.Percent, 2f, "2 percent");
+    }
+
+    /// <summary>
+    /// The byte writes that raise (<paramref name="direction"/> 1) or lower (-1) every one of
+    /// <paramref name="cells"/> by the larger step of the table. A cell moves at least the single
+    /// step of <see cref="Step"/>, so a small value still changes by a percentage.
+    /// </summary>
+    public static List<(int Address, byte Value)> StepLarge(RomImage image, ParamDef def, IEnumerable<CellRef> cells, int direction) {
+        var step = LargeStepOf(def);
+        var single = Conversions.Rises(def.Conversion, def.Scale) ? direction : -direction;
+        var writes = new List<(int, byte)>();
+        foreach (var cell in cells) {
+            var target = Target(image, def, cell, step.Mode, direction * step.Amount);
+            if (Stored(image, def, cell.Col, target) is null) continue;
+            var (now, raw) = (ParamAccess.Cell(image, def, cell.Row, cell.Col), Raw(image, def, cell.Col, target));
+            if (raw == now) raw = Math.Clamp(now + single, 0, ParamAccess.CellMax(def));
+            writes.AddRange(ParamAccess.CellWrites(def, cell.Row, cell.Col, raw));
+        }
+        return writes;
+    }
+
     /// <summary>What a cell of column <paramref name="col"/> shows once it is set to <paramref name="display"/>: the nearest value it can hold.</summary>
     public static float Nearest(RomImage image, ParamDef def, int col, float display) =>
         def.Display(Raw(image, def, col, display) * ParamAccess.ColumnFactor(image, def, col));
@@ -158,6 +252,19 @@ public static class TableEdit {
             }
         }
         return (writes, count);
+    }
+
+    /// <summary>
+    /// What a change asks a cell to show, before it is rounded to what the cell can hold. A
+    /// percentage is of the size of the value, so that plus is up for a negative value too.
+    /// </summary>
+    private static float Target(RomImage image, ParamDef def, CellRef cell, ChangeMode mode, float amount) {
+        var shown = ParamAccess.CellDisplay(image, def, cell.Row, cell.Col);
+        return mode switch {
+            ChangeMode.Set => amount,
+            ChangeMode.Add => shown + amount,
+            _ => shown + MathF.Abs(shown) * amount / 100f,
+        };
     }
 
     /// <summary>What a cell would have to store to show <paramref name="display"/>, unrounded; null when nothing it stores changes what it shows.</summary>
