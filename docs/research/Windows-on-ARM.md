@@ -14,6 +14,12 @@ dotnet publish src/HRE.App/HRE.App.csproj -c Release -r win-arm64 --no-self-cont
 
 The `HondaRomEditor.exe` this writes has the machine type `0xAA64` (ARM64) in its PE header. The assemblies beside it (`HRE.Core`, `HRE.Definitions`, `Tomlyn`) are managed code with no native part.
 
+Only the launcher, `HondaRomEditor.exe`, differs between the two architectures: it is a small native program that finds the .NET runtime of its own architecture. The x64 launcher on an ARM64 machine runs by emulation and needs the x64 runtime installed. A release that is native on both therefore publishes twice, once with `-r win-x64` and once with `-r win-arm64`, from the same projects.
+
+## The decision
+
+x64 is the main target: it is what the editor is built, tested and pictured on. ARM64 is supported beside it, as a second publish of the same code, and no project is tied to an architecture.
+
 ## The serial port
 
 `HRE.Comms` uses the `System.IO.Ports` package, version 11.0.0. On Windows the package gives one managed assembly, `runtimes/win/lib/net11.0/System.IO.Ports.dll`, with no file per architecture: it calls the Windows serial API directly. The native helper the package depends on (`runtime.native.System.IO.Ports`) is for the Unix builds only. So the serial link needs nothing extra on ARM64.
