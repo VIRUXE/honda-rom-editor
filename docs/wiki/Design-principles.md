@@ -64,7 +64,7 @@ Editing and saving:
 
 ## Look
 
-- True black, light text, and Honda red as the one accent: the main button of a page and the selection. Red is never text: it is too faint on black.
+- True black, light text, and Honda red as the one accent, used sparingly: the main button of a page and the thin bar of the selected row. Fills of selections and highlighted menu items are neutral grey. Red is never text: it is too faint on black.
 - A page is one reading column, no wider than is comfortable to read, starting at the top left.
 - Notices stand on a slightly lighter card with a coloured edge and a symbol: information, good, warning, problem.
 - Symbols come from the icon font of Windows; they follow the text size and the colour around them. No emoji.
