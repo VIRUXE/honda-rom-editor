@@ -30,6 +30,8 @@ public sealed class PageView : Panel {
     private TableSurface? surface;
     private SettingBox? setting;
     private SwitchBox? switchBox;
+    private NotesBox? notesBox;
+    private ThemedCheckBox? notesPlace;
     private Label? note;
     private bool arranging;
 
@@ -59,6 +61,9 @@ public sealed class PageView : Panel {
     /// <summary>The table or the setting on the page has something to tell: what an action did, or why it did nothing.</summary>
     public event Action<string>? Announced;
 
+    /// <summary>The choice of keeping the notes in a file beside the ROM was ticked (true) or cleared.</summary>
+    public event Action<bool>? NotesPlaceChanged;
+
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public DetailPage? Page {
         get => page;
@@ -83,6 +88,12 @@ public sealed class PageView : Panel {
 
     /// <summary>The check box of the switch on the page; null when the page shows no switch.</summary>
     public SwitchBox? Switch => switchBox;
+
+    /// <summary>The field of the notes; null when the page is not that of the notes.</summary>
+    public NotesBox? Notes => notesBox;
+
+    /// <summary>The choice of keeping the notes in a file beside the ROM; null when the page is not that of the notes.</summary>
+    public CheckBox? NotesPlace => notesPlace;
 
     /// <summary>
     /// Writes what an action did on the line under the table or the setting, for those who do not
@@ -153,16 +164,21 @@ public sealed class PageView : Panel {
         var keptGrid = Page?.Blocks.OfType<PageBlock.Grid>().FirstOrDefault() is { } table && this.grid is { } grid && ReferenceEquals(grid.Document, table.Document) && grid.Param == table.Def ? grid : null;
         var keptSetting = Page?.Blocks.OfType<PageBlock.Setting>().FirstOrDefault() is { } value && setting is { } box && ReferenceEquals(box.Document, value.Document) && box.Def == value.Def ? box : null;
         var keptSwitch = Page?.Blocks.OfType<PageBlock.Switch>().FirstOrDefault() is { } flag && switchBox is { } check && ReferenceEquals(check.Document, flag.Document) && check.Def == flag.Def ? check : null;
+        // So do the notes, with what is selected in them; the choice of where they are kept goes with them.
+        var keptNotes = Page?.Blocks.OfType<PageBlock.Notes>().FirstOrDefault() is { } notesBlock && notesBox is { } written && ReferenceEquals(written.Document, notesBlock.Document) ? written : null;
+        var keptPlace = keptNotes is null ? null : notesPlace;
         // What the line under it said last stays too.
         var said = keptGrid is not null || keptSetting is not null || keptSwitch is not null ? note?.Text ?? "" : "";
         // The pictures of a table stay with its cells: the surface is as it was turned.
         if (keptGrid is null) (graph, surface) = (null, null);
         foreach (var old in Controls.Cast<Control>().ToArray()) {
-            if (old != keptGrid && old != keptSetting && old != keptSwitch && old != graph && old != surface) old.Dispose();
+            if (old != keptGrid && old != keptSetting && old != keptSwitch && old != keptNotes && old != keptPlace && old != graph && old != surface) old.Dispose();
         }
         this.grid = keptGrid;
         setting = keptSetting;
         switchBox = keptSwitch;
+        notesBox = keptNotes;
+        notesPlace = keptPlace;
         note = null;
         parts.Clear();
         titleFont?.Dispose();
@@ -202,6 +218,9 @@ public sealed class PageView : Panel {
                     case PageBlock.Switch onOff:
                         AddSwitch(onOff);
                         break;
+                    case PageBlock.Notes notes:
+                        AddNotes(notes);
+                        break;
                 }
             }
             if (page.Blocks.Any(b => b is PageBlock.Section { Technical: true })) {
@@ -239,8 +258,8 @@ public sealed class PageView : Panel {
             Keys.Control | Keys.Home => -int.MaxValue / 2,
             _ => 0,
         };
-        // In the table these keys move between cells, and the page follows the cell.
-        if (step == 0 || grid?.ContainsFocus == true) return base.ProcessCmdKey(ref msg, keyData);
+        // In the table these keys move between cells, and the page follows the cell; in the notes they move in the text.
+        if (step == 0 || grid?.ContainsFocus == true || notesBox?.Focused == true) return base.ProcessCmdKey(ref msg, keyData);
         AutoScrollPosition = new Point(0, Math.Max(0, -AutoScrollPosition.Y + step));
         return true;
     }
@@ -523,6 +542,42 @@ public sealed class PageView : Panel {
             return Em(0.8f) + box.Height + Em(0.4f) + noteHeight;
         });
         AddText(Details.SwitchHelp, null, DarkTheme.TextDim, 0.2f);
+    }
+
+    /// <summary>
+    /// The notes: a field as wide as the reading column and about as tall as the view, what they
+    /// are for under it, then the choice of where they are kept and what that means.
+    /// </summary>
+    private void AddNotes(PageBlock.Notes block) {
+        if (notesBox is null) {
+            notesBox = new NotesBox(block.Document);
+            Controls.Add(notesBox);
+            notesPlace = new ThemedCheckBox { Text = "Keep the notes in a separate file beside the ROM file", UseMnemonic = false, Checked = block.Beside };
+            notesPlace.AccessibleName = notesPlace.Text;
+            notesPlace.CheckedChanged += (_, _) => {
+                NotesPlaceChanged?.Invoke(notesPlace.Checked);
+                Announced?.Invoke(notesPlace.Checked ? $"The notes will be kept in {Path.GetFileName(block.SideFile)} from the next save" : "The notes will be kept in the ROM file from the next save");
+            };
+            Controls.Add(notesPlace);
+        }
+        var (box, place) = (notesBox, notesPlace!);
+        box.ApplyTheme();
+        place.ApplyTheme();
+        Controls.SetChildIndex(box, Controls.Count - 1);
+        parts.Add((x, y, width) => {
+            // Room to write in, with what is said under the field still in view; never less than a few lines.
+            var lines = Math.Max(6, (ClientSize.Height - Em(17f)) / Font.Height);
+            box.SetBounds(x, y + Em(0.8f), width, lines * Font.Height + Em(0.6f));
+            return Em(0.8f) + box.Height;
+        });
+        AddText(Details.NotesHelp, null, DarkTheme.TextDim, 0.4f);
+        Controls.SetChildIndex(place, Controls.Count - 1);
+        parts.Add((x, y, width) => {
+            var size = place.GetPreferredSize(new Size(width, 0));
+            place.SetBounds(x, y + Em(1.1f), Math.Min(size.Width, width), size.Height);
+            return Em(1.1f) + place.Height;
+        });
+        AddText(Details.NotesPlaceHelp(block.SideFile), null, DarkTheme.TextDim, 0.2f);
     }
 
     /// <summary>Scrolls the page so that the cell the keyboard is on is in view.</summary>

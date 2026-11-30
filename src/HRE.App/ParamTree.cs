@@ -2,6 +2,9 @@ using HRE.Core;
 
 namespace HRE.App;
 
+/// <summary>A page of the list that is neither a table, a setting nor a group.</summary>
+public enum ListPage { Notes }
+
 /// <summary>One category of the parameter tree and the parameters under it.</summary>
 public sealed record ParamCategory(string Name, IReadOnlyList<ParamDef> Params);
 

@@ -37,11 +37,12 @@ Opening never changes the file. When the ROM that is open has changes that are n
 
 ## The list
 
-**Overview** comes first; under it the groups (Fuel, Ignition) with their tables and settings, in the order the description of the ROM gives them. The groups are always open. Pointing at an entry shows what it is.
+**Overview** comes first, then **Notes**; under them the groups (Fuel, Ignition) with their tables and settings, in the order the description of the ROM gives them. The groups are always open. Pointing at an entry shows what it is.
 
 | Selected | The page shows |
 |---|---|
-| Overview | What kind of ROM the file was recognised as; whether its checksum is correct, with what a checksum is; its size; what it holds, group by group; its add-ons and whether each is on |
+| Overview | What kind of ROM the file was recognised as; whether its checksum is correct, with what a checksum is; its size; what it holds, group by group; its add-ons and whether each is on; the first line of the notes |
+| Notes | What you wrote about this tune, in a field to write in: see [Notes](#notes) |
 | A group | Its tables and settings, each with its description |
 | A table | Its cells, to read and to change, straight under its name. Beside them, or under them in a narrow window, the table as a surface and as a graph. Under them: the keys that work in the cells; what the table is, in a sentence; what its rows and columns stand for, how many steps each has and from where to where they run; the range of its values; whether the engine computer uses it with VTEC on or off |
 | A setting | Its value in a field, to read and to change, with its unit beside it. Under it: the keys that work in the field; what the setting is; from where to where it can be set, and in which steps. A value the ROM's description marks as fixed is shown, not offered for change |
@@ -119,11 +120,25 @@ A setting is a single value, such as a rev limit. Its page starts with the value
 
 As in a table, a point or a comma may be typed as the decimal mark, the number is stored as the nearest step, and a number outside what the setting can be becomes the nearest it can be; the line under the field says so. A screen reader reads the field as the name of the setting, its value, and the smallest and largest it can be.
 
+## Notes
+
+**Notes** in the list, or **View > Notes** (Ctrl+Shift+N), opens a page to write down what the tune is for: the car, the parts fitted, what was changed and why, with the date. Enter starts a new line and Tab leaves the field. The notes count as a change: the title bar says "(changes not saved)" and saving saves them with the ROM. Ctrl+Z in the field takes back the last typing; the notes are not steps of **Edit > Undo**.
+
+Example: "B16A2, 310 cc injectors, 3 bar MAP sensor, 0.5 bar boost. 12 March: raised rev limit to 8400. 20 March: 2 degrees less ignition above 6000 rpm after knock on the dyno."
+
+Where the notes are kept:
+
+- Normally at the end of the ROM file, after the ROM. A chip programmer writes the first 32 KB, as much as the chip holds, so the notes never reach the chip, and the engine computer never sees them. The ROM is not changed by them: its checksum and the way it is recognised are the same with or without notes.
+- Some programmers complain about a file longer than the chip. For those, tick **Keep the notes in a separate file beside the ROM file** on the notes page: from the next save the ROM file holds the ROM alone, and the notes go in a text file beside it with `.notes.txt` added to the name (`tune.bin.notes.txt`), which Notepad opens. The choice is remembered for every file.
+- When a file is opened, its notes are read from the end of the ROM file, or, when it has none there, from the file beside it. When notes read from the file beside are saved into the ROM file, or are all deleted, the file beside is removed, so that it cannot bring old notes back.
+
+How the notes are stored at the end of the file: the text in UTF-8, then its length in bytes as a 32-bit number with the low byte first, then the eight letters `HRENOTES`. A file that does not end that way has no notes, and all of it is the ROM. The notes hold up to 32,000 characters.
+
 ## Undo and redo
 
 Every change is one step: typing a value into one cell or into fifty, a press of + or - or of Page Up or Page Down, a change from the change window, a paste, a new value of a setting. **Edit > Undo** (Ctrl+Z) takes the last step back and **Edit > Redo** (Ctrl+Y) makes it again; both name the step in the menu ("Undo Change Fuel Map (Low Cam)"). The steps go back to the moment the file was opened, and saving does not end them. What the command did is written on the line under the cells or the field.
 
-While a number is being typed into a cell, Ctrl+Z takes back the typing, not the last step.
+While a number is being typed into a cell, or in the notes, Ctrl+Z takes back the typing, not the last step.
 
 ## Saving
 
@@ -133,6 +148,7 @@ While a number is being typed into a cell, Ctrl+Z takes back the typing, not the
 - The first time the program replaces a file, it keeps the file as it was next to it, under the same name with `.bak` added (`tune.bin.bak`), and says so above the page. That copy is made once and never overwritten: it stays the file as it was before this program first changed it. To go back to it, rename it.
 - The ROM is written to a temporary file that then takes the place of the ROM file in one step, so a crash or a power cut cannot leave half a ROM.
 - What is being typed into a cell or a field is taken as typed and saved with the rest.
+- The notes are saved too: after the ROM in the same file, or in a file beside it. See [Notes](#notes).
 
 While there are changes that are not saved, the title bar says "(changes not saved)" after the name of the file and the status bar says "Changes not saved".
 
@@ -173,6 +189,7 @@ Every value on a page is a field that can be reached with Tab, selected and copi
 | Arrow keys, Home | In the surface of a table: turn and tilt it, and bring back the view it starts with |
 | Arrow keys, Ctrl with left and right, Esc | In the graph of a table: see [The surface and the graph](#the-surface-and-the-graph) |
 | A number, Enter, the up and down arrow keys | In the field of a setting: see [A setting](#a-setting) |
+| Ctrl+Shift+N | Notes |
 | Ctrl+T | Technical details |
 | Ctrl++, Ctrl+-, Ctrl+0 | Text size |
 | F1 | Opens this page |
@@ -190,7 +207,7 @@ While a command is highlighted in a menu, the status bar says what it does.
 
 ## What is remembered
 
-The place and size of the window, the width of the list, the text size, whether technical details are shown, and the eight files opened last. They are kept in `%AppData%\HondaRomEditor\settings.json`; deleting the file brings the defaults back. A place that is no longer on any screen is not restored.
+The place and size of the window, the width of the list, the text size, whether technical details are shown, whether notes are kept in a file beside the ROM, and the eight files opened last. They are kept in `%AppData%\HondaRomEditor\settings.json`; deleting the file brings the defaults back. A place that is no longer on any screen is not restored.
 
 ## Windows contrast themes
 

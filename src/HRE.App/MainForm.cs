@@ -51,6 +51,7 @@ public sealed partial class MainForm : ThemedForm {
         page.ActionInvoked += RunPageAction;
         page.TechnicalToggled += ToggleTechnical;
         page.Announced += Announce;
+        page.NotesPlaceChanged += beside => this.settings.NotesBesideRom = beside;
         page.ShowTechnical = this.settings.ShowTechnical;
         page.Smoothing = this.settings.Smoothing;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -89,6 +90,8 @@ public sealed partial class MainForm : ThemedForm {
                     page.Revise(BuildPage());
                     ShowEditState();
                 };
+                // Typing in the notes changes only whether there is something to save.
+                Session.Document.NotesChanged += ShowEditState;
                 problem = null;
                 settings.Remember(Session.Path);
                 ShowSession();
@@ -141,6 +144,11 @@ public sealed partial class MainForm : ThemedForm {
             typing.Undo();
             return;
         }
+        // In the notes, as in any text field, it takes back the last typing.
+        if (page.Notes is { Focused: true } notes) {
+            notes.Undo();
+            return;
+        }
         if (Session?.Document is not { UndoLabel: { } label } document) return;
         document.Undo();
         Tell($"Undone: {label}");
@@ -148,7 +156,7 @@ public sealed partial class MainForm : ThemedForm {
 
     /// <summary>Makes the change again that was taken back last.</summary>
     public void Redo() {
-        if (page.Grid is { IsCurrentCellInEditMode: true }) return;
+        if (page.Grid is { IsCurrentCellInEditMode: true } || page.Notes is { Focused: true }) return;
         if (Session?.Document is not { RedoLabel: { } label } document) return;
         document.Redo();
         Tell($"Redone: {label}");
@@ -161,7 +169,7 @@ public sealed partial class MainForm : ThemedForm {
     internal bool SaveTo(string path) {
         if (Session is not { } session) return false;
         page.FinishTyping();
-        switch (session.Save(path)) {
+        switch (session.Save(path, settings.NotesBesideRom)) {
             case SaveResult.Saved saved:
                 settings.Remember(saved.Path);
                 problem = saved.Backup is null ? null : Details.KeptCopy(saved);
@@ -189,6 +197,16 @@ public sealed partial class MainForm : ThemedForm {
         tree.SelectedNode = node;
         node.EnsureVisible();
         ShowPage();
+        return true;
+    }
+
+    /// <summary>Shows the notes kept with the open ROM, with the keyboard in them. Returns false when no ROM is open.</summary>
+    public bool ShowNotes() {
+        var node = tree.Nodes.Cast<TreeNode>().FirstOrDefault(n => n.Tag is ListPage.Notes);
+        if (node is null) return false;
+        tree.SelectedNode = node;
+        ShowPage();
+        page.Notes?.Select();
         return true;
     }
 
@@ -301,6 +319,8 @@ public sealed partial class MainForm : ThemedForm {
 
     private void SmoothItem_Click(object? sender, EventArgs e) => page.Grid?.AskSmooth();
 
+    private void NotesItem_Click(object? sender, EventArgs e) => ShowNotes();
+
     private void TechnicalItem_Click(object? sender, EventArgs e) => ToggleTechnical();
 
     private void LargerItem_Click(object? sender, EventArgs e) => SetZoom(settings.TextZoom + ZoomStep);
@@ -390,6 +410,7 @@ public sealed partial class MainForm : ThemedForm {
             if (Session is { } session) {
                 var overview = new TreeNode("Overview") { Tag = session, ToolTipText = "What this file is" };
                 tree.Nodes.Add(overview);
+                tree.Nodes.Add(new TreeNode("Notes") { Tag = ListPage.Notes, ToolTipText = "What you wrote about this tune" });
                 foreach (var category in ParamTree.Build(session.Defs)) {
                     var group = new TreeNode(category.Name) { Tag = category, ToolTipText = Details.Count(category.Params) };
                     foreach (var def in category.Params) {
@@ -441,7 +462,7 @@ public sealed partial class MainForm : ThemedForm {
         redoItem.Text = Named("&Redo", document?.RedoLabel);
         undoItem.Enabled = document?.CanUndo == true;
         redoItem.Enabled = document?.CanRedo == true;
-        closeItem.Enabled = saveItem.Enabled = saveAsItem.Enabled = Session is not null;
+        closeItem.Enabled = saveItem.Enabled = saveAsItem.Enabled = notesItem.Enabled = Session is not null;
         ShowCellCommands();
         var changed = document?.IsDirty == true;
         statusChanges.Available = changed;
@@ -470,6 +491,7 @@ public sealed partial class MainForm : ThemedForm {
         var page = Session is not { } session ? Details.Start(packs, packErrors, settings.RecentFiles) : tree.SelectedNode?.Tag switch {
             ParamDef def => Details.Param(session.Document, def),
             ParamCategory category => Details.Category(category),
+            ListPage.Notes => Details.Notes(session, settings.NotesBesideRom),
             _ => Details.Rom(session),
         };
         return problem is null ? page : page with { Blocks = [.. problem, .. page.Blocks] };

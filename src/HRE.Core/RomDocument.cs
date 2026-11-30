@@ -6,23 +6,40 @@ public readonly record struct RomEdit(int Address, byte Old, byte New);
 /// <summary>A group of byte changes that is undone and redone as one step.</summary>
 public sealed record EditTransaction(string Label, IReadOnlyList<RomEdit> Edits);
 
-/// <summary>A ROM being edited: the current image plus its undo/redo history.</summary>
-public sealed class RomDocument(RomImage image) {
+/// <summary>
+/// A ROM being edited: the current image plus its undo/redo history, and the notes kept with it.
+/// The notes are text, typed and taken back in their own field; they are not steps of the history.
+/// </summary>
+public sealed class RomDocument(RomImage image, string notes = "") {
     private readonly Stack<EditTransaction> done = new();
     private readonly Stack<EditTransaction> undone = new();
     private EditTransaction? saved;
+    private string savedNotes = notes;
 
     public RomImage Image { get; private set; } = image;
 
+    /// <summary>What the user wrote about this tune.</summary>
+    public string Notes { get; private set; } = notes;
+
+    /// <summary>The image changed: a change, an undo or a redo, or the checksum corrected on saving.</summary>
     public event Action? Changed;
+
+    /// <summary>The notes changed.</summary>
+    public event Action? NotesChanged;
+
+    public void SetNotes(string notes) {
+        if (notes == Notes) return;
+        Notes = notes;
+        NotesChanged?.Invoke();
+    }
 
     public bool CanUndo => done.Count > 0;
     public bool CanRedo => undone.Count > 0;
     public string? UndoLabel => CanUndo ? done.Peek().Label : null;
     public string? RedoLabel => CanRedo ? undone.Peek().Label : null;
 
-    /// <summary>Whether the image differs from the last saved state.</summary>
-    public bool IsDirty => !ReferenceEquals(done.Count > 0 ? done.Peek() : null, saved);
+    /// <summary>Whether the image or the notes differ from the last saved state.</summary>
+    public bool IsDirty => !ReferenceEquals(done.Count > 0 ? done.Peek() : null, saved) || Notes != savedNotes;
 
     /// <summary>
     /// Takes the current state as the saved one. <paramref name="written"/> is the image as it
@@ -31,6 +48,7 @@ public sealed class RomDocument(RomImage image) {
     /// </summary>
     public void MarkSaved(RomImage? written = null) {
         saved = done.Count > 0 ? done.Peek() : null;
+        savedNotes = Notes;
         if (written is null || written.Bytes.SequenceEqual(Image.Bytes)) return;
         ArgumentOutOfRangeException.ThrowIfNotEqual(written.Length, Image.Length);
         Image = written;
