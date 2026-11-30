@@ -59,6 +59,7 @@ A table's page starts with its cells, and they take the keyboard focus when the 
 | Raise or lower them more | Page Up and Page Down. Each press is the larger step of the table: one degree in an ignition table, two percent of each cell in a fuel table and the others. A cell always moves at least one step |
 | Set them, add to them or change them by a percentage | **Edit > Change selected cells...** (Ctrl+E). Choose one of the three ways, type the amount and press Enter. A negative amount takes away; a percentage may have decimals. The window opens on a percentage for fuel and on an amount for ignition |
 | Fill the cells between two ends in a straight line | Set the two ends, select from one to the other, then **Edit > Interpolate** (Ctrl+I). A block is filled from its four corners; a row or a column from its two ends. **Edit > Interpolate along the rows** and **along the columns** fill each selected row, or column, between its own first and last selected cell |
+| Even out cells that stand out from their neighbours | Select the cells around the bump, a few cells wider than the bump itself, then **Edit > Smooth...** (Ctrl+M). Choose the selected cells or the whole table, the cells all around each one or along the rows only, and a threshold under which a cell is left alone, then press Enter |
 | Copy and paste | Ctrl+C and Ctrl+V. What is copied is text, one line per row with tabs between values, so it goes to and from a spreadsheet. One copied number is pasted into every selected cell; a block is laid down from the top left selected cell |
 | See all of these | The right mouse button, or the menu key, on the cells. A right click on a cell outside the selection selects that cell first |
 
@@ -67,6 +68,8 @@ A number may be typed with a point or with a comma as its decimal mark. It is st
 A change of many cells at once says what it came to after each cell was rounded to what it can hold, when that differs from what was asked: "Changed 12 cells by +4 percent. After rounding to what a cell holds, they changed by +3.6 to +4.4 percent." Cells that could not go as far as asked are counted: "2 cells stopped at the end of what they can hold." A percentage is of the size of each value, so plus raises a negative value too.
 
 Interpolation spaces the cells evenly, as they are drawn: 20 and, five cells further, 30 make 22, 24, 26 and 28 between them. The ends keep their values. Each cell between is stored as the nearest value it can hold, and the whole fill is one step for undo. With fewer than three cells in a line there is nothing between the ends to fill, and the line under the cells says so.
+
+Smoothing pulls a cell that stands out halfway towards what its neighbours say it should be: the middle of each pair of cells on opposite sides of it, beside it, above and below it, and across its corners (beside it only, along the rows). A cell at 62 among cells at 50 becomes 56; smooth again to bring it nearer. A cell on a straight line or an even slope is left as it is, so only bumps move. The cells around the selection are read but not changed. A corner of the table, or along the rows the first and the last column, has no cells on both sides and keeps its value. The threshold is in percent for fuel, in degrees for ignition and in lambda for a lambda table: with 3 percent, a cell less than 3 percent from its neighbours is left alone. The window remembers the neighbours and the threshold of each kind for next time, but always opens on the selected cells, as smoothing the whole table also changes cells that were right. The smoothing is one step for undo.
 
 While a number is being typed, + and - are part of the number. To type a negative number, press F2 first.
 
@@ -97,7 +100,7 @@ Two pictures of the table stand beside its cells, where a change to a cell shows
 | Raise or lower the cell a step | The up and down arrow keys |
 | Move along the line | The left and right arrow keys, or click a point |
 | Go to the next column | Ctrl with the left and right arrow keys, or click a point of another line |
-| Change, interpolate, copy or paste the selected cells | The right mouse button, or the menu key: the same menu as in the cells, in the surface too. A right click on a point outside the selection selects that point first |
+| Change, interpolate, smooth, copy or paste the selected cells | The right mouse button, or the menu key: the same menu as in the cells, in the surface too. A right click on a point outside the selection selects that point first |
 
 A point cannot be dragged past what its cell can hold. A drag is one step for undo, however many cells it moved.
 
@@ -164,7 +167,7 @@ Every value on a page is a field that can be reached with Tab, selected and copi
 | F6, Shift+F6 | Moves between the list and the page |
 | Tab, Shift+Tab | Moves through the cells, the pictures, the fields and the buttons of the page, and to the divider, which the arrow keys move |
 | Page Up, Page Down, Ctrl+Home, Ctrl+End | Scroll the page. In the cells of a table Page Up and Page Down raise and lower the selected cells by the larger step, and Ctrl+Home and Ctrl+End move between cells |
-| Arrow keys, Shift, a number, Enter, Esc, F2, +, -, Page Up, Page Down, Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+E, Ctrl+I | In the cells of a table: see [The cells of a table](#the-cells-of-a-table) |
+| Arrow keys, Shift, a number, Enter, Esc, F2, +, -, Page Up, Page Down, Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+E, Ctrl+I, Ctrl+M | In the cells of a table: see [The cells of a table](#the-cells-of-a-table) |
 | Arrow keys, Home | In the surface of a table: turn and tilt it, and bring back the view it starts with |
 | Arrow keys, Ctrl with left and right, Esc | In the graph of a table: see [The surface and the graph](#the-surface-and-the-graph) |
 | A number, Enter, the up and down arrow keys | In the field of a setting: see [A setting](#a-setting) |

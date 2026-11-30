@@ -64,10 +64,10 @@ public class ChangeSelectionTests {
     [Fact]
     public void TheLargerStepIsADegreeOfIgnitionAndTwoPercentOfTheRest() {
         var (_, fuel) = Mini();
-        Assert.Equal(new LargeStep(ChangeMode.Percent, 2f, "2 percent"), TableEdit.LargeStepOf(fuel));
-        Assert.Equal(new LargeStep(ChangeMode.Add, 1f, "1 degree"), TableEdit.LargeStepOf(fuel with { Unit = "° BTDC" }));
+        Assert.Equal(new LargeStep(ChangeMode.Percent, 2f, "2 percent", "percent"), TableEdit.LargeStepOf(fuel));
+        Assert.Equal(new LargeStep(ChangeMode.Add, 1f, "1 degree", "degrees"), TableEdit.LargeStepOf(fuel with { Unit = "° BTDC" }));
         Assert.Equal(ChangeMode.Percent, TableEdit.LargeStepOf(fuel with { Unit = "°C" }).Mode);
-        Assert.Equal(new LargeStep(ChangeMode.Add, 0.02f, "0.02 lambda"), TableEdit.LargeStepOf(fuel with { Unit = "λ" }));
+        Assert.Equal(new LargeStep(ChangeMode.Add, 0.02f, "0.02 lambda", "lambda"), TableEdit.LargeStepOf(fuel with { Unit = "λ" }));
     }
 
     [Fact]
@@ -153,8 +153,8 @@ public class ChangeSelectionTests {
         var menu = Assert.IsType<ContextMenuStrip>(grid.ContextMenuStrip);
         typeof(ToolStripDropDown).GetMethod("OnOpening", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(menu, [new CancelEventArgs()]);
         var items = menu.Items.OfType<ToolStripMenuItem>().ToList();
-        Assert.Equal(["&Change selected cells...", "&Raise by 1 degree", "&Lower by 1 degree", "Raise a s&tep", "Lower a st&ep", "&Interpolate", "Interpolate &along the rows", "Interpolate along the colu&mns", "C&opy", "&Paste"], items.Select(i => i.Text));
-        Assert.Equal(["Ctrl+E", "Page Up", "Page Down", "+", "-", "Ctrl+I", "", "", "Ctrl+C", "Ctrl+V"], items.Select(i => i.ShortcutKeyDisplayString));
+        Assert.Equal(["&Change selected cells...", "&Raise by 1 degree", "&Lower by 1 degree", "Raise a s&tep", "Lower a st&ep", "&Interpolate", "Interpolate &along the rows", "Interpolate along the colu&mns", "&Smooth...", "C&opy", "&Paste"], items.Select(i => i.Text));
+        Assert.Equal(["Ctrl+E", "Page Up", "Page Down", "+", "-", "Ctrl+I", "", "", "Ctrl+M", "Ctrl+C", "Ctrl+V"], items.Select(i => i.ShortcutKeyDisplayString));
         Assert.All(items, i => Assert.True(i.Enabled && i.AccessibleDescription is { Length: > 0 }, i.Text));
         items[1].PerformClick();
         Assert.Equal("Raised 1 cell by 1 degree.", said[^1]);

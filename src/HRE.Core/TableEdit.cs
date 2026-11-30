@@ -29,11 +29,28 @@ public enum Interpolation {
     Both,
 }
 
+/// <summary>Which neighbours a smoothing pulls each cell towards.</summary>
+public enum SmoothWay {
+    /// <summary>The cells beside, above, below and across the corners of it.</summary>
+    Around,
+
+    /// <summary>The cells beside it in its row only.</summary>
+    AlongRows,
+}
+
+/// <summary>
+/// What a smoothing asks of the cells: the value each cell that stands out is pulled to, before
+/// it is rounded to what it can hold; how many cells lay within the threshold of their neighbours
+/// and were left alone; and how many have no neighbours on both sides and keep their value.
+/// </summary>
+public sealed record SmoothPlan(Dictionary<CellRef, float> Targets, int Within, int NoNeighbours);
+
 /// <summary>
 /// The larger step of a kind of table, which Page Up and Page Down take: an amount in what the
-/// cells show (ignition in degrees), or a percentage of each cell (fuel).
+/// cells show (ignition in degrees), or a percentage of each cell (fuel). Unit is what an amount
+/// of this kind is counted in, in words: "degrees", "lambda", "percent".
 /// </summary>
-public readonly record struct LargeStep(ChangeMode Mode, float Amount, string Words);
+public readonly record struct LargeStep(ChangeMode Mode, float Amount, string Words, string Unit);
 
 /// <summary>
 /// What a change of several cells did, after each was rounded to what it can hold. Least and
@@ -175,9 +192,9 @@ public static class TableEdit {
     /// </summary>
     public static LargeStep LargeStepOf(ParamDef def) {
         var unit = def.Unit.Trim();
-        if (unit == "°" || unit.Contains("TDC", StringComparison.Ordinal)) return new LargeStep(ChangeMode.Add, 1f, "1 degree");
-        if (unit is "λ" || unit.Equals("lambda", StringComparison.OrdinalIgnoreCase)) return new LargeStep(ChangeMode.Add, 0.02f, "0.02 lambda");
-        return new LargeStep(ChangeMode.Percent, 2f, "2 percent");
+        if (unit == "°" || unit.Contains("TDC", StringComparison.Ordinal)) return new LargeStep(ChangeMode.Add, 1f, "1 degree", "degrees");
+        if (unit is "λ" || unit.Equals("lambda", StringComparison.OrdinalIgnoreCase)) return new LargeStep(ChangeMode.Add, 0.02f, "0.02 lambda", "lambda");
+        return new LargeStep(ChangeMode.Percent, 2f, "2 percent", "percent");
     }
 
     /// <summary>
@@ -244,6 +261,58 @@ public static class TableEdit {
     public static List<(int Address, byte Value)> Interpolate(RomImage image, ParamDef def, IReadOnlyCollection<CellRef> cells, Interpolation way) {
         var writes = new List<(int, byte)>();
         foreach (var (cell, target) in InterpolationTargets(image, def, cells, way)) AddSet(writes, image, def, cell, target);
+        return writes;
+    }
+
+    /// <summary>
+    /// What a smoothing of <paramref name="cells"/> asks of them. What a cell's neighbours say it
+    /// should show is the middle of each pair of neighbours on opposite sides of it, averaged:
+    /// left and right; around it also above and below, and the two pairs across the corners. A
+    /// cell on a straight line or a flat slope already shows that, so only bumps move; a cell
+    /// with no pair (a corner of the table, or the first and last column along the rows) keeps
+    /// its value. A cell that stands out is pulled halfway to what its neighbours say, all from
+    /// the table as it was, so the order of the cells does not matter. Neighbours outside the
+    /// selection count too: they are read, never changed. A cell that differs from what its
+    /// neighbours say by less than <paramref name="threshold"/> is left alone: a percentage of
+    /// what the neighbours say for a table whose larger step is a percentage (fuel), an amount
+    /// in what the cells show otherwise (ignition, lambda).
+    /// </summary>
+    public static SmoothPlan SmoothTargets(RomImage image, ParamDef def, IReadOnlyCollection<CellRef> cells, SmoothWay way, float threshold) {
+        var table = (ParamKind.Table)def.Kind;
+        var percent = LargeStepOf(def).Mode == ChangeMode.Percent;
+        (int Row, int Col)[] pairs = way == SmoothWay.AlongRows ? [(0, 1)] : [(0, 1), (1, 0), (1, 1), (1, -1)];
+        var targets = new Dictionary<CellRef, float>();
+        var (within, none) = (0, 0);
+        foreach (var cell in cells) {
+            var (sum, count) = (0f, 0);
+            foreach (var (dr, dc) in pairs) {
+                var (r1, c1, r2, c2) = (cell.Row - dr, cell.Col - dc, cell.Row + dr, cell.Col + dc);
+                if (r1 < 0 || r2 < 0 || r1 >= table.Rows || r2 >= table.Rows || c1 < 0 || c2 < 0 || c1 >= table.Cols || c2 >= table.Cols) continue;
+                sum += (ParamAccess.CellDisplay(image, def, r1, c1) + ParamAccess.CellDisplay(image, def, r2, c2)) / 2f;
+                count++;
+            }
+            if (count == 0) {
+                none++;
+                continue;
+            }
+            var said = sum / count;
+            var shown = ParamAccess.CellDisplay(image, def, cell.Row, cell.Col);
+            var off = MathF.Abs(shown - said);
+            if (off == 0f) continue;
+            var measure = percent ? (said == 0f ? float.PositiveInfinity : off / MathF.Abs(said) * 100f) : off;
+            if (measure < threshold) {
+                within++;
+                continue;
+            }
+            targets[cell] = (shown + said) / 2f;
+        }
+        return new SmoothPlan(targets, within, none);
+    }
+
+    /// <summary>The byte writes of the targets of a smoothing (see <see cref="SmoothTargets"/>).</summary>
+    public static List<(int Address, byte Value)> Smooth(RomImage image, ParamDef def, SmoothPlan plan) {
+        var writes = new List<(int, byte)>();
+        foreach (var (cell, target) in plan.Targets) AddSet(writes, image, def, cell, target);
         return writes;
     }
 

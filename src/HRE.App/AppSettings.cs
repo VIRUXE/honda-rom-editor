@@ -22,6 +22,9 @@ public sealed class AppSettings {
 
     public bool ShowTechnical { get; set; }
 
+    /// <summary>How the cells were last smoothed.</summary>
+    public SmoothingChoice Smoothing { get; set; } = new();
+
     /// <summary>Files opened lately, the latest first.</summary>
     public List<string> RecentFiles { get; set; } = [];
 
@@ -39,6 +42,26 @@ public sealed class AppSettings {
         TextZoom = double.IsFinite(TextZoom) ? Math.Clamp(TextZoom, SmallestZoom, LargestZoom) : 1.0;
         ListWidth = Math.Clamp(ListWidth, 160, 2000);
         RecentFiles = [.. (RecentFiles ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).Take(MostRecentFiles)];
+        Smoothing ??= new SmoothingChoice();
+        Smoothing.Repair();
+    }
+}
+
+/// <summary>
+/// How the cells were last smoothed, which the smooth window opens on: the neighbours, and the
+/// threshold under which a cell is left alone. A threshold is kept for each unit it is typed in
+/// ("percent" for fuel, "degrees" for ignition, "lambda"), as 2 percent is not 2 degrees.
+/// </summary>
+public sealed class SmoothingChoice {
+    public bool AlongRows { get; set; }
+
+    public Dictionary<string, float> Thresholds { get; set; } = [];
+
+    /// <summary>The threshold kept for <paramref name="unit"/>; none at first.</summary>
+    public float ThresholdIn(string unit) => Thresholds.TryGetValue(unit, out var kept) ? kept : 0f;
+
+    internal void Repair() {
+        Thresholds = (Thresholds ?? []).Where(t => t.Key is not null && float.IsFinite(t.Value) && t.Value >= 0f).ToDictionary(t => t.Key, t => t.Value);
     }
 }
 

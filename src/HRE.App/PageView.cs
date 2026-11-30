@@ -114,6 +114,16 @@ public sealed class PageView : Panel {
         }
     }
 
+    /// <summary>How the cells were last smoothed, handed to the cells of every table the page shows.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public SmoothingChoice Smoothing {
+        get;
+        set {
+            field = value;
+            grid?.Smoothing = value;
+        }
+    } = new();
+
     /// <summary>Gives the keyboard focus to the first thing on the page that takes it. False when nothing does.</summary>
     public bool FocusFirst() {
         var first = Controls.Cast<Control>().Where(c => c.TabStop && c.CanSelect).OrderBy(c => c.TabIndex).FirstOrDefault();
@@ -354,7 +364,7 @@ public sealed class PageView : Panel {
 
     private void AddGrid(PageBlock.Grid block) {
         if (this.grid is null) {
-            this.grid = new TableGrid(block.Document, block.Def);
+            this.grid = new TableGrid(block.Document, block.Def) { Smoothing = Smoothing };
             this.grid.Announced += text => {
                 Say(text);
                 Announced?.Invoke(text);

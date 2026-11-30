@@ -23,6 +23,7 @@ public sealed class TableGrid : DataGridView {
         Def = def;
         table = (ParamKind.Table)def.Kind;
         AskDialog = dialog => dialog.ShowDialog(FindForm());
+        AskSmoothDialog = dialog => dialog.ShowDialog(FindForm());
 
         AccessibleName = def.Name;
         AccessibleDescription = $"{table.Rows} rows of {def.RowAxis.Label} by {table.Cols} columns of {def.ColAxis.Label}";
@@ -241,6 +242,74 @@ public sealed class TableGrid : DataGridView {
         _ => "from the corners",
     };
 
+    /// <summary>How the cells were last smoothed, which the smooth window opens on and keeps; the page hands in the one of the settings.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public SmoothingChoice Smoothing { get; set; } = new();
+
+    /// <summary>What the threshold of a smoothing of this table is typed in, as its larger step is: "percent" for fuel, "degrees" for ignition, "lambda".</summary>
+    public string ThresholdUnit => TableEdit.LargeStepOf(Def).Unit;
+
+    /// <summary>
+    /// Pulls the cells that stand out halfway towards their neighbours, as one step that can be
+    /// undone: the selected cells, or all of them with <paramref name="wholeTable"/>. Cells less
+    /// than <paramref name="threshold"/> from their neighbours are left alone.
+    /// </summary>
+    public void Smooth(SmoothWay way, float threshold, bool wholeTable) {
+        var cells = wholeTable ? AllRefs : SelectedRefs;
+        if (ReadOnly || cells.Count == 0) return;
+        var plan = TableEdit.SmoothTargets(Document.Image, Def, cells, way, threshold);
+        var words = way == SmoothWay.AlongRows ? " along the rows" : "";
+        var before = Document.Image;
+        var changed = Document.Apply($"Smooth {Def.Name}{words}", TableEdit.Smooth(before, Def, plan))
+            ? cells.Count(c => ParamAccess.Cell(before, Def, c.Row, c.Col) != ParamAccess.Cell(Document.Image, Def, c.Row, c.Col))
+            : 0;
+        var parts = new List<string> {
+            changed == 1 ? $"Smoothed 1 cell{words}." : changed > 1 ? $"Smoothed {changed} cells{words}."
+                : plan.Targets.Count > 0 ? "Nothing was changed: the cells that stand out are already as near their neighbours as they can be held."
+                : plan.Within > 0 ? "Nothing was changed."
+                : "Nothing was changed: no cell stands out from its neighbours.",
+        };
+        var amount = $"{TableEdit.Text(threshold, 3)} {ThresholdUnit}";
+        if (plan.Within > 0) parts.Add(plan.Within == 1 ? $"1 cell was less than {amount} from its neighbours and was left alone." : $"{plan.Within} cells were less than {amount} from their neighbours and were left alone.");
+        if (plan.NoNeighbours > 0) {
+            parts.Add(way == SmoothWay.AlongRows
+                ? "The first and the last column have no cells on both sides and keep their values."
+                : "The corners of the table have no cells on both sides and keep their values.");
+        }
+        Announced?.Invoke(string.Join(' ', parts));
+    }
+
+    /// <summary>Opens the window that smooths the selected cells or the whole table, and remembers what was chosen in it.</summary>
+    public void AskSmooth() {
+        if (ReadOnly || SelectedRefs.Count == 0) return;
+        EndEdit();
+        using var dialog = NewSmoothDialog();
+        if (AskSmoothDialog(dialog) == DialogResult.OK && dialog.Threshold is { } threshold) {
+            Smoothing.AlongRows = dialog.Way == SmoothWay.AlongRows;
+            Smoothing.Thresholds[ThresholdUnit] = threshold;
+            Smooth(dialog.Way, threshold, dialog.WholeTable);
+        }
+        Focus();
+    }
+
+    /// <summary>The smooth window for this table, on the neighbours and the threshold chosen last time; it always opens on the selected cells.</summary>
+    public SmoothForm NewSmoothDialog() {
+        var table = (ParamKind.Table)Def.Kind;
+        return new SmoothForm(Def.Name, SelectedRefs.Count, table.Rows * table.Cols, ThresholdUnit, Smoothing.AlongRows ? SmoothWay.AlongRows : SmoothWay.Around, Smoothing.ThresholdIn(ThresholdUnit), Font);
+    }
+
+    /// <summary>Shows the smooth window over the window. A test answers in its place.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal Func<SmoothForm, DialogResult> AskSmoothDialog { get; set; }
+
+    /// <summary>Every cell of the table.</summary>
+    private IReadOnlyList<CellRef> AllRefs {
+        get {
+            var table = (ParamKind.Table)Def.Kind;
+            return [.. from row in Enumerable.Range(0, table.Rows) from col in Enumerable.Range(0, table.Cols) select new CellRef(row, col)];
+        }
+    }
+
     /// <summary>Opens the dialog that sets, adds to or changes by a percentage every selected cell.</summary>
     public void AskChange() {
         var cells = SelectedRefs;
@@ -446,6 +515,7 @@ public sealed class TableGrid : DataGridView {
         Item("&Interpolate", "Ctrl+I", "Fill the selected cells between the corners of the selection in straight lines", () => Interpolate(Interpolation.Both));
         Item("Interpolate &along the rows", "", "Fill each selected row between its first and its last selected cell in a straight line", () => Interpolate(Interpolation.AlongRows));
         Item("Interpolate along the colu&mns", "", "Fill each selected column between its first and its last selected cell in a straight line", () => Interpolate(Interpolation.AlongColumns));
+        Item("&Smooth...", "Ctrl+M", "Pull cells that stand out towards their neighbours, in the selection or the whole table", AskSmooth);
         menu.Items.Add(new ToolStripSeparator());
         var copy = Item("C&opy", "Ctrl+C", "Copy the selected cells, to paste them here or into a spreadsheet", Copy);
         Item("&Paste", "Ctrl+V", "Paste numbers from the clipboard into the selected cells", PasteClipboard);
