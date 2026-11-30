@@ -20,7 +20,7 @@ public sealed class TableGrid : DataGridView {
 
     public TableGrid(RomDocument document, ParamDef def) {
         Document = document;
-        Def = def;
+        Param = Def = def;
         table = (ParamKind.Table)def.Kind;
         AskDialog = dialog => dialog.ShowDialog(FindForm());
         AskSmoothDialog = dialog => dialog.ShowDialog(FindForm());
@@ -65,7 +65,32 @@ public sealed class TableGrid : DataGridView {
     public event Action? ContentSizeChanged;
 
     public RomDocument Document { get; }
-    public ParamDef Def { get; }
+
+    /// <summary>The table as the ROM description has it.</summary>
+    public ParamDef Param { get; }
+
+    /// <summary>The table as it is shown: <see cref="Param"/> in the chosen <see cref="View"/>. Everything the cells and the pictures say and change goes through it.</summary>
+    public ParamDef Def { get; private set; }
+
+    /// <summary>Whether the table can be shown as injector time and duty cycle: a fuel table whose ROM description says how.</summary>
+    public bool HasFuelViews => Param.InjectorTime is not null;
+
+    /// <summary>The way the cells are shown: as stored, as injector time or as duty cycle.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public FuelView View {
+        get;
+        set {
+            if (field == value || (value != FuelView.Stored && !HasFuelViews)) return;
+            field = value;
+            EndEdit();
+            shown = null;
+            Reload();
+            ViewChanged?.Invoke();
+        }
+    }
+
+    /// <summary>The cells are shown another way: the pictures draw them again.</summary>
+    public event Action? ViewChanged;
 
     /// <summary>
     /// Where the engine is running, as a position between the cells (see <see cref="TableMath.TablePos"/>);
@@ -133,10 +158,15 @@ public sealed class TableGrid : DataGridView {
     /// <summary>What the overlays say about a cell, in words; empty when they say nothing.</summary>
     public string CellNote(int row, int col) {
         var notes = new List<string>();
+        if (OverDutyLimit(row, col)) notes.Add($"Over {FuelViews.DutyLimit:0} percent: the injectors are near the end of what they can deliver");
         if (Trace is { } trace && (int)MathF.Round(trace.Row) == row && (int)MathF.Round(trace.Col) == col) notes.Add("The engine is running here");
         if (Hits is { } hits) notes.Add(hits[row * table.Cols + col] switch { 0 => "No readings here", 1 => "1 reading here", var n => $"{n} readings here" });
         return string.Join(". ", notes);
     }
+
+    /// <summary>Whether the cell is shown as a duty cycle above <see cref="FuelViews.DutyLimit"/>.</summary>
+    public bool OverDutyLimit(int row, int col) =>
+        View == FuelView.Duty && FuelViews.OverLimit(ParamAccess.CellDisplay(Document.Image, Def, row, col));
 
     /// <summary>Sets the cell at (row, col) to what was typed; when that cell is one of several selected, all of them.</summary>
     public void TypeValue(int row, int col, string typed) {
@@ -148,8 +178,8 @@ public sealed class TableGrid : DataGridView {
         var cells = SelectedRefs is { Count: > 1 } selected && selected.Contains(new CellRef(row, col)) ? selected : [new CellRef(row, col)];
         Document.Apply($"Change {Def.Name}", TableEdit.Set(Document.Image, Def, cells, value));
         var shown = TableEdit.CellText(Document.Image, Def, row, col);
-        if (!TableEdit.Fits(Document.Image, Def, col, value)) {
-            var (min, max) = TableEdit.Range(Document.Image, Def, col);
+        if (!TableEdit.Fits(Document.Image, Def, new CellRef(row, col), value)) {
+            var (min, max) = TableEdit.Range(Document.Image, Def, new CellRef(row, col));
             Announced?.Invoke($"A cell here holds {TableEdit.Text(min, decimals)} to {TableEdit.Text(max, decimals)}. It was set to {shown}.");
         } else {
             Announced?.Invoke(cells.Count == 1 ? $"Set to {shown}" : $"Set {cells.Count} cells to {shown}");
@@ -590,6 +620,14 @@ public sealed class TableGrid : DataGridView {
         }
         TextRenderer.DrawText(g, e.FormattedValue?.ToString() ?? "", Font, value, fore, Centred);
 
+        if (OverDutyLimit(e.RowIndex, e.ColumnIndex)) {
+            // A triangle in the corner, in the colour of the number: a shape, which reads on every colour of the scale.
+            var side = Math.Max(7, Font.Height * 2 / 3);
+            var corner = new[] { new Point(box.X, box.Y), new Point(box.X + side, box.Y), new Point(box.X, box.Y + side) };
+            using var mark = new SolidBrush(fore);
+            g.FillPolygon(mark, corner);
+        }
+
         if (CurrentCellAddress == new Point(e.ColumnIndex, e.RowIndex) && ContainsFocus) {
             var width = Math.Max(2, Font.Height / 10);
             using var pen = new Pen(fore, width) { Alignment = System.Drawing.Drawing2D.PenAlignment.Inset };
@@ -659,6 +697,8 @@ public sealed class TableGrid : DataGridView {
     private void Reload() {
         if (ReferenceEquals(shown, Document.Image)) return;
         shown = Document.Image;
+        // The dead time and the engine speed of the rows are read from the image, which may have changed with them.
+        Def = FuelViews.Shown(shown, Param, View);
         decimals = TableEdit.Decimals(shown, Def);
         (min, max) = (float.MaxValue, float.MinValue);
         for (var row = 0; row < table.Rows; row++) {

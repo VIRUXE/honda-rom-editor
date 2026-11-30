@@ -72,6 +72,19 @@ public static class Details {
             : $"{graph}.";
     }
 
+    /// <summary>What the injector time and the duty cycle of a fuel table stand for, said under its cells.</summary>
+    public static readonly string FuelViewHelp =
+        $"The engine gets the same fuel whichever way the table is shown. Injector time and duty cycle are worked out for a warm engine with the battery at {FuelViews.BatteryVolts:0} volts, and include the time the injectors take to open. " +
+        $"In the duty cycle view a triangle in the corner marks cells over {FuelViews.DutyLimit:0} percent: there the injectors are near the end of what they can deliver, and more fuel needs bigger injectors or more fuel pressure.";
+
+    /// <summary>A way of showing a fuel table, in words: "stored value", "injector time", "duty cycle".</summary>
+    public static string FuelViewWords(FuelView view) => view switch {
+        FuelView.Stored => "stored value",
+        FuelView.Time => "injector time",
+        FuelView.Duty => "duty cycle",
+        _ => throw new ArgumentOutOfRangeException(nameof(view)),
+    };
+
     /// <summary>What can be done in the field of a setting, said under it.</summary>
     public const string SwitchHelp = "Press the space bar, or click, to turn it on and off.";
     public const string SettingHelp = "Type a number and press Enter, or press the up and down arrow keys to raise and lower it a step.";

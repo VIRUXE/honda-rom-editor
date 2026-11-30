@@ -47,7 +47,7 @@ public sealed class TableGraph : TableChart {
     /// <summary>The mouse moved with the button down: the dragged cells follow it, shown where they would be stored.</summary>
     internal void DragTo(Point at) {
         if (this.drag is not { } drag) return;
-        var (least, most) = TableEdit.Range(Image, Def, drag.Cell.Col);
+        var (least, most) = TableEdit.Range(Image, Def, drag.Cell);
         var value = Value(drag.Cell);
         drag.Amount = Math.Clamp((drag.StartY - at.Y) * drag.PerPixel, least - value, most - value);
         Invalidate();
@@ -58,7 +58,7 @@ public sealed class TableGraph : TableChart {
         if (this.drag is not { } drag) return;
         this.drag = null;
         // By what the dragged cell moved, to the nearest value it can hold; the others selected with it move as far.
-        var amount = TableEdit.Nearest(Image, Def, drag.Cell.Col, Value(drag.Cell) + drag.Amount) - Value(drag.Cell);
+        var amount = TableEdit.Nearest(Image, Def, drag.Cell, Value(drag.Cell) + drag.Amount) - Value(drag.Cell);
         if (amount != 0f) Grid.Add(amount);
         Invalidate();
     }
@@ -212,7 +212,7 @@ public sealed class TableGraph : TableChart {
         var value = Value(cell);
         if (this.drag is not { } drag || drag.Amount == 0f) return value;
         var dragged = cell == drag.Cell || (Grid[drag.Cell.Col, drag.Cell.Row].Selected && Grid[cell.Col, cell.Row].Selected);
-        return dragged ? TableEdit.Nearest(Image, Def, cell.Col, value + drag.Amount) : value;
+        return dragged ? TableEdit.Nearest(Image, Def, cell, value + drag.Amount) : value;
     }
 
     private bool Go(int line, int point) {

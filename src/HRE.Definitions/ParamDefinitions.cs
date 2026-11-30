@@ -40,6 +40,12 @@ public sealed record CurveAxisSpec(string Label, CellFormat Cell, Conversion Con
 public sealed record MultiplierSpec(string? Symbol, RomValue? Address, MultiplierKind Kind);
 
 /// <summary>
+/// How the cells of a fuel table become injector time (<c>injector_time</c>): milliseconds per
+/// unit of cell x column multiplier, and the name of the curve that holds the dead time.
+/// </summary>
+public sealed record InjectorTimeSpec(float MsPerUnit, string DeadTime);
+
+/// <summary>
 /// One <c>[[param]]</c> entry, located by an assembler symbol (source projects) or by an address
 /// (definition packs). Exactly one of <see cref="Symbol"/> and <see cref="Address"/> is set. The
 /// address, and the rows and columns of a table, are given outright or read from the ROM.
@@ -93,6 +99,9 @@ public sealed record ParamSpec {
     public AxisSpec? RowAxis { get; init; }
     public AxisSpec? ColAxis { get; init; }
     public MultiplierSpec? Multiplier { get; init; }
+
+    /// <summary>For a fuel table: how its cells become injector time.</summary>
+    public InjectorTimeSpec? InjectorTime { get; init; }
 
     /// <summary>What problems are reported under: the symbol, or the name of an address-located parameter.</summary>
     public string Id => Symbol ?? Name;
@@ -151,6 +160,7 @@ public static class ParamDefinitions {
                 RowAxis = ParseAxis(t, "row_axis"),
                 ColAxis = ParseAxis(t, "col_axis"),
                 Multiplier = ParseMultiplier(t),
+                InjectorTime = ParseInjectorTime(t),
             });
         }
         return specs;
@@ -260,6 +270,21 @@ public static class ParamDefinitions {
         return new MultiplierSpec(symbol, address, kind);
     }
 
+    /// <summary>
+    /// <c>injector_time = { ms_per_unit, dead_time }</c>: milliseconds per unit of cell x column
+    /// multiplier, and the name of the curve of the same file that holds the dead time.
+    /// </summary>
+    private static InjectorTimeSpec? ParseInjectorTime(TomlTable param) {
+        if (!param.TryGetValue("injector_time", out var value)) return null;
+        if (value is not TomlTable t) throw new HreFormatException("`injector_time` must be a table");
+        if (t.Keys.FirstOrDefault(k => k is not ("ms_per_unit" or "dead_time")) is { } unknown) {
+            throw new HreFormatException($"`injector_time` has no key `{unknown}`; it takes ms_per_unit and dead_time");
+        }
+        var ms = TomlReader.Number(t, "ms_per_unit", 0f);
+        if (!(ms > 0f)) throw new HreFormatException("`injector_time.ms_per_unit` must be above 0");
+        return new InjectorTimeSpec(ms, TomlReader.String(t, "dead_time"));
+    }
+
     /// <summary>Resolves the parameters of a source project against its symbol map.</summary>
     public static (IReadOnlyList<ParamDef> Defs, IReadOnlyList<string> Problems) Resolve(DefinitionsFile file, SymbolMap map) =>
         Resolve(file.Params, map, map.RomSize);
@@ -276,10 +301,26 @@ public static class ParamDefinitions {
     /// the value lies outside it.
     /// </summary>
     public static (IReadOnlyList<ParamDef> Defs, IReadOnlyList<string> Problems) Resolve(IReadOnlyList<ParamSpec> specs, SymbolMap? map, int romSize, RomImage? image = null) {
-        var defs = new List<ParamDef>();
+        var resolved = new List<(ParamSpec Spec, ParamDef Def)>();
         var problems = new List<string>();
         foreach (var p in specs) {
-            if (ResolveOne(p, map, romSize, image, problems) is { } def) defs.Add(def);
+            if (ResolveOne(p, map, romSize, image, problems) is { } def) resolved.Add((p, def));
+        }
+        // Injector time names a curve of the same file. Where that curve was left out for this
+        // image, the table is still shown, only not as injector time; why the curve is missing is
+        // already among the problems.
+        var defs = new List<ParamDef>(resolved.Count);
+        foreach (var (spec, def) in resolved) {
+            if (spec.InjectorTime is not { } time) {
+                defs.Add(def);
+                continue;
+            }
+            if (def.Kind is not ParamKind.Table { Rows: > 1 }) {
+                problems.Add($"{spec.Id}: only a table has injector time");
+                continue;
+            }
+            var dead = resolved.Select(r => r.Def).FirstOrDefault(d => d.Name == time.DeadTime && d.Kind is ParamKind.Table { Rows: 1 });
+            defs.Add(dead is null ? def : def with { InjectorTime = new InjectorTime(time.MsPerUnit, dead) });
         }
         return (defs, problems);
     }

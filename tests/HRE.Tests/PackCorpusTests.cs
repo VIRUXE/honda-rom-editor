@@ -153,7 +153,7 @@ public class PackCorpusTests {
             ["Cranking Fuel"] = (5f, 100f),
             ["After-Start Fuel"] = (5f, 45f),
             ["Intake Air Temperature Fuel Correction"] = (0.9f, 1.3f),
-            ["Injector Dead Time"] = (0.15f, 2.2f),
+            ["Injector Dead Time"] = (0.2f, 2.7f),
         };
         var seen = 0;
         foreach (var (path, pack, image, defs) in Described()) {
@@ -178,9 +178,13 @@ public class PackCorpusTests {
         var idle = p28.Defs.Single(d => d.Name == "Idle Speed by Coolant Temperature");
         Assert.Equal((1500f, 620f), (MathF.Round(ParamAccess.CellDisplay(p28.Image, idle, 0, 0)), MathF.Round(ParamAccess.CellDisplay(p28.Image, idle, 0, 6))));
         var dead = p28.Defs.Single(d => d.Name == "Injector Dead Time");
-        // 2.05 ms at 8 V and below, 0.32 ms at the top of the scale.
-        Assert.Equal((2.05f, 0.32f), (MathF.Round(ParamAccess.CellDisplay(p28.Image, dead, 0, 0), 2), MathF.Round(ParamAccess.CellDisplay(p28.Image, dead, 0, 6), 2)));
+        // 2.56 ms at 8 V and below, 0.4 ms at the top of the scale: 640 and 100 counts of 4 microseconds.
+        Assert.Equal((2.56f, 0.4f), (MathF.Round(ParamAccess.CellDisplay(p28.Image, dead, 0, 0), 2), MathF.Round(ParamAccess.CellDisplay(p28.Image, dead, 0, 6), 2)));
         Assert.Equal(8.1f, ParamAccess.AxisValues(p28.Image, dead.ColAxis, 7)[1], 1);
+        // Every fuel map reads injector time against that curve: at 14 V, between 148 counts at
+        // 14.1 V and 195 at 12.1 V, about 151 counts of 4 microseconds.
+        Assert.All(p28.Defs.Where(d => d.Name.Contains("Fuel Map", StringComparison.Ordinal)), fuel => Assert.Equal(dead, fuel.InjectorTime?.DeadTime));
+        Assert.Equal(0.605f, FuelViews.DeadTimeMs(p28.Image, dead), 3);
     }
 
     [WorkspaceFact(Manifest, Editors)]

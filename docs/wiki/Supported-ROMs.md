@@ -50,7 +50,7 @@ The four main maps of each set: fuel and ignition, low cam and high cam.
 
 | | Stored | Shown as |
 |---|---|---|
-| Fuel cell | one byte, with one multiplier byte per column after the last row | cell x multiplier / 4: the ECU uses cell x multiplier, and a quarter of it is the figure CROME and eCtune show |
+| Fuel cell | one byte, with one multiplier byte per column after the last row | cell x multiplier / 4: the ECU uses cell x multiplier, and a quarter of it is the figure CROME and eCtune show. In the two factory programs also as injector time, cell x multiplier x 4 microseconds plus the dead time at 14 V, and as duty cycle |
 | Ignition cell | one byte | degrees before top dead centre: byte x 0.25 - 6 |
 | Low-cam RPM axis | one byte per row, doubling every 64 steps from 500 rpm | rpm |
 | High-cam RPM axis | one byte per row, linear | rpm: byte x 35.21 in the factory firmware, x 43.08 with Rev Tools, in the CROME Gold base and in eCt-273 |

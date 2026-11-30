@@ -68,7 +68,7 @@ Every image has its own axes. Among the P30-type images of the corpus that keep 
 ## What the cells stand for
 
 - **Ignition**: degrees before top dead centre = byte x 0.25 - 6. The idle cells of the factory maps are `5Ah`, 16.5 degrees.
-- **Fuel**: the ECU uses cell x column multiplier, then scales the result further. CROME and eCtune both show a quarter of that product (4 to 600 for the low-cam map of the 304 ROM), and so do the packs. Factory multipliers run from 1 in the first column to about 10 in the last.
+- **Fuel**: the ECU uses cell x column multiplier, then scales the result further. CROME and eCtune both show a quarter of that product (4 to 600 for the low-cam map of the 304 ROM), and so do the packs. Factory multipliers run from 1 in the first column to about 10 in the last. One unit of the product is 4 microseconds of injector time while every correction stands at 1, and the dead time is added to it: see [Injector time](Injector-time.md).
 
 ## The other maps with axes of their own
 
@@ -111,11 +111,11 @@ Checked on every image of the corpus the two packs describe (34 and 38):
 
 - On every image, for every curve, the stored breakpoints fall or stay and the last is 0.
 - The loading instruction holds the curve's address on every image, with one exception: in `Crome-Stock-TypeR-P73-240cc.bin` the three bytes at `414E` are `6D FF FF` and not `60 D6 61`, so that tune does not read its injector dead time from `61D6`. The pack leaves the curve out for that image.
-- The values are what an engine uses: idle speeds between 550 and 1700 rpm, cranking injector times between 6.7 and 96 ms, intake temperature corrections between 0.94 and 1.27, dead times between 0.2 and 2.1 ms.
+- The values are what an engine uses: idle speeds between 550 and 1700 rpm, cranking injector times between 6.7 and 96 ms, intake temperature corrections between 0.94 and 1.27, dead times between 0.25 and 2.6 ms.
 
-On 304 the idle speed curve reads 1500 rpm at the coldest point and 620 rpm at the hottest, and the dead time 2.05 ms at 8.1 V and below and 0.32 ms at the top of the scale.
+On 304 the idle speed curve reads 1500 rpm at the coldest point and 620 rpm at the hottest, and the dead time 2.56 ms at 8.1 V and below and 0.40 ms at the top of the scale.
 
-Units used: breakpoints of engine speed are on the doubling scale of the low-cam axis; temperatures are the sensor reading through the curve the research publishes, which is the one conversion that is fitted and not read from the ROM; battery voltage is the reading / 10.4; injector times are in counts of 3.2 microseconds.
+Units used: breakpoints of engine speed are on the doubling scale of the low-cam axis; temperatures are the sensor reading through the curve the research publishes, which is the one conversion that is fitted and not read from the ROM; battery voltage is the reading / 10.4; the dead time is in counts of 4 microseconds, because the firmware scales it by 5/4 together with the fuel before it reaches the timer of 3.2 microseconds ([Injector time](Injector-time.md)); the cranking fuel is still read in counts of 3.2 microseconds, which was not checked the same way.
 
 To see it again: the tests `TheCurvesOfTheFactoryTypesReadSensiblyOnEveryImage` and `EveryParameterResolvesOnEveryImage`.
 

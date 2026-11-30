@@ -37,7 +37,7 @@ public static class ParamAccess {
 
     /// <summary>A table cell in display units.</summary>
     public static float CellDisplay(RomImage image, ParamDef def, int row, int col) =>
-        def.Display(Cell(image, def, row, col) * ColumnFactor(image, def, col));
+        def.Display(Cell(image, def, row, col) * ColumnFactor(image, def, col)) * def.RowFactor(row);
 
     /// <summary>The raw value of a word parameter.</summary>
     public static ushort Word(RomImage image, ParamDef def) => Word(image, def.Offset, def.LittleEndian);

@@ -80,9 +80,11 @@ public static class TableEdit {
         if (def.Conversion != Conversion.Linear) return 0;
         var table = (ParamKind.Table)def.Kind;
         var step = float.MaxValue;
-        for (var col = 0; col < table.Cols; col++) {
-            var size = MathF.Abs(def.Scale * ParamAccess.ColumnFactor(image, def, col));
-            if (size > 0f) step = MathF.Min(step, size);
+        for (var row = 0; row < table.Rows; row++) {
+            for (var col = 0; col < table.Cols; col++) {
+                var size = MathF.Abs(def.Scale * ParamAccess.ColumnFactor(image, def, col) * def.RowFactor(row));
+                if (size > 0f) step = MathF.Min(step, size);
+            }
         }
         return step == float.MaxValue ? 0 : DecimalsFor(step);
     }
@@ -116,17 +118,18 @@ public static class TableEdit {
         return float.TryParse(trimmed, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, Format, out var value) && float.IsFinite(value) ? value : null;
     }
 
-    /// <summary>The smallest and the largest value a cell of column <paramref name="col"/> can show.</summary>
-    public static (float Min, float Max) Range(RomImage image, ParamDef def, int col) {
-        var factor = ParamAccess.ColumnFactor(image, def, col);
+    /// <summary>The smallest and the largest value <paramref name="cell"/> can show.</summary>
+    public static (float Min, float Max) Range(RomImage image, ParamDef def, CellRef cell) {
+        var factor = ParamAccess.ColumnFactor(image, def, cell.Col);
         // A period of zero is no speed: the smallest a reciprocal cell holds is one.
         var (a, b) = (def.Display(def.Conversion == Conversion.Reciprocal ? 1f : 0f), def.Display(ParamAccess.CellMax(def) * factor));
-        return (MathF.Min(a, b), MathF.Max(a, b));
+        var row = def.RowFactor(cell.Row);
+        return (MathF.Min(a * row, b * row), MathF.Max(a * row, b * row));
     }
 
-    /// <summary>Whether a cell of column <paramref name="col"/> can hold <paramref name="display"/>, give or take half a step.</summary>
-    public static bool Fits(RomImage image, ParamDef def, int col, float display) {
-        var raw = Stored(image, def, col, display);
+    /// <summary>Whether <paramref name="cell"/> can hold <paramref name="display"/>, give or take half a step.</summary>
+    public static bool Fits(RomImage image, ParamDef def, CellRef cell, float display) {
+        var raw = Stored(image, def, cell, display);
         return raw is null || (raw >= -0.5 && raw <= ParamAccess.CellMax(def) + 0.5);
     }
 
@@ -175,7 +178,7 @@ public static class TableEdit {
         foreach (var cell in cells) {
             var (was, now) = (ParamAccess.CellDisplay(before, def, cell.Row, cell.Col), ParamAccess.CellDisplay(after, def, cell.Row, cell.Col));
             if (ParamAccess.Cell(before, def, cell.Row, cell.Col) != ParamAccess.Cell(after, def, cell.Row, cell.Col)) changed++;
-            if (!Fits(before, def, cell.Col, Target(before, def, cell, mode, amount))) atEnd++;
+            if (!Fits(before, def, cell, Target(before, def, cell, mode, amount))) atEnd++;
             float? measure = mode switch {
                 ChangeMode.Set => now,
                 ChangeMode.Add => now - was,
@@ -208,8 +211,8 @@ public static class TableEdit {
         var writes = new List<(int, byte)>();
         foreach (var cell in cells) {
             var target = Target(image, def, cell, step.Mode, direction * step.Amount);
-            if (Stored(image, def, cell.Col, target) is null) continue;
-            var (now, raw) = (ParamAccess.Cell(image, def, cell.Row, cell.Col), Raw(image, def, cell.Col, target));
+            if (Stored(image, def, cell, target) is null) continue;
+            var (now, raw) = (ParamAccess.Cell(image, def, cell.Row, cell.Col), Raw(image, def, cell, target));
             if (raw == now) raw = Math.Clamp(now + single, 0, ParamAccess.CellMax(def));
             writes.AddRange(ParamAccess.CellWrites(def, cell.Row, cell.Col, raw));
         }
@@ -316,9 +319,9 @@ public static class TableEdit {
         return writes;
     }
 
-    /// <summary>What a cell of column <paramref name="col"/> shows once it is set to <paramref name="display"/>: the nearest value it can hold.</summary>
-    public static float Nearest(RomImage image, ParamDef def, int col, float display) =>
-        def.Display(Raw(image, def, col, display) * ParamAccess.ColumnFactor(image, def, col));
+    /// <summary>What <paramref name="cell"/> shows once it is set to <paramref name="display"/>: the nearest value it can hold.</summary>
+    public static float Nearest(RomImage image, ParamDef def, CellRef cell, float display) =>
+        def.Display(Raw(image, def, cell, display) * ParamAccess.ColumnFactor(image, def, cell.Col)) * def.RowFactor(cell.Row);
 
     /// <summary>
     /// The byte writes that raise (or, with a negative count, lower) every one of
@@ -397,17 +400,17 @@ public static class TableEdit {
     }
 
     /// <summary>What a cell would have to store to show <paramref name="display"/>, unrounded; null when nothing it stores changes what it shows.</summary>
-    private static double? Stored(RomImage image, ParamDef def, int col, float display) {
-        var factor = ParamAccess.ColumnFactor(image, def, col);
-        return factor == 0f ? null : Conversions.Stored(def.Conversion, def.Scale, def.Bias, display) / factor;
+    private static double? Stored(RomImage image, ParamDef def, CellRef cell, float display) {
+        var (factor, row) = (ParamAccess.ColumnFactor(image, def, cell.Col), def.RowFactor(cell.Row));
+        return factor == 0f || row == 0f ? null : Conversions.Stored(def.Conversion, def.Scale, def.Bias, display / row) / factor;
     }
 
     /// <summary>What a cell stores to show <paramref name="display"/> as nearly as it can; zero when nothing it stores changes what it shows.</summary>
-    private static int Raw(RomImage image, ParamDef def, int col, float display) =>
-        Stored(image, def, col, display) is { } stored ? (int)Math.Clamp(Math.Round(stored, MidpointRounding.AwayFromZero), 0, ParamAccess.CellMax(def)) : 0;
+    private static int Raw(RomImage image, ParamDef def, CellRef cell, float display) =>
+        Stored(image, def, cell, display) is { } stored ? (int)Math.Clamp(Math.Round(stored, MidpointRounding.AwayFromZero), 0, ParamAccess.CellMax(def)) : 0;
 
     private static void AddSet(List<(int, byte)> writes, RomImage image, ParamDef def, CellRef cell, float display) {
-        if (Stored(image, def, cell.Col, display) is null) return;
-        writes.AddRange(ParamAccess.CellWrites(def, cell.Row, cell.Col, Raw(image, def, cell.Col, display)));
+        if (Stored(image, def, cell, display) is null) return;
+        writes.AddRange(ParamAccess.CellWrites(def, cell.Row, cell.Col, Raw(image, def, cell, display)));
     }
 }

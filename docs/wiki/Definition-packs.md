@@ -126,6 +126,7 @@ Each `[[param]]` is a table, a `curve`, a single value of 16 bits (`word`) or of
 | `vtec` | table | | Which cam state the ECU reads this table in |
 | `row_axis`, `col_axis` | table | required | See below |
 | `multiplier` | table | | See below |
+| `injector_time` | table | | For a fuel table: how its cells become injector time. See below |
 
 ### Conversions
 
@@ -272,6 +273,12 @@ Where an operating point falls between two breakpoints is measured in stored uni
 |---|---|
 | `linear` (default) | the byte |
 | `exponent` | two to the power of the byte |
+
+### Injector time
+
+`injector_time = { ms_per_unit, dead_time }` lets a fuel table be shown as injector time and as duty cycle besides its stored value. `ms_per_unit` is the injector time, in milliseconds, of one unit of cell x column multiplier while every correction of the firmware stands at 1; `dead_time` is the `name` of a curve of the same pack that holds the dead time of the injectors by battery voltage, in milliseconds. Injector time is cell x multiplier x `ms_per_unit` plus the dead time at 14 V; duty cycle is that time x the engine speed of the row / 1200, in percent. Where the curve is left out for an image, the table is shown as stored only. Both keys are required.
+
+The two factory packs give `ms_per_unit = 0.004`: the program adds the dead time to cell x multiplier x the corrections, scales the sum by 5/4 and counts it on a timer of 3.2 microseconds, so a unit of either is 4 microseconds. The finding is in [`docs/research/Injector-time.md`](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/Injector-time.md).
 
 ## Patches
 

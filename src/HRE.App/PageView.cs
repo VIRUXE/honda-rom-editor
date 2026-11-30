@@ -124,6 +124,10 @@ public sealed class PageView : Panel {
         }
     } = new();
 
+    /// <summary>How fuel tables are shown: the last choice made, which the next fuel table opens in.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public FuelView FuelView { get; set; }
+
     /// <summary>Gives the keyboard focus to the first thing on the page that takes it. False when nothing does.</summary>
     public bool FocusFirst() {
         var first = Controls.Cast<Control>().Where(c => c.TabStop && c.CanSelect).OrderBy(c => c.TabIndex).FirstOrDefault();
@@ -146,7 +150,7 @@ public sealed class PageView : Panel {
     public void Rebuild() {
         SuspendLayout();
         // The table or the setting of the page stays when the new page shows the same one: it has the selection and may have the focus.
-        var keptGrid = Page?.Blocks.OfType<PageBlock.Grid>().FirstOrDefault() is { } table && this.grid is { } grid && ReferenceEquals(grid.Document, table.Document) && grid.Def == table.Def ? grid : null;
+        var keptGrid = Page?.Blocks.OfType<PageBlock.Grid>().FirstOrDefault() is { } table && this.grid is { } grid && ReferenceEquals(grid.Document, table.Document) && grid.Param == table.Def ? grid : null;
         var keptSetting = Page?.Blocks.OfType<PageBlock.Setting>().FirstOrDefault() is { } value && setting is { } box && ReferenceEquals(box.Document, value.Document) && box.Def == value.Def ? box : null;
         var keptSwitch = Page?.Blocks.OfType<PageBlock.Switch>().FirstOrDefault() is { } flag && switchBox is { } check && ReferenceEquals(check.Document, flag.Document) && check.Def == flag.Def ? check : null;
         // What the line under it said last stays too.
@@ -365,6 +369,7 @@ public sealed class PageView : Panel {
     private void AddGrid(PageBlock.Grid block) {
         if (this.grid is null) {
             this.grid = new TableGrid(block.Document, block.Def) { Smoothing = Smoothing };
+            this.grid.View = FuelView;
             this.grid.Announced += text => {
                 Say(text);
                 Announced?.Invoke(text);
@@ -387,9 +392,11 @@ public sealed class PageView : Panel {
         } else {
             this.grid.ApplyTheme();
         }
-        // The tab order is the order of the controls: the table comes after what was created before it.
-        Controls.SetChildIndex(this.grid, Controls.Count - 1);
         var grid = this.grid;
+        // A fuel table can be shown three ways; the choice comes before the cells it changes.
+        if (grid.HasFuelViews) AddFuelViews(grid);
+        // The tab order is the order of the controls: the table comes after what was created before it.
+        Controls.SetChildIndex(grid, Controls.Count - 1);
         // What the last action did, for those who do not hear it announced. It keeps its line, so nothing moves when it speaks.
         var note = this.note = NewLabel("", null, DarkTheme.Text);
         var charts = Charts().ToArray();
@@ -426,7 +433,43 @@ public sealed class PageView : Panel {
         });
         // Under the cells: nothing but the name of the table stands between the tuner and the table.
         AddText(Details.GridHelp, null, DarkTheme.TextDim, 0.2f);
+        if (grid.HasFuelViews) AddText(Details.FuelViewHelp, null, DarkTheme.TextDim, 0.4f);
         if (charts.Length > 0) AddText(Details.ChartHelp(block.Def), null, DarkTheme.TextDim, 0.4f);
+    }
+
+    /// <summary>The three ways of showing a fuel table, as a group of choices one beside the other.</summary>
+    private void AddFuelViews(TableGrid grid) {
+        var group = new Panel { AccessibleName = "Show the fuel as", AccessibleRole = AccessibleRole.Grouping, BackColor = DarkTheme.Background };
+        var choices = new List<ThemedRadioButton>();
+        foreach (var (view, text, description) in new[] {
+            (FuelView.Stored, "Stored value", "The number the engine computer keeps. Bigger means more fuel."),
+            (FuelView.Time, "Injector time (ms)", "How long the injectors stay open each time, in milliseconds."),
+            (FuelView.Duty, "Duty cycle (%)", $"How much of the time the injectors are open, in percent. Cells over {FuelViews.DutyLimit:0} percent are marked."),
+        }) {
+            var choice = new ThemedRadioButton { Text = text, AutoSize = true, UseMnemonic = false, Checked = grid.View == view, AccessibleDescription = description, ForeColor = DarkTheme.Text, BackColor = DarkTheme.Background };
+            choice.CheckedChanged += (_, _) => {
+                if (!choice.Checked) return;
+                grid.View = FuelView = view;
+                Announced?.Invoke($"{grid.Def.Name} shown as {Details.FuelViewWords(view)}");
+            };
+            group.Controls.Add(choice);
+            choices.Add(choice);
+        }
+        Controls.Add(group);
+        Controls.SetChildIndex(group, Controls.Count - 1);
+        parts.Add((x, y, width) => {
+            // One beside the other while they fit, one under the other where not.
+            var (gap, left, top, rowHeight) = (Em(1.2f), 0, 0, 0);
+            foreach (var choice in choices) {
+                var size = choice.GetPreferredSize(Size.Empty);
+                if (left > 0 && left + size.Width > width) (left, top, rowHeight) = (0, top + rowHeight + Em(0.2f), 0);
+                choice.SetBounds(left, top, size.Width, size.Height);
+                left += size.Width + gap;
+                rowHeight = Math.Max(rowHeight, size.Height);
+            }
+            group.SetBounds(x, y + Em(0.8f), width, top + rowHeight);
+            return Em(0.8f) + group.Height;
+        });
     }
 
     /// <summary>The pictures of the table on the page, top to bottom.</summary>
