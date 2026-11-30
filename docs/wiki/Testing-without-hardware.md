@@ -15,4 +15,18 @@ Everything is testable with no ECU, engine simulator or emulator attached.
 
 Tests that need files outside the repository (ROM source projects, ROM images) look for them in the folder next to the repository, or in `HRE_WORKSPACE`, and are skipped when the files are absent.
 
+## The virtual ECU
+
+The virtual ECU is [hondaecu-cli](https://github.com/VIRUXE/hondaecu-cli), a separate program that emulates the ECU's processor and board and runs a ROM image as the ECU would. Its `serve` command is what the logging tests talk to:
+
+```
+hondaecu-cli serve <rom.bin> --tcp <port> --control <port> [--one-wire]
+```
+
+- **The serial socket** (`--tcp`) is the ECU's serial line. Bytes written to it reach the ROM's own serial routines at the baud rate the ROM set, one byte time each, and the bytes the ROM sends come back. No protocol is built in: a ROM answers a request because its code does.
+- **The control socket** (`--control`) takes lines of text that set what the engine and the car give the ECU: `rpm=3000 map=60 tps=20`. A value a line does not name stays as it is. Each line is answered with `ok` or `error:` and the reason.
+- **`--one-wire`** joins receive and transmit, as on the single-wire tester connection of the factory ROMs: the ECU hears what it sends, and so does the program on the socket. Without it they are two wires.
+
+The ECU runs in real time, so a driver's timeouts mean what they would on a car. On the factory P28 image a tester request written to the socket is answered from the ROM's RAM list in 23 ms, and the reply changes when the control socket changes the engine speed. The command, the model of the serial port and that run are described in the emulator's [serial port page](https://github.com/VIRUXE/hondaecu-cli/blob/main/docs/SERIAL.md).
+
 The last milestone repeats the emulator checks on real hardware.
