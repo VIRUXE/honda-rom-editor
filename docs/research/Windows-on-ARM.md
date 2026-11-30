@@ -18,7 +18,7 @@ Only the launcher, `HondaRomEditor.exe`, differs between the two architectures: 
 
 ## The decision
 
-x64 is the main target: it is what the editor is built, tested and pictured on. ARM64 is supported beside it, as a second publish of the same code, and no project is tied to an architecture.
+x64 is the main target: it is what the editor is built, tested and pictured on. ARM64 is supported beside it, and no project is tied to an architecture. One x64 download is the starting point, since Windows 11 on ARM runs it by emulation; if that proves not to be enough on an ARM64 machine, the GitHub release carries a second, ARM64 download published from the same code.
 
 ## The serial port
 
