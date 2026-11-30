@@ -17,7 +17,10 @@ namespace HRE.Shots;
 /// <c>--ask</c> takes the picture of the question about changes that are not saved, in place of the main window;
 /// <c>--change</c> takes the picture of the dialog that changes the selected cells, with the three by three cells from <c>--cell</c> on selected;
 /// <c>--show=graph</c> or <c>--show=surface</c> scrolls that picture of the table into view;
-/// <c>--turn=turn,tilt</c> turns the surface to those angles, in degrees.
+/// <c>--turn=turn,tilt</c> turns the surface to those angles, in degrees;
+/// <c>--select=top,left,bottom,right</c> selects that block of cells;
+/// <c>--interpolate=rows|columns|both</c> interpolates the selection before the picture;
+/// <c>--menu=edit|cells</c> takes the picture of the Edit menu, or of the menu of the right button on the cells.
 /// </summary>
 internal static partial class Program {
     private const int ShowNoActivate = 4;
@@ -35,6 +38,9 @@ internal static partial class Program {
         var ask = false;
         var change = false;
         Size? size = null;
+        float[]? select = null;
+        string? interpolate = null;
+        string? menu = null;
         static float[] Pair(string arg) => [.. arg[(arg.IndexOf('=') + 1)..].Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture))];
         foreach (var arg in all) {
             if (arg == "--technical") settings.ShowTechnical = true;
@@ -46,11 +52,14 @@ internal static partial class Program {
             else if (arg.StartsWith("--hold=", StringComparison.Ordinal)) hold = Pair(arg)[0];
             else if (arg.StartsWith("--turn=", StringComparison.Ordinal)) turn = (Pair(arg)[0], Pair(arg)[1]);
             else if (arg.StartsWith("--show=", StringComparison.Ordinal)) show = arg["--show=".Length..];
+            else if (arg.StartsWith("--select=", StringComparison.Ordinal)) select = Pair(arg);
+            else if (arg.StartsWith("--interpolate=", StringComparison.Ordinal)) interpolate = arg["--interpolate=".Length..];
+            else if (arg.StartsWith("--menu=", StringComparison.Ordinal)) menu = arg["--menu=".Length..];
             else if (arg.StartsWith("--size=", StringComparison.Ordinal)) size = new Size((int)Pair(arg.Replace('x', ','))[0], (int)Pair(arg.Replace('x', ','))[1]);
             else args.Add(arg);
         }
         if (args.Count is < 1 or > 3) {
-            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] out.png [rom.bin [parameter name]]");
+            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] [--select=top,left,bottom,right] [--interpolate=rows|columns|both] [--menu=edit|cells] out.png [rom.bin [parameter name]]");
             return 2;
         }
         AppStartup.Configure();
@@ -67,7 +76,7 @@ internal static partial class Program {
         }
 
         using var question = new ChangesForm(form.Session?.FileName ?? "tune.bin", DarkTheme.BarFont(form.Font, settings.TextZoom)) { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40) };
-        var window = ask ? (Form)question : form;
+        Control window = ask ? question : form;
         ShowWindow(window.Handle, ShowNoActivate);
         Settle();
         ChangeCellsForm? changing = null;
@@ -85,6 +94,19 @@ internal static partial class Program {
                 window = changing;
                 ShowWindow(window.Handle, ShowNoActivate);
             }
+            if (select is [var top0, var left0, var bottom0, var right0]) {
+                grid.ClearSelection();
+                for (var row = (int)top0; row <= (int)bottom0; row++) {
+                    for (var col = (int)left0; col <= (int)right0; col++) grid[col, row].Selected = true;
+                }
+            }
+            if (interpolate is { } way) {
+                grid.Interpolate(way switch { "rows" => HRE.Core.Interpolation.AlongRows, "columns" => HRE.Core.Interpolation.AlongColumns, _ => HRE.Core.Interpolation.Both });
+            }
+            if (menu == "cells" && grid.ContextMenuStrip is { } cells) {
+                cells.Show(form, new Point(form.Width / 2, form.Height / 3));
+                window = cells;
+            }
             if (trace is { } where) {
                 grid.Trace = where;
                 // Readings as a log would leave them: many where the engine is, fewer around it.
@@ -99,6 +121,11 @@ internal static partial class Program {
         if ((show == "graph" ? form.Page.Graph : show == "surface" ? form.Page.Surface : (Control?)null) is { } picture) {
             form.Page.ScrollControlIntoView(picture);
             Settle();
+        }
+        if (menu == "edit" && form.MainMenuStrip?.Items[1] is ToolStripMenuItem edit) {
+            edit.ShowDropDown();
+            Settle();
+            window = edit.DropDown;
         }
         GetWindowRect(window.Handle, out var bounds);
         using var bitmap = new Bitmap(bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, PixelFormat.Format32bppArgb);
