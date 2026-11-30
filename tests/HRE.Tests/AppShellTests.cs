@@ -288,10 +288,10 @@ public class AppShellTests {
         Assert.All(surfaces, s => Assert.True(DarkTheme.Contrast(DarkTheme.Text, s) >= 7, s.ToString()));
         Assert.All(surfaces, s => Assert.True(DarkTheme.Contrast(DarkTheme.TextDim, s) >= 4.5, s.ToString()));
         Assert.True(DarkTheme.Contrast(DarkTheme.SelectionText, DarkTheme.Selection) >= 7);
-        Assert.True(DarkTheme.Contrast(Color.Black, DarkTheme.Accent) >= 4.5, "the text of the main button");
+        Assert.True(DarkTheme.Contrast(DarkTheme.SelectionText, DarkTheme.Accent) >= 4.5, "the text of the main button");
         Assert.All(Enum.GetValues<Severity>(), severity => Assert.All(surfaces, s =>
             Assert.True(DarkTheme.Contrast(DarkTheme.SeverityColor(severity), s) >= 4.5, $"{severity} on {s}")));
-        Assert.True(DarkTheme.Contrast(DarkTheme.Accent, DarkTheme.Background) >= 3, "the bar of the selected row");
+        Assert.True(DarkTheme.Contrast(DarkTheme.Accent, DarkTheme.Background) >= 3, "the main button on the page");
         Assert.True(DarkTheme.Contrast(DarkTheme.Accent, DarkTheme.Surface) >= 3, "the outline of the highlighted menu item");
         Assert.True(DarkTheme.Contrast(DarkTheme.ControlBorder, DarkTheme.Background) >= 3, "the divider");
     }
@@ -328,7 +328,7 @@ public class AppShellTests {
         DefinitionPackTests.MiniRom().Save(path);
         var settings = new AppSettings();
         using var form = new MainForm(Packs, [], settings);
-        var split = Assert.IsType<SplitContainer>(form.Tree.Parent!.Parent);
+        var split = Assert.IsType<ThemedSplitContainer>(form.Tree.Parent!.Parent);
 
         Assert.Equal("Honda ROM Editor", form.Text);
         Assert.True(split.Panel1Collapsed, "with no file open the page has the whole window");

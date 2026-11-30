@@ -46,7 +46,7 @@ public sealed partial class MainForm : ThemedForm {
         }
 
         PlaceWindow();
-        split.SplitterWidth = LogicalToDeviceUnits(7);
+        split.SplitterWidth = LogicalToDeviceUnits(4);
         split.Panel1MinSize = LogicalToDeviceUnits(160);
 
         page.ActionInvoked += RunPageAction;
@@ -253,6 +253,11 @@ public sealed partial class MainForm : ThemedForm {
 
     private static IEnumerable<TreeNode> Descendants(TreeNode node) => node.Nodes.Cast<TreeNode>().SelectMany(Descendants).Prepend(node);
 
+    /// <summary>Group names in bold, so that they read as headings of what is under them; the rest regular.</summary>
+    private void ShowNodeFonts() {
+        foreach (var node in tree.Nodes.Cast<TreeNode>().SelectMany(Descendants)) node.NodeFont = node.Tag is ParamCategory ? null : bodyFont;
+    }
+
     private static string ChecksumWords(ChecksumState state) => state switch {
         ChecksumState.Valid => "Checksum correct",
         ChecksumState.Wrong => "Checksum wrong",
@@ -311,9 +316,6 @@ public sealed partial class MainForm : ThemedForm {
 
     /// <summary>The groups stay open: there is nothing to gain from hiding a handful of rows.</summary>
     private void Tree_BeforeCollapse(object? sender, TreeViewCancelEventArgs e) => e.Cancel = true;
-
-    /// <summary>The selected row is outlined only while the list has the focus.</summary>
-    private void Tree_FocusChanged(object? sender, EventArgs e) => tree.Invalidate();
 
     /// <summary>Starts where the window was last time, when that place is still on a screen; otherwise centred, no larger than the screen.</summary>
     private void PlaceWindow() {
@@ -387,6 +389,7 @@ public sealed partial class MainForm : ThemedForm {
                     }
                     tree.Nodes.Add(group);
                 }
+                ShowNodeFonts();
                 tree.ExpandAll();
                 tree.SelectedNode = overview;
             }
@@ -487,9 +490,6 @@ public sealed partial class MainForm : ThemedForm {
         statusChecksum.Text = ChecksumWords(session.Checksum);
         statusChecksum.ToolTipText = tip;
         statusChecksum.ForeColor = session.Checksum == ChecksumState.None ? DarkTheme.TextDim : DarkTheme.SeverityColor(severity);
-        var old = statusChecksum.Image;
-        statusChecksum.Image = Glyphs.Render(Glyphs.For(severity), statusChecksum.ForeColor, LogicalToDeviceUnits((int)(16 * settings.TextZoom)));
-        old?.Dispose();
     }
 
     /// <summary>Applies the user's text size to the window: the list and the page in the body size, the bars in the system size.</summary>
@@ -498,14 +498,16 @@ public sealed partial class MainForm : ThemedForm {
         bodyFont = DarkTheme.BodyFont(Font, settings.TextZoom);
         groupFont = new Font(bodyFont, FontStyle.Bold);
         barFont = DarkTheme.BarFont(Font, settings.TextZoom);
-        tree.Font = page.Font = bodyFont;
+        // The list measures every row in its own font: bold, so the group names in it fit, and the rest are set back to regular.
+        tree.Font = groupFont;
+        ShowNodeFonts();
+        page.Font = bodyFont;
         menu.Font = status.Font = barFont;
         tree.ItemHeight = bodyFont.Height + LogicalToDeviceUnits(14);
         tree.Indent = bodyFont.Height;
         // The list grows with its text, as far as the window allows.
         var wanted = LogicalToDeviceUnits((int)(settings.ListWidth * settings.TextZoom));
         split.SplitterDistance = Math.Clamp(wanted, split.Panel1MinSize, Math.Max(split.Panel1MinSize, split.Width / 2));
-        status.ImageScalingSize = new Size(LogicalToDeviceUnits((int)(16 * settings.TextZoom)), LogicalToDeviceUnits((int)(16 * settings.TextZoom)));
         ShowStatus();
         largerItem.Enabled = settings.TextZoom < AppSettings.LargestZoom;
         smallerItem.Enabled = settings.TextZoom > AppSettings.SmallestZoom;
@@ -526,7 +528,7 @@ public sealed partial class MainForm : ThemedForm {
             if (top.DropDown is ToolStripDropDownMenu drop) (drop.ShowImageMargin, drop.ShowCheckMargin) = (false, top.DropDownItems.Contains(technicalItem));
         }
         technicalItem.Checked = settings.ShowTechnical;
-        // The divider and its panels take the window's colours.
+        split.ApplyTheme();
         tree.ApplyTheme();
         page.Rebuild();
         ShowStatus();
@@ -546,40 +548,6 @@ public sealed partial class MainForm : ThemedForm {
     private void Tell(string text) {
         page.Say(text);
         Announce(text);
-    }
-
-    /// <summary>The line down the middle of the divider, which is wide enough to grab.</summary>
-    private void PaintDivider(object? sender, PaintEventArgs e) {
-        if (split.Panel1Collapsed) return;
-        using var pen = new Pen(DarkTheme.ControlBorder);
-        var x = split.SplitterRectangle.Left + split.SplitterRectangle.Width / 2;
-        e.Graphics.DrawLine(pen, x, 0, x, split.Height);
-    }
-
-    /// <summary>
-    /// Draws a row of the list: the selected one filled, with an accent bar that shows on black
-    /// where the fill alone is faint, and outlined while the list has the keyboard focus.
-    /// </summary>
-    private void DrawNode(object? sender, DrawTreeNodeEventArgs e) {
-        if (e.Node is not { } node || e.Bounds.IsEmpty) return;
-        var selected = (e.State & TreeNodeStates.Selected) != 0;
-        var row = new Rectangle(0, e.Bounds.Top, tree.ClientSize.Width, e.Bounds.Height);
-        var bar = LogicalToDeviceUnits(4);
-        using (var back = new SolidBrush(selected ? DarkTheme.Selection : DarkTheme.Background)) e.Graphics.FillRectangle(back, row);
-        if (selected) {
-            using var accent = new SolidBrush(DarkTheme.HighContrast ? DarkTheme.SelectionText : DarkTheme.Accent);
-            e.Graphics.FillRectangle(accent, 0, row.Top, bar, row.Height);
-            if (tree.Focused) {
-                using var pen = new Pen(DarkTheme.SelectionText);
-                e.Graphics.DrawRectangle(pen, bar + 1, row.Top + 1, row.Width - bar - 3, row.Height - 3);
-            }
-        }
-        // Group names in bold, so that they read as headings of what is under them.
-        var font = node.Tag is ParamCategory ? groupFont ?? tree.Font : tree.Font;
-        var left = bar + LogicalToDeviceUnits(10) + node.Level * tree.Indent;
-        var text = new Rectangle(left, row.Top, Math.Max(row.Width - left - bar, 1), row.Height);
-        TextRenderer.DrawText(e.Graphics, node.Text, font, text, selected ? DarkTheme.SelectionText : DarkTheme.Text,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 
     private void ShowAbout() {

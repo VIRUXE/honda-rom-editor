@@ -107,8 +107,8 @@ public class TableGridTests {
         Assert.NotEqual(DarkTheme.Heat(0), DarkTheme.Heat(1));
         Assert.Equal(DarkTheme.Heat(0), DarkTheme.Heat(-3));
         Assert.Equal(DarkTheme.Heat(0.5), DarkTheme.Heat(double.NaN));
-        // The ring that shows where the engine is: light inside dark, one of which shows on any cell.
-        Assert.True(DarkTheme.Contrast(DarkTheme.SelectionText, DarkTheme.Background) >= 7);
+        // The cell where the engine is: light text on the accent.
+        Assert.True(DarkTheme.Contrast(DarkTheme.SelectionText, DarkTheme.Accent) >= 4.5);
     }
 
     [Fact]
@@ -141,8 +141,7 @@ public class TableGridTests {
         grid.Size = grid.ContentSize;
         using var picture = new Bitmap(grid.Width, grid.Height);
         grid.DrawToBitmap(picture, new Rectangle(Point.Empty, grid.Size));
-        // The corner where rows and columns meet stays empty; a cell has its heat colour (the first is selected),
-        // inside the frame that shows the engine near it.
+        // The corner where rows and columns meet stays empty; a cell has its heat colour (the first is selected).
         Assert.Equal(DarkTheme.Background.ToArgb(), picture.GetPixel(2, 2).ToArgb());
         if (!DarkTheme.HighContrast) Assert.Equal(DarkTheme.Heat(1).ToArgb(), picture.GetPixel(grid.Width - 9, grid.Height - 9).ToArgb());
     });
@@ -252,16 +251,15 @@ public class TableGridTests {
         // Too little room: as wide as there is, with a scroll bar under the cells.
         Assert.Equal(new Size(size.Width - 10, size.Height + SystemInformation.HorizontalScrollBarHeight), grid.FitSize(size.Width - 10));
 
-        // A longer number widens the columns.
-        document.Apply("set", TableEdit.Set(document.Image, fuel, [new CellRef(0, 2)], 1000f));
-        Assert.True(grid.ContentSize.Width > size.Width);
+        // The columns are as wide as their headers, which say the side of the table; a number longer than those widens them.
+        Assert.True(grid.Columns[0].Width > TextRenderer.MeasureText(grid.Columns[2].HeaderText, grid.Font).Width);
+        using (var longer = new TableGrid(document, fuel with { Scale = 1000000f })) Assert.True(longer.ContentSize.Width > size.Width);
         var wide = grid.ContentSize;
 
-        // The counts of readings need a line of their own.
+        // The counts of readings are in the tooltips: the cells keep their size.
         grid.Hits = new int[6];
-        Assert.True(grid.ContentSize.Height > wide.Height);
-        grid.Hits = null;
         Assert.Equal(wide, grid.ContentSize);
+        grid.Hits = null;
 
         using var large = new Font(grid.Font.FontFamily, grid.Font.SizeInPoints * 2f);
         grid.Font = large;

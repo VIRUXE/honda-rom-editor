@@ -43,7 +43,7 @@ partial class MainForm {
         this.statusChanges = new System.Windows.Forms.ToolStripStatusLabel();
         this.statusKind = new System.Windows.Forms.ToolStripStatusLabel();
         this.statusChecksum = new System.Windows.Forms.ToolStripStatusLabel();
-        this.split = new System.Windows.Forms.SplitContainer();
+        this.split = new HRE.App.ThemedSplitContainer();
         this.tree = new HRE.App.ThemedTreeView();
         this.page = new HRE.App.PageView();
         this.menu.SuspendLayout();
@@ -293,10 +293,8 @@ partial class MainForm {
         //
         // statusChecksum
         //
-        this.statusChecksum.ImageAlign = System.Drawing.ContentAlignment.MiddleLeft;
         this.statusChecksum.Name = "statusChecksum";
         this.statusChecksum.Padding = new System.Windows.Forms.Padding(14, 0, 0, 0);
-        this.statusChecksum.TextImageRelation = System.Windows.Forms.TextImageRelation.ImageBeforeText;
         //
         // split
         //
@@ -317,14 +315,12 @@ partial class MainForm {
         this.split.Size = new System.Drawing.Size(1180, 714);
         this.split.SplitterDistance = 280;
         this.split.TabIndex = 0;
-        this.split.Paint += new System.Windows.Forms.PaintEventHandler(this.PaintDivider);
         //
         // tree
         //
         this.tree.AccessibleName = "Tables and settings";
         this.tree.BorderStyle = System.Windows.Forms.BorderStyle.None;
         this.tree.Dock = System.Windows.Forms.DockStyle.Fill;
-        this.tree.DrawMode = System.Windows.Forms.TreeViewDrawMode.OwnerDrawText;
         this.tree.FullRowSelect = true;
         this.tree.HideSelection = false;
         this.tree.Location = new System.Drawing.Point(0, 8);
@@ -336,10 +332,7 @@ partial class MainForm {
         this.tree.Size = new System.Drawing.Size(280, 706);
         this.tree.TabIndex = 0;
         this.tree.BeforeCollapse += new System.Windows.Forms.TreeViewCancelEventHandler(this.Tree_BeforeCollapse);
-        this.tree.DrawNode += new System.Windows.Forms.DrawTreeNodeEventHandler(this.DrawNode);
         this.tree.AfterSelect += new System.Windows.Forms.TreeViewEventHandler(this.Tree_AfterSelect);
-        this.tree.GotFocus += new System.EventHandler(this.Tree_FocusChanged);
-        this.tree.LostFocus += new System.EventHandler(this.Tree_FocusChanged);
         //
         // page
         //
@@ -407,7 +400,7 @@ partial class MainForm {
     private System.Windows.Forms.ToolStripStatusLabel statusChanges;
     private System.Windows.Forms.ToolStripStatusLabel statusKind;
     private System.Windows.Forms.ToolStripStatusLabel statusChecksum;
-    private System.Windows.Forms.SplitContainer split;
+    private ThemedSplitContainer split;
     private ThemedTreeView tree;
     private PageView page;
 }

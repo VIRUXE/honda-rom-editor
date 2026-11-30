@@ -6,14 +6,13 @@ namespace HRE.App;
 
 /// <summary>
 /// The cells of a table, to read and to change. It is the standard grid of Windows Forms, which
-/// brings the keyboard and what a screen reader needs, with the cells drawn here: each in a
-/// colour that runs from the smallest value of the table to the largest, the selection, where the
-/// engine is running and how often it has been in each cell.
+/// brings the keyboard and what a screen reader needs. Windows draws it; the cell styles give each
+/// cell a colour that runs from the smallest value of the table to the largest, and the cell where
+/// the engine is running the accent. How often the engine was in a cell is in its tooltip.
 /// </summary>
 public sealed class TableGrid : DataGridView {
     private readonly ParamKind.Table table;
     private RomImage? shown;
-    private Font? hitFont;
     private int decimals;
     private float min;
     private float max;
@@ -34,9 +33,10 @@ public sealed class TableGrid : DataGridView {
         StandardTab = true;
         // Copying is done here, so that what is copied can be pasted back.
         ClipboardCopyMode = DataGridViewClipboardCopyMode.Disable;
-        ShowCellToolTips = false;
+        ShowCellToolTips = true;
         BorderStyle = BorderStyle.None;
-        CellBorderStyle = DataGridViewCellBorderStyle.None;
+        // The lines between cells are in the background colour: a gap that parts the colours.
+        CellBorderStyle = DataGridViewCellBorderStyle.Single;
         ColumnHeadersBorderStyle = RowHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
         EnableHeadersVisualStyles = false;
         ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
@@ -66,8 +66,8 @@ public sealed class TableGrid : DataGridView {
 
     /// <summary>
     /// Where the engine is running, as a position between the cells (see <see cref="TableMath.TablePos"/>);
-    /// null when nothing is being logged. The cells around it are framed, the nearest most
-    /// heavily, and the nearest says so in its description.
+    /// null when nothing is being logged. The nearest cell takes the accent colour and says so in
+    /// its tooltip and its description.
     /// </summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public (float Row, float Col)? Trace {
@@ -80,16 +80,14 @@ public sealed class TableGrid : DataGridView {
 
     /// <summary>
     /// How many logged readings fell in each cell, row by row; null when nothing was logged. The
-    /// count is written in the corner of its cell and told in its description.
+    /// count is told in the cell's tooltip and its description.
     /// </summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public IReadOnlyList<int>? Hits {
         get;
         set {
             if (value is not null) ArgumentOutOfRangeException.ThrowIfNotEqual(value.Count, table.Rows * table.Cols);
-            var resize = (field is null) != (value is null);
             field = value;
-            if (resize) Measure();
             Invalidate();
         }
     }
@@ -114,12 +112,18 @@ public sealed class TableGrid : DataGridView {
     /// <summary>Takes the colours of the theme: at start, and when a Windows contrast theme is turned on or off.</summary>
     public void ApplyTheme() {
         BackgroundColor = GridColor = DarkTheme.Background;
-        // The cells are drawn here; these colours are what the field for typing a value takes.
-        DefaultCellStyle.BackColor = ColumnHeadersDefaultCellStyle.BackColor = RowHeadersDefaultCellStyle.BackColor = DarkTheme.Background;
+        // Each cell's own colour comes in OnCellFormatting; these are what the field for typing a value takes.
+        DefaultCellStyle.BackColor = DarkTheme.Background;
         DefaultCellStyle.ForeColor = DarkTheme.Text;
-        DefaultCellStyle.SelectionBackColor = DarkTheme.Selection;
-        DefaultCellStyle.SelectionForeColor = DarkTheme.SelectionText;
-        DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+        foreach (var style in new[] { DefaultCellStyle, ColumnHeadersDefaultCellStyle, RowHeadersDefaultCellStyle }) {
+            style.SelectionBackColor = DarkTheme.Selection;
+            style.SelectionForeColor = DarkTheme.SelectionText;
+            style.Alignment = DataGridViewContentAlignment.MiddleCenter;
+        }
+        foreach (var style in new[] { ColumnHeadersDefaultCellStyle, RowHeadersDefaultCellStyle }) {
+            style.BackColor = DarkTheme.Background;
+            style.ForeColor = DarkTheme.TextDim;
+        }
         Invalidate();
     }
 
@@ -268,96 +272,28 @@ public sealed class TableGrid : DataGridView {
         Measure();
     }
 
-    protected override void OnGotFocus(EventArgs e) {
-        base.OnGotFocus(e);
-        Invalidate();
+    protected override void OnCellFormatting(DataGridViewCellFormattingEventArgs e) {
+        base.OnCellFormatting(e);
+        if (e.RowIndex < 0 || e.ColumnIndex < 0 || e.CellStyle is not { } style) return;
+        var traced = IsTraced(e.RowIndex, e.ColumnIndex);
+        style.BackColor = traced ? DarkTheme.Accent : DarkTheme.Heat(Warmth(e.RowIndex, e.ColumnIndex));
+        style.ForeColor = traced ? DarkTheme.SelectionText : DarkTheme.HeatText;
     }
 
-    protected override void OnLostFocus(EventArgs e) {
-        base.OnLostFocus(e);
-        Invalidate();
-    }
-
-    protected override void OnCurrentCellChanged(EventArgs e) {
-        base.OnCurrentCellChanged(e);
-        // The headers of the current cell's row and column stand out.
-        Invalidate();
-    }
-
-    protected override void OnCellPainting(DataGridViewCellPaintingEventArgs e) {
-        base.OnCellPainting(e);
-        if (e.Handled || e.Graphics is not { } g) return;
-        e.Handled = true;
-        using (var gap = new SolidBrush(DarkTheme.Background)) g.FillRectangle(gap, e.CellBounds);
-        if (e.RowIndex < 0 && e.ColumnIndex < 0) return;
-        if (e.RowIndex < 0 || e.ColumnIndex < 0) {
-            var current = e.RowIndex < 0 ? CurrentCellAddress.X == e.ColumnIndex : CurrentCellAddress.Y == e.RowIndex;
-            var text = e.RowIndex < 0 ? ColumnHeader(e.ColumnIndex) : RowHeader(e.RowIndex);
-            TextRenderer.DrawText(g, text, Font, e.CellBounds, current ? DarkTheme.Text : DarkTheme.TextDim, Centred);
-            return;
-        }
-
-        var selected = (e.State & DataGridViewElementStates.Selected) != 0;
-        var back = selected ? DarkTheme.Selection : DarkTheme.Heat(Warmth(e.RowIndex, e.ColumnIndex));
-        var fore = selected ? DarkTheme.SelectionText : DarkTheme.HeatText;
-        // One pixel of the background stays between cells.
-        var box = new Rectangle(e.CellBounds.X, e.CellBounds.Y, e.CellBounds.Width - 1, e.CellBounds.Height - 1);
-        using (var fill = new SolidBrush(back)) g.FillRectangle(fill, box);
-
-        var value = box;
-        if (Hits is { } hits && this.hitFont is { } hitFont) {
-            var count = hits[e.RowIndex * table.Cols + e.ColumnIndex];
-            // Clear of the frame that shows where the engine is.
-            var band = new Rectangle(box.X, box.Y + Font.Height / 5, box.Width - Font.Height * 2 / 5, hitFont.Height);
-            if (count > 0) TextRenderer.DrawText(g, count.ToString(System.Globalization.CultureInfo.InvariantCulture), hitFont, band, fore, TextFormatFlags.Right | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-            value = Rectangle.FromLTRB(box.Left, box.Top + hitFont.Height, box.Right, box.Bottom);
-        }
-        TextRenderer.DrawText(g, e.FormattedValue?.ToString() ?? "", Font, value, fore, Centred);
-
-        if (CurrentCellAddress == new Point(e.ColumnIndex, e.RowIndex) && ContainsFocus) {
-            var width = Math.Max(2, Font.Height / 10);
-            using var pen = new Pen(fore, width) { Alignment = System.Drawing.Drawing2D.PenAlignment.Inset };
-            g.DrawRectangle(pen, box.X, box.Y, box.Width, box.Height);
-        }
-    }
-
-    protected override void OnPaint(PaintEventArgs e) {
-        base.OnPaint(e);
-        if (Trace is not { } trace || table.Rows == 0 || table.Cols == 0) return;
-        // A position between steps lies between cells: the engine computer blends the four around
-        // it. Each is framed, the heavier the more it counts. The frames stay clear of the numbers.
-        var (width, height) = (Columns[0].Width, Rows[0].Height);
-        var (row, col) = (Math.Clamp(trace.Row, 0f, table.Rows - 1), Math.Clamp(trace.Col, 0f, table.Cols - 1));
-        var (top, left) = ((int)row, (int)col);
-        var stroke = Math.Max(2f, Font.Height / 9f);
-        var g = e.Graphics;
-        var state = g.Save();
-        g.SetClip(Rectangle.FromLTRB(RowHeadersWidth, ColumnHeadersHeight, ClientSize.Width, ClientSize.Height));
-        foreach (var (r, c, share) in new[] {
-            (top, left, (1 - (row - top)) * (1 - (col - left))), (top, left + 1, (1 - (row - top)) * (col - left)),
-            (top + 1, left, (row - top) * (1 - (col - left))), (top + 1, left + 1, (row - top) * (col - left)),
-        }) {
-            if (share < 0.02f || r >= table.Rows || c >= table.Cols) continue;
-            var box = new Rectangle(RowHeadersWidth - HorizontalScrollingOffset + c * width, ColumnHeadersHeight - VerticalScrollingOffset + r * height, width - 1, height - 1);
-            var line = (int)MathF.Round(stroke * (0.5f + 2f * share));
-            // Dark around light: one of the two shows on any cell.
-            using var outer = new Pen(DarkTheme.Background, line + 2) { Alignment = System.Drawing.Drawing2D.PenAlignment.Inset };
-            using var inner = new Pen(DarkTheme.SelectionText, line) { Alignment = System.Drawing.Drawing2D.PenAlignment.Inset };
-            g.DrawRectangle(outer, box);
-            g.DrawRectangle(inner, Rectangle.Inflate(box, -1, -1));
-        }
-        g.Restore(state);
+    protected override void OnCellToolTipTextNeeded(DataGridViewCellToolTipTextNeededEventArgs e) {
+        base.OnCellToolTipTextNeeded(e);
+        if (e.RowIndex >= 0 && e.ColumnIndex >= 0) e.ToolTipText = CellNote(e.RowIndex, e.ColumnIndex);
     }
 
     protected override void Dispose(bool disposing) {
-        if (disposing) {
-            Document.Changed -= Reload;
-            hitFont?.Dispose();
-        }
+        if (disposing) Document.Changed -= Reload;
         base.Dispose(disposing);
     }
 
-    private const TextFormatFlags Centred = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+    /// <summary>Whether the engine is running nearest this cell.</summary>
+    private bool IsTraced(int row, int col) => Trace is { } trace && (int)MathF.Round(trace.Row) == row && (int)MathF.Round(trace.Col) == col;
+
+    private const TextFormatFlags OneLine = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
 
     /// <summary>A step of the rows, as it is written down the left side.</summary>
     internal string RowHeader(int row) => table.Rows == 1 && Def.RowAxis.IsFixed ? Def.RowAxis.Label : AxisText(Def.RowAxis, row);
@@ -397,17 +333,16 @@ public sealed class TableGrid : DataGridView {
     private void Measure() {
         if (shown is not { } image) return;
         var before = (RowHeadersWidth, ColumnHeadersHeight, Columns[0].Width, Rows[0].Height);
-        hitFont?.Dispose();
-        hitFont = Hits is null ? null : new Font(Font.FontFamily, Font.SizeInPoints * 0.72f);
-        int Widest(IEnumerable<string> texts) => texts.DefaultIfEmpty("").Max(t => TextRenderer.MeasureText(t, Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width);
+        int Widest(IEnumerable<string> texts) => texts.DefaultIfEmpty("").Max(t => TextRenderer.MeasureText(t, Font, Size.Empty, OneLine).Width);
         var pad = Font.Height * 3 / 4;
         var cells = Enumerable.Range(0, table.Rows).SelectMany(row => Enumerable.Range(0, table.Cols).Select(col => TableEdit.CellText(image, Def, row, col)));
-        var columnWidth = Widest(cells.Concat(Enumerable.Range(0, table.Cols).Select(ColumnHeader))) + pad;
-        var rowHeight = Font.Height + Font.Height / 2 + (hitFont?.Height ?? 0);
+        var columnWidth = Widest(cells.Concat(Columns.Cast<DataGridViewColumn>().Select(c => c.HeaderText))) + pad;
+        var rowHeight = Font.Height + Font.Height / 2;
         foreach (DataGridViewColumn column in Columns) column.Width = columnWidth;
         RowTemplate.Height = rowHeight;
         foreach (DataGridViewRow row in Rows) row.Height = rowHeight;
-        RowHeadersWidth = Widest(Enumerable.Range(0, table.Rows).Select(RowHeader)) + pad;
+        // Windows marks the row of the current cell with an arrow at the left of its header.
+        RowHeadersWidth = Widest(Rows.Cast<DataGridViewRow>().Select(r => r.HeaderCell.Value?.ToString() ?? "")) + pad + Font.Height;
         ColumnHeadersHeight = Font.Height + Font.Height / 2;
         if (before != (RowHeadersWidth, ColumnHeadersHeight, columnWidth, rowHeight)) ContentSizeChanged?.Invoke();
     }

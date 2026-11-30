@@ -1,7 +1,7 @@
 namespace HRE.App;
 
 /// <summary>
-/// The one look of the application: true black, light text, a teal accent. When the user has
+/// The one look of the application: true black, light text, Honda red. When the user has
 /// turned on a Windows contrast theme, every colour comes from that theme instead: the system's
 /// accessibility setting wins over the application's look.
 /// </summary>
@@ -37,10 +37,11 @@ public static class DarkTheme {
 
     public static Color Text => HighContrast ? SystemColors.WindowText : Color.FromArgb(0xE6, 0xE6, 0xE6);
     public static Color TextDim => HighContrast ? SystemColors.WindowText : Color.FromArgb(0x9A, 0xA0, 0xA6);
-    public static Color Accent => HighContrast ? SystemColors.HotTrack : Color.FromArgb(0x00, 0x96, 0xAA);
+    /// <summary>Honda red: the main button of a window, the cell where the engine is, the outline of the highlighted menu item. It fills; text on it is light.</summary>
+    public static Color Accent => HighContrast ? SystemColors.HotTrack : Color.FromArgb(0xCC, 0x00, 0x00);
 
-    /// <summary>The fill of the selected item, and of the menu item the pointer or the keyboard is on.</summary>
-    public static Color Selection => HighContrast ? SystemColors.Highlight : Color.FromArgb(0x00, 0x4B, 0x55);
+    /// <summary>The fill of the selected cells, and of the menu item the pointer or the keyboard is on: a dark red.</summary>
+    public static Color Selection => HighContrast ? SystemColors.Highlight : Color.FromArgb(0x5C, 0x00, 0x00);
 
     public static Color SelectionText => HighContrast ? SystemColors.HighlightText : Color.FromArgb(0xFF, 0xFF, 0xFF);
 
@@ -68,7 +69,8 @@ public static class DarkTheme {
     }
 
     public static Color SeverityColor(Severity severity) => severity switch {
-        Severity.Info => Accent,
+        // Red is the accent and close to Bad: information is in the plain text colour.
+        Severity.Info => Text,
         Severity.Good => Good,
         Severity.Warning => Warning,
         Severity.Problem => Bad,

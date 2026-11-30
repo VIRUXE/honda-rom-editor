@@ -66,7 +66,7 @@ Cells are written with as many decimals as tell one step from the next: a table 
 
 The page follows the table: the range under **How to read it** is that of the cells as they are now. A screen reader reads a cell as its place and its value ("RPM 3000, MAP kPa 75: 33.5").
 
-The grid can also show where the engine is running, by framing the cells around that point, and how many logged readings fell in each cell. Both wait for the datalogger.
+The grid can also show where the engine is running, by colouring the nearest cell red, and how many logged readings fell in each cell, in the cell's tooltip. Both wait for the datalogger.
 
 ## The surface and the graph
 
