@@ -63,6 +63,7 @@ python tools/research/serial_probe.py eCt-273-v0.0.65.bin hondaecu-cli 10 20 30 
 python tools/research/serial_probe.py eCt-273-v0.0.65.bin hondaecu-cli "rpm=2000 map=50 tps=10" 20 "rpm=2000 map=80 tps=10" 20
 python tools/research/serial_probe.py eCt-273-v0.0.65.bin hondaecu-cli 62 10 10 10 25 10 10 10 10 10 10
 python tools/research/serial_probe.py eCt-273-v0.0.65.bin hondaecu-cli 2020 10 2050
+python tools/research/serial_values.py eCt-273-v0.0.65.bin hondaecu-cli ectune   # which value follows which input
 rasm66k dasm eCt-273-v0.0.65.bin ect.asm     # then look at 5001, 4F97, 511E and 518C
 ```
 

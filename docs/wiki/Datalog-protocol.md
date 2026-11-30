@@ -7,16 +7,17 @@ The protocol is a **per-ROM choice**. Dashes, Bluetooth loggers, display boxes a
 | `stock` | The factory serial routine is left alone |
 | `hre-stream` | Default for new projects; described below |
 | `ectune` | eCtune-compatible: one request returns a whole checksummed frame |
-| `crome-qd2` | CROME QD2-compatible: one byte per request |
-| `crome-qd3` | CROME QD3-compatible: framed, with header and checksum |
+| `crome-qd2` | CROME QD2-compatible: one byte per request, one byte back |
+| `crome-qd3` | CROME QD3-compatible: one request returns a frame with a header and a checksum |
 
 For an existing `.bin`, the definition pack says which protocol the ROM already speaks. On the PC side there is one driver per protocol; the logger defaults to the ROM's protocol, can detect it by handshake, and can be overridden.
 
 ## What the existing protocols get right and wrong
 
-- A frame-per-request protocol with a checksum, where 16-bit values are read in one step inside the ECU, is the best of the existing designs.
-- One byte per request is slow (a USB round trip per byte), has no checksum, and lets the two halves of a 16-bit value come from different moments.
+- A frame-per-request protocol with a checksum, where each 16-bit value is read in one step inside the ECU, is the best of the existing designs.
+- One byte per request is slow (a USB round trip per byte) and has no checksum. The two halves of a 16-bit value are of the same moment only when the second is asked for with the request made for it.
 - Only a framed protocol with a header can resynchronise after a dropped byte.
+- In all three the values of one frame are read as their turn comes, over the time the frame takes, not in one step.
 - None of them timestamps samples in the ECU, so sample timing is only as good as USB latency.
 
 ## The eCtune-compatible protocol
@@ -45,6 +46,39 @@ The ECU's serial routine has two weaknesses, and the driver is built around both
 - A command the ECU takes for unfinished is never given up: it swallows the next bytes, up to five, as that command's. Asking for a frame again would get no answer. So after any bad reply the driver repeats the handshake, up to seven times, letting pass whatever each one sets off, and asks for a frame only once a handshake has been answered with `CD` and nothing else.
 
 A bad frame costs one frame and a handshake; the frames after it are good.
+
+## The CROME-compatible protocols
+
+What ROMs with CROME's logging routine speak, and what the `crome-qd2` and `crome-qd3` drivers do. Both were read from ROM images and tried on the virtual ECU; the [research page](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/CROME-datalog.md) has the addresses, the measurements and how to repeat them.
+
+- **The line** is the same for both: 38400 baud on the PC, eight data bits, no parity, one stop bit, two wires.
+- **The handshake tells them apart**: both take `AB`; the single-byte routine answers `CD`, the framed one `BC`.
+- **What a ROM logs is read from the ROM.** The routine holds the list of what it reports, and the list is not the same in every version of the routine: seven different ones were found. So the driver is given the ROM image, takes the list from it, and names the values it knows; without the image a request cannot be given a meaning.
+- **Named so far**: engine speed, the row and column of the maps, manifold pressure, throttle, coolant and intake air temperature, oxygen sensor, battery, road speed, injector time and ignition advance, for the P30 and the P72 type of firmware. The other values are handed on under the address the ECU keeps them at.
+
+### QD2: one byte for one byte
+
+| Request | Answer |
+|---|---|
+| `AB` | `CD`: the handshake |
+| `10` and up | One value each, in the order of the ROM's list |
+| `08` | The byte after the value asked for last, kept from the same moment: the high half of a two-byte value |
+| Above the list | `55` |
+
+- **No check**: a frame is good when every answer came. A damaged answer cannot be told from a good one.
+- **One request at a time.** All requests written at once lose answers, about one frame in six on the virtual ECU. So a frame of 21 values is 21 exchanges: 59 frames a second on the virtual ECU, and much less through a USB adapter.
+- **When an answer does not come**, the frame is dropped and the handshake is repeated, up to five times, until it is answered `CD`: a request below `10` is the start of a command that swallows up to three more bytes.
+
+### QD3: a frame for one byte
+
+| Request | Answer |
+|---|---|
+| `AB` | `BC`: the handshake |
+| `46` | `46`, the number of values, the values, and the sum of all bytes before it |
+
+- **A frame of 38 values takes 12 ms**: 83 frames a second on the virtual ECU.
+- **The ECU keeps nothing between requests.** A byte that reaches it during a frame ends the frame and is answered by itself; nothing is left waiting and nothing crashes. After a bad frame the driver lets the line go quiet, empties it, and repeats the handshake once.
+- A frame is refused when it does not start with the request, holds another number of values than the ROM's list, or has a wrong sum.
 
 ## HRE stream v1
 

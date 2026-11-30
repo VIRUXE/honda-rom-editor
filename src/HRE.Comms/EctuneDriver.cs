@@ -11,7 +11,7 @@ namespace HRE.Comms;
 /// repeats the handshake until it is answered, and only then asks again.
 /// </para>
 /// </summary>
-public sealed class EctuneDriver(IEcuLink link) {
+public sealed class EctuneDriver : IDatalogDriver {
     /// <summary>The speed to open a serial port at. The ECU's own is 39062 baud, close enough to it.</summary>
     public const int BaudRate = 38400;
 
@@ -27,6 +27,20 @@ public sealed class EctuneDriver(IEcuLink link) {
     /// reply of its own, which has to pass first.
     /// </summary>
     private const int HandshakeTries = 7;
+
+    private readonly DatalogLine line;
+    private readonly byte request;
+    private readonly byte[] reply;
+
+    /// <summary>A driver that asks for frames of <paramref name="layout"/>: <see cref="FullFrame"/> or <see cref="ShortFrame"/>.</summary>
+    public EctuneDriver(IEcuLink link, DatalogLayout layout) {
+        request = ReferenceEquals(layout, FullFrame) ? FullRequest
+            : ReferenceEquals(layout, ShortFrame) ? ShortRequest
+            : throw new ArgumentException("the layout is not one of this protocol's", nameof(layout));
+        line = new DatalogLine(link);
+        Layout = layout;
+        reply = new byte[layout.Length + 1];
+    }
 
     /// <summary>
     /// The frame with everything: request 20h, 51 bytes and their sum. The names are of the values
@@ -50,100 +64,41 @@ public sealed class EctuneDriver(IEcuLink link) {
         ("ram_41C", 1), ("ram_067", 1), ("ram_3D5", 1),
     ]);
 
-    private readonly byte[] scratch = new byte[256];
-    private bool inStep;
+    public DatalogLayout Layout { get; }
 
     /// <summary>How long a whole reply may take. A full frame is on the line for 14 ms.</summary>
-    public TimeSpan Timeout { get; init; } = TimeSpan.FromMilliseconds(200);
+    public TimeSpan Timeout { get => line.Timeout; init => line.Timeout = value; }
 
-    /// <summary>
-    /// How long the line must be silent to be taken as quiet. The ECU sends a reply's bytes back
-    /// to back, a quarter of a millisecond each; the rest is for the USB adapter, which hands
-    /// bytes over in lumps.
-    /// </summary>
-    public TimeSpan Quiet { get; init; } = TimeSpan.FromMilliseconds(50);
+    /// <summary>How long the line must be silent to be taken as quiet.</summary>
+    public TimeSpan Quiet { get => line.Quiet; init => line.Quiet = value; }
 
-    /// <summary>Engine speed from the time between ignition pulses the ECU reports as "rpm_period".</summary>
-    public static double Rpm(int period) => period == 0 ? 0 : 1_875_000.0 / period;
+    public bool Connect() => line.Handshake(Handshake, HandshakeReply, HandshakeTries);
 
-    /// <summary>
-    /// Finds the ECU: true when it answers the handshake. It is also what brings the two sides
-    /// back in step, whatever was on the line before.
-    /// </summary>
-    public bool Connect() {
-        Flush(TimeSpan.Zero);
-        for (var attempt = 0; attempt < HandshakeTries; attempt++) {
-            link.Write([Handshake]);
-            var (count, first) = Drain(Timeout);
-            if (count == 1 && first == HandshakeReply) return inStep = true;
-        }
-        return false;
-    }
+    public ReadOutcome Read(Span<byte> frame) {
+        if (frame.Length != Layout.Length) throw new ArgumentException($"the frame is of {Layout.Length} bytes", nameof(frame));
+        if (!line.InStep && !Connect()) return ReadOutcome.NoReply;
 
-    /// <summary>
-    /// Asks for one frame of <paramref name="layout"/>, <see cref="FullFrame"/> or <see cref="ShortFrame"/>,
-    /// into <paramref name="frame"/>. After anything but a good frame the line is left quiet and
-    /// empty, and the next call finds the ECU again before it asks.
-    /// </summary>
-    public ReadOutcome Read(DatalogLayout layout, Span<byte> frame) {
-        var request = ReferenceEquals(layout, FullFrame) ? FullRequest
-            : ReferenceEquals(layout, ShortFrame) ? ShortRequest
-            : throw new ArgumentException("the layout is not one of this protocol's", nameof(layout));
-        if (frame.Length != layout.Length) throw new ArgumentException($"the frame is of {layout.Length} bytes", nameof(frame));
-        if (!inStep && !Connect()) return ReadOutcome.NoReply;
-
-        var reply = scratch.AsSpan(0, layout.Length + 1);
-        link.Write([request]);
-        var got = link.ReadExact(reply, Timeout);
+        line.Link.Write([request]);
+        var got = line.ReadExact(reply);
         var outcome = got == 0 ? ReadOutcome.NoReply
             : got < reply.Length ? ReadOutcome.CutShort
-            : Sum(reply[..^1]) != reply[^1] ? ReadOutcome.BadCheck
+            : DatalogLayout.Sum(reply.AsSpan(..^1)) != reply[^1] ? ReadOutcome.BadCheck
             : ReadOutcome.Good;
         if (outcome == ReadOutcome.Good) {
-            reply[..^1].CopyTo(frame);
+            reply.AsSpan(..^1).CopyTo(frame);
         } else {
-            Flush(Quiet);
+            line.Lost();
         }
         return outcome;
     }
 
     /// <summary>Has the ECU forget its stored fault codes. A fault that is still there is stored again within seconds.</summary>
     public bool ClearCodes() {
-        if (!inStep && !Connect()) return false;
-        link.Write([ClearCodesRequest]);
-        var reply = scratch.AsSpan(0, 1);
-        if (link.ReadExact(reply, Timeout) == 1 && reply[0] == ClearCodesRequest) return true;
-        Flush(Quiet);
+        if (!line.InStep && !Connect()) return false;
+        line.Link.Write([ClearCodesRequest]);
+        Span<byte> answer = stackalloc byte[1];
+        if (line.ReadExact(answer) == 1 && answer[0] == ClearCodesRequest) return true;
+        line.Lost();
         return false;
-    }
-
-    /// <summary>The check at the end of a frame: the sum of its bytes, the carries dropped.</summary>
-    public static byte Sum(ReadOnlySpan<byte> bytes) {
-        byte sum = 0;
-        foreach (var b in bytes) sum += b;
-        return sum;
-    }
-
-    /// <summary>Waits for the line to go quiet, throws away what came, and marks the two sides out of step.</summary>
-    private void Flush(TimeSpan firstWait) {
-        inStep = false;
-        Drain(firstWait);
-        link.DiscardInput();
-    }
-
-    /// <summary>
-    /// Reads until nothing comes: up to <paramref name="firstWait"/> for the first byte, then for
-    /// as long as bytes keep coming. Returns how many came, and the first of them.
-    /// </summary>
-    private (int Count, byte First) Drain(TimeSpan firstWait) {
-        var count = 0;
-        byte first = 0;
-        var wait = firstWait;
-        while (link.Read(scratch, wait) is var read and > 0) {
-            if (count == 0) first = scratch[0];
-            count += read;
-            wait = Quiet;
-        }
-        return (count, first);
     }
 }
