@@ -15,6 +15,7 @@ namespace HRE.Shots;
 /// sets the size of the window, which may be taller than the screen; <c>--hold=seconds</c>
 /// keeps the window up after the picture, to read what it gives a screen reader from another process;
 /// <c>--ask</c> takes the picture of the question about changes that are not saved, in place of the main window;
+/// <c>--change</c> takes the picture of the dialog that changes the selected cells, with the three by three cells from <c>--cell</c> on selected;
 /// <c>--show=graph</c> or <c>--show=surface</c> scrolls that picture of the table into view;
 /// <c>--turn=turn,tilt</c> turns the surface to those angles, in degrees.
 /// </summary>
@@ -32,11 +33,13 @@ internal static partial class Program {
         string? show = null;
         var hold = 0.0;
         var ask = false;
+        var change = false;
         Size? size = null;
         static float[] Pair(string arg) => [.. arg[(arg.IndexOf('=') + 1)..].Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture))];
         foreach (var arg in all) {
             if (arg == "--technical") settings.ShowTechnical = true;
             else if (arg == "--ask") ask = true;
+            else if (arg == "--change") change = true;
             else if (arg.StartsWith("--zoom=", StringComparison.Ordinal)) settings.TextZoom = double.Parse(arg["--zoom=".Length..], System.Globalization.CultureInfo.InvariantCulture);
             else if (arg.StartsWith("--cell=", StringComparison.Ordinal)) cell = ((int)Pair(arg)[0], (int)Pair(arg)[1]);
             else if (arg.StartsWith("--trace=", StringComparison.Ordinal)) trace = (Pair(arg)[0], Pair(arg)[1]);
@@ -47,7 +50,7 @@ internal static partial class Program {
             else args.Add(arg);
         }
         if (args.Count is < 1 or > 3) {
-            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] out.png [rom.bin [parameter name]]");
+            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] out.png [rom.bin [parameter name]]");
             return 2;
         }
         AppStartup.Configure();
@@ -67,8 +70,21 @@ internal static partial class Program {
         var window = ask ? (Form)question : form;
         ShowWindow(window.Handle, ShowNoActivate);
         Settle();
+        ChangeCellsForm? changing = null;
         if (form.Page.Grid is { } grid) {
             if (cell is { } at) grid.CurrentCell = grid[at.Col, at.Row];
+            if (change) {
+                var (top, left) = cell ?? (0, 0);
+                grid.ClearSelection();
+                for (var row = top; row < Math.Min(top + 3, grid.RowCount); row++) {
+                    for (var col = left; col < Math.Min(left + 3, grid.ColumnCount); col++) grid[col, row].Selected = true;
+                }
+                changing = grid.NewChangeDialog();
+                changing.StartPosition = FormStartPosition.Manual;
+                changing.Location = new Point(40, 40);
+                window = changing;
+                ShowWindow(window.Handle, ShowNoActivate);
+            }
             if (trace is { } where) {
                 grid.Trace = where;
                 // Readings as a log would leave them: many where the engine is, fewer around it.
@@ -98,6 +114,7 @@ internal static partial class Program {
         bitmap.Save(args[0], ImageFormat.Png);
         Console.WriteLine($"{args[0]}: {bitmap.Width} x {bitmap.Height}");
         for (var until = DateTime.UtcNow.AddSeconds(hold); DateTime.UtcNow < until;) Settle();
+        changing?.Dispose();
         return 0;
     }
 

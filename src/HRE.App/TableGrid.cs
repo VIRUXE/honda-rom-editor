@@ -22,6 +22,7 @@ public sealed class TableGrid : DataGridView {
         Document = document;
         Def = def;
         table = (ParamKind.Table)def.Kind;
+        AskDialog = dialog => dialog.ShowDialog(FindForm());
 
         AccessibleName = def.Name;
         AccessibleDescription = $"{table.Rows} rows of {def.RowAxis.Label} by {table.Cols} columns of {def.ColAxis.Label}";
@@ -50,6 +51,7 @@ public sealed class TableGrid : DataGridView {
         }
         RowTemplate = new Row();
         RowCount = table.Rows;
+        ContextMenuStrip = BuildMenu();
         ApplyTheme();
         Reload();
         document.Changed += Reload;
@@ -120,6 +122,7 @@ public sealed class TableGrid : DataGridView {
         DefaultCellStyle.SelectionBackColor = DarkTheme.Selection;
         DefaultCellStyle.SelectionForeColor = DarkTheme.SelectionText;
         DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+        if (ContextMenuStrip is { } menu) DarkTheme.ApplyToStrip(menu);
         Invalidate();
     }
 
@@ -164,6 +167,122 @@ public sealed class TableGrid : DataGridView {
         } else {
             Announced?.Invoke($"{(up ? "Raised" : "Lowered")} {cells.Count} cells");
         }
+    }
+
+    /// <summary>The larger step of this table in words, as the commands name it: "1 degree", "2 percent".</summary>
+    public string LargeStepText => TableEdit.LargeStepOf(Def).Words;
+
+    /// <summary>
+    /// Raises (<paramref name="direction"/> 1) or lowers (-1) the selected cells by the larger
+    /// step of the table: one degree of ignition, two percent of fuel. Page Up and Page Down.
+    /// </summary>
+    public void NudgeMore(int direction) {
+        var cells = SelectedRefs;
+        if (ReadOnly || cells.Count == 0 || direction == 0) return;
+        var up = direction > 0;
+        var step = TableEdit.LargeStepOf(Def);
+        var before = Document.Image;
+        if (!Document.Apply($"{(up ? "Raise" : "Lower")} {Def.Name} by {LargeStepText}", TableEdit.StepLarge(before, Def, cells, Math.Sign(direction)))) {
+            Announced?.Invoke(up ? "Already at the largest value a cell here holds." : "Already at the smallest value a cell here holds.");
+            return;
+        }
+        var outcome = TableEdit.Outcome(before, Document.Image, Def, cells, step.Mode, Math.Sign(direction) * step.Amount);
+        var count = cells.Count == 1 ? "1 cell" : $"{cells.Count} cells";
+        Announced?.Invoke(Said(cells, step.Mode, Math.Sign(direction) * step.Amount, outcome, $"{(up ? "Raised" : "Lowered")} {count} by {LargeStepText}."));
+    }
+
+    /// <summary>
+    /// Changes every selected cell in one of the ways of the change dialog, as one step that can
+    /// be undone, and says what came out after each cell was rounded to what it can hold.
+    /// </summary>
+    public void Change(ChangeMode mode, float amount) {
+        var cells = SelectedRefs;
+        if (ReadOnly || cells.Count == 0) return;
+        var before = Document.Image;
+        var writes = TableEdit.Change(before, Def, cells, mode, amount);
+        var outcome = TableEdit.Outcome(before, before.With(writes), Def, cells, mode, amount);
+        if (!Document.Apply(ChangeLabel(mode, amount), writes)) {
+            Announced?.Invoke(outcome.AtEnd > 0
+                ? "Nothing was changed: the cells are already at the end of what they can hold."
+                : "Nothing was changed: the cells already hold the nearest value they can to that.");
+            return;
+        }
+        Announced?.Invoke(Said(cells, mode, amount, outcome));
+    }
+
+    /// <summary>Opens the dialog that sets, adds to or changes by a percentage every selected cell.</summary>
+    public void AskChange() {
+        var cells = SelectedRefs;
+        if (ReadOnly || cells.Count == 0) return;
+        EndEdit();
+        using var dialog = NewChangeDialog();
+        if (AskDialog(dialog) == DialogResult.OK && dialog.Amount is { } amount) Change(dialog.Mode, amount);
+        Focus();
+    }
+
+    /// <summary>
+    /// The change dialog for the selected cells: it names them and what they show now, and opens
+    /// on the way of the larger step of the table, a percentage for fuel, an amount for ignition.
+    /// </summary>
+    public ChangeCellsForm NewChangeDialog() {
+        var cells = SelectedRefs;
+        var values = cells.Select(c => ParamAccess.CellDisplay(Document.Image, Def, c.Row, c.Col)).DefaultIfEmpty(0f).ToArray();
+        var (least, most) = (TableEdit.Text(values.Min(), decimals), TableEdit.Text(values.Max(), decimals));
+        var now = cells.Count == 1 ? $"It shows {least} now." : least == most ? $"They all show {least} now." : $"They show {least} to {most} now.";
+        return new ChangeCellsForm(Def.Name, cells.Count, now, Def.Unit, TableEdit.LargeStepOf(Def).Mode, Font);
+    }
+
+    /// <summary>Shows the change dialog over the window. A test answers in its place.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal Func<ChangeCellsForm, DialogResult> AskDialog { get; set; }
+
+    /// <summary>The name of a change in the list of what can be undone.</summary>
+    private string ChangeLabel(ChangeMode mode, float amount) => mode switch {
+        ChangeMode.Set => $"Set {Def.Name} to {TableEdit.Text(amount, TypedDecimals)}",
+        ChangeMode.Add when amount >= 0f => $"Add {TableEdit.Text(amount, TypedDecimals)} to {Def.Name}",
+        ChangeMode.Add => $"Take {TableEdit.Text(-amount, TypedDecimals)} from {Def.Name}",
+        _ => $"Change {Def.Name} by {Signed(amount, 2)} percent",
+    };
+
+    /// <summary>
+    /// What a change of several cells did, in a sentence: the change asked for, then, where
+    /// rounding to what a cell can hold made it come out otherwise, what it came to, and how many
+    /// cells stopped at the end of what they hold.
+    /// </summary>
+    private string Said(IReadOnlyList<CellRef> cells, ChangeMode mode, float amount, ChangeOutcome outcome, string? lead = null) {
+        var count = cells.Count == 1 ? "1 cell" : $"{cells.Count} cells";
+        string Range(int places, string unit) {
+            var (least, most) = (Signed(outcome.Least, places, mode != ChangeMode.Set), Signed(outcome.Most, places, mode != ChangeMode.Set));
+            return least == most ? $"{least}{unit}" : $"{least} to {most}{unit}";
+        }
+        var asked = mode switch {
+            ChangeMode.Set => TableEdit.Text(amount, decimals),
+            ChangeMode.Add => Signed(amount, decimals),
+            _ => Signed(amount, 1),
+        };
+        var sentence = lead ?? mode switch {
+            ChangeMode.Set => $"Set {count} to {TableEdit.Text(amount, TypedDecimals)}.",
+            ChangeMode.Add => amount >= 0f ? $"Added {TableEdit.Text(amount, decimals)} to {count}." : $"Took {TableEdit.Text(-amount, decimals)} from {count}.",
+            _ => $"Changed {count} by {Signed(amount, 2)} percent.",
+        };
+        var came = mode switch {
+            ChangeMode.Set => Range(decimals, ""),
+            ChangeMode.Add => Range(decimals, ""),
+            _ => Range(1, " percent"),
+        };
+        if (came != (mode == ChangeMode.Percent ? $"{asked} percent" : asked)) {
+            sentence += mode == ChangeMode.Set
+                ? $" After rounding to what a cell holds, {(cells.Count == 1 ? "it shows" : "they show")} {came}."
+                : $" After rounding to what a cell holds, {(cells.Count == 1 ? "it" : "they")} changed by {came}.";
+        }
+        if (outcome.AtEnd > 0) sentence += outcome.AtEnd == 1 ? " 1 cell stopped at the end of what it can hold." : $" {outcome.AtEnd} cells stopped at the end of what they can hold.";
+        return sentence;
+    }
+
+    /// <summary>A number with its sign: "+4", "-1.5", "0".</summary>
+    private static string Signed(float value, int places, bool sign = true) {
+        var text = TableEdit.Text(value, places);
+        return sign && text != "0" && !text.StartsWith('-') ? "+" + text : text;
     }
 
     /// <summary>
@@ -239,19 +358,71 @@ public sealed class TableGrid : DataGridView {
         if (IsCurrentCellInEditMode) return base.ProcessCmdKey(ref msg, keyData);
         switch (keyData) {
             case Keys.Control | Keys.C:
-                UseClipboard(() => {
-                    var text = CopyText();
-                    if (text.Length == 0) return;
-                    Clipboard.SetText(text);
-                    Announced?.Invoke(SelectedCells.Count == 1 ? "Copied 1 cell" : $"Copied {SelectedCells.Count} cells");
-                });
+                Copy();
                 return true;
             case Keys.Control | Keys.V:
-                UseClipboard(() => Paste(Clipboard.GetText()));
+                PasteClipboard();
+                return true;
+            // The larger step. A table that cannot be changed keeps the keys for moving a page.
+            case Keys.PageUp when !ReadOnly:
+                NudgeMore(1);
+                return true;
+            case Keys.PageDown when !ReadOnly:
+                NudgeMore(-1);
                 return true;
             default:
                 return base.ProcessCmdKey(ref msg, keyData);
         }
+    }
+
+    /// <summary>A right click on a cell outside the selection selects that cell, as in Explorer, so the menu works on what was clicked.</summary>
+    protected override void OnCellMouseDown(DataGridViewCellMouseEventArgs e) {
+        if (e.Button == MouseButtons.Right && e.RowIndex >= 0 && e.ColumnIndex >= 0 && !this[e.ColumnIndex, e.RowIndex].Selected) {
+            ClearSelection();
+            CurrentCell = this[e.ColumnIndex, e.RowIndex];
+        }
+        base.OnCellMouseDown(e);
+    }
+
+    /// <summary>Copies the selected cells to the clipboard.</summary>
+    private void Copy() => UseClipboard(() => {
+        var text = CopyText();
+        if (text.Length == 0) return;
+        Clipboard.SetText(text);
+        Announced?.Invoke(SelectedCells.Count == 1 ? "Copied 1 cell" : $"Copied {SelectedCells.Count} cells");
+    });
+
+    private void PasteClipboard() => UseClipboard(() => Paste(Clipboard.GetText()));
+
+    /// <summary>
+    /// The menu of the right mouse button and of the menu key: the commands that change the
+    /// selected cells, each with the key that does the same.
+    /// </summary>
+    private ContextMenuStrip BuildMenu() {
+        var menu = new ContextMenuStrip { ShowImageMargin = false };
+        ToolStripMenuItem Item(string text, string keys, string description, Action action) {
+            var item = new ToolStripMenuItem(text) { ShortcutKeyDisplayString = keys, AccessibleDescription = description };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+            return item;
+        }
+        Item("&Change selected cells...", "Ctrl+E", "Set the selected cells to a value, add to them, or change them by a percentage", AskChange);
+        var more = Item("", "Page Up", "", () => NudgeMore(1));
+        var less = Item("", "Page Down", "", () => NudgeMore(-1));
+        Item("Raise a s&tep", "+", "Raise the selected cells by the smallest step a cell can take", () => Nudge(1));
+        Item("Lower a st&ep", "-", "Lower the selected cells by the smallest step a cell can take", () => Nudge(-1));
+        menu.Items.Add(new ToolStripSeparator());
+        var copy = Item("C&opy", "Ctrl+C", "Copy the selected cells, to paste them here or into a spreadsheet", Copy);
+        Item("&Paste", "Ctrl+V", "Paste numbers from the clipboard into the selected cells", PasteClipboard);
+        menu.Opening += (_, e) => {
+            e.Cancel = SelectedCells.Count == 0;
+            (more.Text, less.Text) = ($"&Raise by {LargeStepText}", $"&Lower by {LargeStepText}");
+            (more.AccessibleDescription, less.AccessibleDescription) = ($"Raise the selected cells by {LargeStepText}", $"Lower the selected cells by {LargeStepText}");
+            // Copying reads the table, so it works in one that cannot be changed too.
+            foreach (ToolStripItem item in menu.Items) item.Enabled = item == copy || !ReadOnly;
+        };
+        DarkTheme.ApplyToStrip(menu);
+        return menu;
     }
 
     protected override void OnEditingControlShowing(DataGridViewEditingControlShowingEventArgs e) {
@@ -353,9 +524,13 @@ public sealed class TableGrid : DataGridView {
         if (disposing) {
             Document.Changed -= Reload;
             hitFont?.Dispose();
+            ContextMenuStrip?.Dispose();
         }
         base.Dispose(disposing);
     }
+
+    /// <summary>The decimals a typed amount is repeated with: as many as a cell is ever written with.</summary>
+    private const int TypedDecimals = 3;
 
     private const TextFormatFlags Centred = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
 

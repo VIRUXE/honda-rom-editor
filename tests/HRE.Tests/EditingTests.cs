@@ -17,7 +17,7 @@ public class EditingTests {
     private static void OnUiThread(Action body) => AppShellTests.OnUiThread(body);
 
     /// <summary>A folder of its own holding the mini ROM as <c>mini.bin</c>, its checksum wrong as the fixture has it; removed afterwards.</summary>
-    private static void WithMiniFile(Action<string, string> body) {
+    internal static void WithMiniFile(Action<string, string> body) {
         var folder = Path.Combine(Path.GetTempPath(), $"hre-edit-{Guid.NewGuid():N}");
         Directory.CreateDirectory(folder);
         try {

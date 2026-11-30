@@ -286,6 +286,12 @@ public sealed partial class MainForm : ThemedForm {
 
     private void RedoItem_Click(object? sender, EventArgs e) => Redo();
 
+    private void ChangeCellsItem_Click(object? sender, EventArgs e) => page.Grid?.AskChange();
+
+    private void RaiseMoreItem_Click(object? sender, EventArgs e) => page.Grid?.NudgeMore(1);
+
+    private void LowerMoreItem_Click(object? sender, EventArgs e) => page.Grid?.NudgeMore(-1);
+
     private void TechnicalItem_Click(object? sender, EventArgs e) => ToggleTechnical();
 
     private void LargerItem_Click(object? sender, EventArgs e) => SetZoom(settings.TextZoom + ZoomStep);
@@ -427,13 +433,28 @@ public sealed partial class MainForm : ThemedForm {
         undoItem.Enabled = document?.CanUndo == true;
         redoItem.Enabled = document?.CanRedo == true;
         closeItem.Enabled = saveItem.Enabled = saveAsItem.Enabled = Session is not null;
+        ShowCellCommands();
         var changed = document?.IsDirty == true;
         statusChanges.Available = changed;
         Text = Session is null ? AppName : $"{Session.FileName}{(changed ? " (changes not saved)" : "")} - {AppName}";
     }
 
+    /// <summary>
+    /// The commands that change the selected cells work on the table of the page: they are
+    /// there when the page shows one that can be changed, and name its larger step.
+    /// </summary>
+    private void ShowCellCommands() {
+        var grid = page.Grid is { ReadOnly: false } shown ? shown : null;
+        changeCellsItem.Enabled = raiseMoreItem.Enabled = lowerMoreItem.Enabled = grid is not null;
+        raiseMoreItem.Text = grid is null ? "Raise by a &larger step" : $"Raise by &{grid.LargeStepText}";
+        lowerMoreItem.Text = grid is null ? "Lo&wer by a larger step" : $"Lo&wer by {grid.LargeStepText}";
+    }
+
     /// <summary>Shows the page of what is selected, under the problem to report when there is one.</summary>
-    private void ShowPage() => page.Page = BuildPage();
+    private void ShowPage() {
+        page.Page = BuildPage();
+        ShowCellCommands();
+    }
 
     private DetailPage BuildPage() {
         var page = Session is not { } session ? Details.Start(packs, packErrors, settings.RecentFiles) : tree.SelectedNode?.Tag switch {
