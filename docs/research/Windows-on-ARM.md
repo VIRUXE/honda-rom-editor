@@ -1,0 +1,46 @@
+# Windows on ARM
+
+Whether the editor can be a native ARM64 program on Windows, checked on 2026-11-30 from an x64 machine (.NET SDK 11.0.100, Rust stable, Visual Studio 2026 18.11). Nothing on this page was run on an ARM64 machine: every result below is about building, or about what the files hold.
+
+## The editor
+
+No project sets a runtime identifier or a platform target, so a plain build is architecture-neutral and runs as ARM64 where the ARM64 .NET desktop runtime is installed.
+
+Publishing for ARM64 works with no change to the projects:
+
+```powershell
+dotnet publish src/HRE.App/HRE.App.csproj -c Release -r win-arm64 --no-self-contained -o out
+```
+
+The `HondaRomEditor.exe` this writes has the machine type `0xAA64` (ARM64) in its PE header. The assemblies beside it (`HRE.Core`, `HRE.Definitions`, `Tomlyn`) are managed code with no native part.
+
+## The serial port
+
+`HRE.Comms` uses the `System.IO.Ports` package, version 11.0.0. On Windows the package gives one managed assembly, `runtimes/win/lib/net11.0/System.IO.Ports.dll`, with no file per architecture: it calls the Windows serial API directly. The native helper the package depends on (`runtime.native.System.IO.Ports`) is for the Unix builds only. So the serial link needs nothing extra on ARM64.
+
+## The assembler
+
+`rasm66k` is a separate program the editor starts. Its source has no architecture-specific code (no `target_arch`, no inline assembly, no `unsafe`), and its dependencies (`serde`, `serde_json`, `clap`, `thiserror`) all build for ARM64.
+
+It was not built for ARM64 here. With the `aarch64-pc-windows-msvc` target added, all crates compile and the link step fails, because this Visual Studio installation has no ARM64 C++ tools:
+
+- `VC\Tools\MSVC\14.51.36231\bin\Hostx64` holds `x64` and `x86` only, so there is no ARM64 linker, and the build picks up an unrelated `link.exe` from the `PATH`.
+- With Rust's own linker (`-C linker=rust-lld`) the link gets further and stops at `could not open 'msvcrt.lib'`: `lib\arm64` holds no C runtime libraries. The Windows SDK libraries for ARM64 (`ucrt`, `um`) are present.
+
+What is missing is the Visual Studio component "MSVC ARM64/ARM64EC build tools" (`Microsoft.VisualStudio.Component.VC.Tools.ARM64`). The other way is to build on an ARM64 machine or runner.
+
+Until then, an ARM64 editor can start the x64 `rasm66k.exe`: Windows 11 on ARM runs x64 programs by emulation, and the editor only starts the assembler as a process and reads what it prints. This was not tried.
+
+## The devices
+
+Not checked on hardware.
+
+- The Moates devices (Ostrich, Demon, Burn1 and Burn2) are FTDI USB serial devices, vendor id `0403`. They need FTDI's virtual COM port driver, and a driver must match the machine: an x64 driver cannot be loaded on ARM64 Windows. FTDI publishes an ARM64 build of the driver on its [VCP drivers page](https://ftdichip.com/drivers/vcp-drivers/); the version to use was not confirmed.
+- The FTDI latency timer, which should be 1 ms for long transfers, is set in the driver's own page in Device Manager. Whether the ARM64 driver has the same setting was not checked.
+- Which USB chip or class the CobraRTP and One ROM use was not looked up. A device of the standard USB serial class needs no vendor driver on Windows 10 or later, on any architecture.
+
+## What is left
+
+1. Build `rasm66k` for ARM64 and run its tests on an ARM64 machine.
+2. Run the editor and its tests on an ARM64 machine.
+3. Open an Ostrich on ARM64 Windows with FTDI's ARM64 driver.

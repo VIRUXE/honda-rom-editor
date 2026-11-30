@@ -14,6 +14,7 @@ What was found out while building the editor, written down so that it can be che
 | [The table grid](Table-grid.md) | Why the cells of a table are a standard grid drawn by the editor, what had to be changed in it, how the colours and the engine position were chosen, what a screen reader is given |
 | [The factory tables](Factory-tables.md) | How many tables, curves, values and switches the factory ROMs hold, by kind and by subject; what a pack cannot express yet; which packs can take the items over |
 | [Injector time](Injector-time.md) | How the factory programs turn a fuel cell and the dead time into the time the injectors are open, measured on the emulator; why the dead time is in counts of 4 microseconds |
+| [Windows on ARM](Windows-on-ARM.md) | Whether the editor, the serial port, the assembler and the device drivers can be native ARM64 on Windows: what was built, what could not be, what was not tried |
 
 ## Rules for these pages
 
