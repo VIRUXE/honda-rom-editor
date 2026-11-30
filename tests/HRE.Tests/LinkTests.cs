@@ -248,6 +248,9 @@ internal sealed partial class VirtualEcu : IDisposable {
     /// <summary>The port the ECU's serial line is on.</summary>
     public int LinePort { get; }
 
+    /// <summary>The port that takes the engine's settings as lines of text; zero when it was not asked for.</summary>
+    public int ControlPort { get; }
+
     private static string? Locate() {
         var name = OperatingSystem.IsWindows() ? "hondaecu-cli.exe" : "hondaecu-cli";
         string?[] candidates = [Environment.GetEnvironmentVariable("HRE_HONDAECU"), Path.Combine(Workspace.Root, "hondaecu", "hondaecu-cli", "target", "release", name)];
@@ -255,30 +258,36 @@ internal sealed partial class VirtualEcu : IDisposable {
     }
 
     /// <summary>Starts the ECU on <paramref name="romPath"/>, on a free port, for at most <paramref name="seconds"/>.</summary>
-    public VirtualEcu(string romPath, bool oneWire, int seconds) {
+    public VirtualEcu(string romPath, bool oneWire, int seconds, bool control = false) {
         var start = new ProcessStartInfo(Executable!) {
             RedirectStandardError = true,
             RedirectStandardInput = true,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        string[] args = ["serve", romPath, "--line", "0", "--seconds", $"{seconds}", .. oneWire ? ["--one-wire"] : Array.Empty<string>()];
+        string[] args = [
+            "serve", romPath, "--line", "0", "--seconds", $"{seconds}",
+            .. oneWire ? ["--one-wire"] : Array.Empty<string>(), .. control ? ["--control", "0"] : Array.Empty<string>(),
+        ];
         foreach (var arg in args) start.ArgumentList.Add(arg);
         process = Process.Start(start)!;
-        // Its first lines, on the error stream, say which port it took.
+        // Its first lines, on the error stream, say which ports it took.
         var said = new List<string>();
         while (process.StandardError.ReadLine() is { } line) {
             said.Add(line);
-            if (LineIsOn().Match(line) is { Success: true } m) {
-                LinePort = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            if (LineIsOn().Match(line) is { Success: true } onLine) LinePort = Port(onLine);
+            if (ControlIsOn().Match(line) is { Success: true } onControl) ControlPort = Port(onControl);
+            if (LinePort != 0 && (ControlPort != 0 || !control)) {
                 // Nothing reads what it prints from here on; keep the pipe from filling.
                 _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
                 return;
             }
         }
         Dispose();
-        throw new InvalidOperationException($"the virtual ECU did not say where its serial line is: {string.Join(" | ", said)}");
+        throw new InvalidOperationException($"the virtual ECU did not say where its sockets are: {string.Join(" | ", said)}");
     }
+
+    private static int Port(Match match) => int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
 
     public void Dispose() {
         try {
@@ -291,6 +300,9 @@ internal sealed partial class VirtualEcu : IDisposable {
 
     [GeneratedRegex(@"serial line .* on TCP 127\.0\.0\.1:(\d+)")]
     private static partial Regex LineIsOn();
+
+    [GeneratedRegex(@"control channel is on TCP 127\.0\.0\.1:(\d+)")]
+    private static partial Regex ControlIsOn();
 }
 
 /// <summary>A test that talks to the virtual ECU; skipped when it or the ROM image is not there.</summary>
