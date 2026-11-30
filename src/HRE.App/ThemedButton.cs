@@ -34,8 +34,7 @@ public sealed class ThemedButton : Button {
 
     private void ApplyTheme() {
         if (DarkTheme.HighContrast) return;
-        // Dark text on the accent: light text on it would be too faint to read.
         BackColor = primary ? DarkTheme.Accent : DarkTheme.Card;
-        ForeColor = primary ? Color.Black : DarkTheme.Text;
+        ForeColor = primary ? DarkTheme.SelectionText : DarkTheme.Text;
     }
 }

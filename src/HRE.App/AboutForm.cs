@@ -33,7 +33,8 @@ public sealed partial class AboutForm : ThemedForm {
         purposeLabel.MaximumSize = earlyLabel.MaximumSize = wrap;
         earlyLabel.Text = $"Early version. {Details.EarlyVersion}";
         reportLink.AccessibleDescription = reportUrl;
-        if (!DarkTheme.HighContrast) (reportLink.LinkColor, reportLink.ActiveLinkColor, reportLink.VisitedLinkColor) = (DarkTheme.Accent, DarkTheme.Text, DarkTheme.Accent);
+        // Red text is too faint on black to read: the link is in the text colour, and underlined.
+        if (!DarkTheme.HighContrast) reportLink.LinkColor = reportLink.ActiveLinkColor = reportLink.VisitedLinkColor = DarkTheme.Text;
         ResumeLayout();
     }
 

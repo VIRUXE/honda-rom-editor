@@ -34,13 +34,15 @@ So the colour mode is a sound base. It is grey, though, not black, and it has no
 
 ## What the editor does
 
-- **Black, not grey.** Every surface gets its colour from one palette (`DarkTheme`). Setting `BackColor` and `ForeColor` is enough for forms, panels, labels, text fields, the list and buttons.
+- **Black, not grey, and Honda red.** Every surface gets its colour from one palette (`DarkTheme`): true black, light text, and Honda red (`#CC0000`) as the one accent. Setting `BackColor` and `ForeColor` is enough for forms, panels, labels, text fields, the list and buttons.
+- **The look shows in the Visual Studio designer.** The designer builds the base class of the form it opens and the controls the form declares, and runs none of the form's own constructor. The colours are therefore given in the constructors of small subclasses (`ThemedForm`, `ThemedMenuStrip`, `ThemedStatusStrip`, `ThemedTreeView`, `ThemedSplitContainer`, `ThemedButton`), whose colour properties are hidden from the designer so it neither offers nor saves them. Nothing is painted by the editor that the designer cannot show, except the surface and the graph of a table, for which Windows Forms has no control.
 - **Menus and the status bar** are drawn by a `ToolStripProfessionalRenderer` with a colour table from the same palette; without it they keep the grey of the colour mode. The highlighted menu item gets the selection fill and an outline in the accent: the fill alone is too faint on black to show where the keyboard is. Status fields keep the colour they are given; the first version of the renderer overrode it, so the red of "Checksum wrong" was never drawn.
 - **Title bar and window border** are set through `Form.FormCaptionBackColor`, `FormCaptionTextColor` and `FormBorderColor`, which are stable on .NET 11 and can be set before the window exists. The first version called `DwmSetWindowAttribute` itself; the properties do the same and need no unsafe code. Windows 11 only; what they do on Windows 10 was not checked.
-- **The list's selection** is drawn by the editor (`TreeViewDrawMode.OwnerDrawText`): a fill across the whole row, a bar in the accent at its left edge, and an outline while the list has the keyboard focus. The bar is there because the fill is only 2.1 : 1 against black.
+- **The list is drawn by Windows.** Group names are bold through `TreeNode.NodeFont`; the list's own font is the bold one, so Windows measures every row wide enough, and the other rows are set back to regular. The selected row is Windows' own highlight. An earlier version drew the rows itself, with a red bar at the selected row; that did not show in the designer and was dropped.
+- **The divider is the split container's own bar**, in the grey of `ControlBorder`, with the two panels black.
 - **No dialog boxes of the system** for messages: `TaskDialog` would be a white window over a black one. A problem is told on the page instead, which also keeps it readable for as long as the user needs.
 - **The one question, in a window of the editor.** Before changes are lost the editor asks whether to save them; that is `ChangesForm`, a small window in the palette, for the same reason (`HRE.Shots --ask` takes its picture).
-- **Buttons keep their colour.** `ThemedButton` overrides `Button.NotifyDefault` to pass `false` on, so the button Enter presses is not repainted in the accent of Windows: the main button of a page or a dialog is in the editor's teal whether or not it has the focus. The focus still shows as the outline of the button.
+- **Buttons keep their colour.** `ThemedButton` overrides `Button.NotifyDefault` to pass `false` on, so the button Enter presses is not repainted in the accent of Windows: the main button of a page or a dialog is Honda red whether or not it has the focus (its `Primary` property, set in the designer). The focus still shows as the outline of the button.
 - **No `ListView` groups.** The list stays a `TreeView`.
 - **Pages are standard controls**, not painted text: see [What .NET 11, WinForms and C# 15 offer](Platform-features.md).
 
@@ -50,9 +52,11 @@ When `SystemInformation.HighContrast` is true, `DarkTheme` hands out the colours
 
 ## Contrast
 
-The palette is checked by a unit test against the WCAG contrast ratio: at least 7 for text on the background, the bars and the cards, and for the text of the selected row; at least 4.5 for dimmed text, for the colours of notices and for the dark text of the main button on the accent; at least 3 for the accent bar of the selected row, the outline of the highlighted menu item and the divider.
+The palette is checked by a unit test against the WCAG contrast ratio: at least 7 for text on the background, the bars and the cards, and for the text of the selected row; at least 4.5 for dimmed text, for the colours of notices and for the white text of the main button on the red; at least 3 for the red of the main button against the page, the outline of the highlighted menu item and the divider.
 
-Measured on the first version of the window, before these were added: selected row fill on black 2.1 : 1, highlighted menu item 1.2 : 1, divider 1.5 : 1. Light text on the accent would be 2.8 : 1, which is why the main button has dark text.
+Red text on black is 3.6 : 1, too faint for text, so red is only ever a fill or an outline: links are in the text colour, underlined, and notices that only inform are in the text colour too (red would also read as a problem).
+
+Measured on the first version of the window, before these were added: selected row fill on black 2.1 : 1, highlighted menu item 1.2 : 1, divider 1.5 : 1. With the teal accent of the first version light text on it was 2.8 : 1 and the main button had dark text; on Honda red white text is 5.9 : 1, and black would be 3.6 : 1.
 
 ## Not checked
 
