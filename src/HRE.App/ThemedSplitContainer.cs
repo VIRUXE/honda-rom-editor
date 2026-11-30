@@ -3,8 +3,9 @@ using System.ComponentModel;
 namespace HRE.App;
 
 /// <summary>
-/// A divider in the colours of <see cref="DarkTheme"/>, from its constructor on, so the designer
-/// shows it as it runs: the bar between the panels grey, to see where to grab it, the panels black.
+/// The divider between the list and the page, in the colours of <see cref="DarkTheme"/> and drawn
+/// by itself so that the Visual Studio designer shows it as it runs: black, with a line down the
+/// middle of the bar, which is wide enough to grab.
 /// </summary>
 public sealed class ThemedSplitContainer : SplitContainer {
     public ThemedSplitContainer() => ApplyTheme();
@@ -14,7 +15,15 @@ public sealed class ThemedSplitContainer : SplitContainer {
 
     /// <summary>Takes the colours of the theme: at start, and when a Windows contrast theme is turned on or off.</summary>
     public void ApplyTheme() {
-        BackColor = DarkTheme.ControlBorder;
-        Panel1.BackColor = Panel2.BackColor = DarkTheme.Background;
+        BackColor = DarkTheme.Background;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e) {
+        base.OnPaint(e);
+        if (Panel1Collapsed || Panel2Collapsed) return;
+        using var pen = new Pen(DarkTheme.ControlBorder);
+        var x = SplitterRectangle.Left + SplitterRectangle.Width / 2;
+        e.Graphics.DrawLine(pen, x, 0, x, Height);
     }
 }

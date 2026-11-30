@@ -64,11 +64,11 @@ Editing and saving:
 
 ## Look
 
-- True black, light text, and Honda red as the one accent: the main button of a page, the selected cells and the cell where the engine is. Red is never text: it is too faint on black.
+- True black, light text, and Honda red as the one accent: the main button of a page and the selection. Red is never text: it is too faint on black.
 - A page is one reading column, no wider than is comfortable to read, starting at the top left.
 - Notices stand on a slightly lighter card with a coloured edge and a symbol: information, good, warning, problem.
 - Symbols come from the icon font of Windows; they follow the text size and the colour around them. No emoji.
-- Standard controls in their current Windows look, laid out in the Visual Studio designer and looking there as they do when the program runs. The editor paints nothing itself except the surface and the graph of a table, for which there is no standard control. The cells of a table are the standard grid, coloured through its cell styles.
+- Standard controls in their current Windows look; laid out in the Visual Studio designer and looking there as they do when the program runs; custom drawing, inside the control so that the designer shows it, only where a standard control cannot do the job: the selection of the list, the cells of a table, which are the standard grid with each cell drawn in the colour of its value, and the surface and the graph of a table.
 
 ## What the platform offers, and what is used
 

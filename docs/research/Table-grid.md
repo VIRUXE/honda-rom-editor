@@ -2,7 +2,7 @@
 
 The cells of a table are shown by [`TableGrid`](../../src/HRE.App/TableGrid.cs). This page records what it is built on, why, what had to be changed in what the platform gives, and how each statement was checked.
 
-## A standard grid, drawn by Windows
+## A standard grid with cells drawn by the program
 
 Two ways were open: a control that paints everything itself, or `DataGridView` with its cells painted through `OnCellPainting`.
 
@@ -13,8 +13,8 @@ The [Design principles](https://github.com/VIRUXE/honda-rom-editor/wiki/Design-p
 | A grid a screen reader can walk | The grid, row, cell and header elements with the grid, table and value patterns | Names: a cell is "RPM 3000, MAP kPa 75", a row "RPM 3000", a column "MAP kPa 75" |
 | Arrow keys, Shift and Ctrl selection, Ctrl+A, F2, Enter, Esc | All of it | Nothing |
 | A field to type a value in | The editing control, placed over the cell | Its colours and its name; which keys start it |
-| Heat colours, selection, focus | Cell styles: a colour for each cell, set in `OnCellFormatting`; Windows draws the selection and the focus | The colour of each cell from its value |
-| Where the engine is, counts of readings | Cell styles and tooltips | The nearest cell in Honda red; both in the tooltip and the description of the cell |
+| Heat colours, selection, focus | Nothing usable: cell styles give one colour per state | All cells and headers are drawn in `OnCellPainting` |
+| Where the engine is, counts of readings | Nothing | Drawn over the cells; said in the description of the cell |
 | Copy and paste | Copies as text with headers, pastes nothing | Its own copy and paste, so that what is copied can be pasted back |
 
 ## What had to be changed
@@ -44,7 +44,7 @@ Cells are written with as many decimals as tell one stored value from the next, 
 
 A cell takes a colour between the smallest and the largest value of its table: blue `#6EAFFF`, green `#5FCD82`, yellow `#F0D750`, red `#FF7D69`, blended in between. All are light, so that the text of every cell can be black: the lowest contrast of black on any colour of the scale is 8.4 : 1, at the red end (computed over a thousand steps; a unit test holds every hundredth to 7 : 1). A darker blue and red that were considered first (`#5A8CE6`, `#EB5A46`) leave black text at 6.3 : 1 and 6.1 : 1, under the 7 : 1 the design principles ask for.
 
-Selected cells are dark red with white text. Windows marks the cell the keyboard is on with its focus frame and its row with an arrow in the row header. The lines between cells are in the background colour, a gap that keeps the colours apart. The headers say the side of the table with the step ("MAP kPa 75"), as a screen reader reads them, and the columns are as wide as that. Under a Windows contrast theme cells have the colour of the window; the number says it all.
+Selected cells take the selection colour of the list with white text. The cell the keyboard is on has a frame in the colour of its text while the grid has the focus. Under a Windows contrast theme cells have the colour of the window; the number says it all.
 
 ## Where the engine is
 
@@ -52,9 +52,9 @@ Three ways of showing a position between cells were drawn and looked at on the i
 
 1. A ring at the position. It lay on the numbers of the cell it was in.
 2. A frame the size of a cell, lying between cells. It crossed the numbers of two to four cells.
-3. Frames around the four cells the engine computer blends at that position, each the heavier the more it counts. Nothing is covered, and the weights show what a change to each cell will do.
+3. Frames around the four cells the engine computer blends at that position, each the heavier the more it counts. Nothing is covered, and the weights show what a change to each cell will do. This is what the grid draws: a light line inside a dark one, so that one of the two shows on any cell.
 
-The third was what the grid drew at first. All three are painted over the cells, which the Visual Studio designer cannot show, so the grid now gives the cell nearest the position the accent, Honda red with white text, through its cell style. The counts of readings, which were written small in a corner of each cell, are in the cell's tooltip, and both are in its description for a screen reader.
+The counts of readings are written small in the upper right corner of each cell, on a line of their own, so that rows are taller while counts are shown.
 
 ## How it was checked
 

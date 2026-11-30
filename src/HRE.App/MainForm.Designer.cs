@@ -293,8 +293,10 @@ partial class MainForm {
         //
         // statusChecksum
         //
+        this.statusChecksum.ImageAlign = System.Drawing.ContentAlignment.MiddleLeft;
         this.statusChecksum.Name = "statusChecksum";
         this.statusChecksum.Padding = new System.Windows.Forms.Padding(14, 0, 0, 0);
+        this.statusChecksum.TextImageRelation = System.Windows.Forms.TextImageRelation.ImageBeforeText;
         //
         // split
         //

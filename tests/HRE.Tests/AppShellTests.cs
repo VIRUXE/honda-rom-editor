@@ -291,7 +291,7 @@ public class AppShellTests {
         Assert.True(DarkTheme.Contrast(DarkTheme.SelectionText, DarkTheme.Accent) >= 4.5, "the text of the main button");
         Assert.All(Enum.GetValues<Severity>(), severity => Assert.All(surfaces, s =>
             Assert.True(DarkTheme.Contrast(DarkTheme.SeverityColor(severity), s) >= 4.5, $"{severity} on {s}")));
-        Assert.True(DarkTheme.Contrast(DarkTheme.Accent, DarkTheme.Background) >= 3, "the main button on the page");
+        Assert.True(DarkTheme.Contrast(DarkTheme.Accent, DarkTheme.Background) >= 3, "the bar of the selected row");
         Assert.True(DarkTheme.Contrast(DarkTheme.Accent, DarkTheme.Surface) >= 3, "the outline of the highlighted menu item");
         Assert.True(DarkTheme.Contrast(DarkTheme.ControlBorder, DarkTheme.Background) >= 3, "the divider");
     }

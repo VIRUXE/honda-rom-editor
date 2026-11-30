@@ -28,7 +28,6 @@ public sealed partial class MainForm : ThemedForm {
 
     private IReadOnlyList<PageBlock>? problem;
     private Font? bodyFont;
-    private Font? groupFont;
     private Font? barFont;
 
     public MainForm(IReadOnlyList<DefinitionPack> packs, IReadOnlyList<ProjectException> packErrors, AppSettings settings) {
@@ -46,7 +45,7 @@ public sealed partial class MainForm : ThemedForm {
         }
 
         PlaceWindow();
-        split.SplitterWidth = LogicalToDeviceUnits(4);
+        split.SplitterWidth = LogicalToDeviceUnits(7);
         split.Panel1MinSize = LogicalToDeviceUnits(160);
 
         page.ActionInvoked += RunPageAction;
@@ -245,18 +244,12 @@ public sealed partial class MainForm : ThemedForm {
             components?.Dispose();
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             bodyFont?.Dispose();
-            groupFont?.Dispose();
             barFont?.Dispose();
         }
         base.Dispose(disposing);
     }
 
     private static IEnumerable<TreeNode> Descendants(TreeNode node) => node.Nodes.Cast<TreeNode>().SelectMany(Descendants).Prepend(node);
-
-    /// <summary>Group names in bold, so that they read as headings of what is under them; the rest regular.</summary>
-    private void ShowNodeFonts() {
-        foreach (var node in tree.Nodes.Cast<TreeNode>().SelectMany(Descendants)) node.NodeFont = node.Tag is ParamCategory ? null : bodyFont;
-    }
 
     private static string ChecksumWords(ChecksumState state) => state switch {
         ChecksumState.Valid => "Checksum correct",
@@ -389,7 +382,6 @@ public sealed partial class MainForm : ThemedForm {
                     }
                     tree.Nodes.Add(group);
                 }
-                ShowNodeFonts();
                 tree.ExpandAll();
                 tree.SelectedNode = overview;
             }
@@ -490,29 +482,28 @@ public sealed partial class MainForm : ThemedForm {
         statusChecksum.Text = ChecksumWords(session.Checksum);
         statusChecksum.ToolTipText = tip;
         statusChecksum.ForeColor = session.Checksum == ChecksumState.None ? DarkTheme.TextDim : DarkTheme.SeverityColor(severity);
+        var old = statusChecksum.Image;
+        statusChecksum.Image = Glyphs.Render(Glyphs.For(severity), statusChecksum.ForeColor, LogicalToDeviceUnits((int)(16 * settings.TextZoom)));
+        old?.Dispose();
     }
 
     /// <summary>Applies the user's text size to the window: the list and the page in the body size, the bars in the system size.</summary>
     private void ApplyTextSize() {
-        var (body, group, bar) = (bodyFont, groupFont, barFont);
+        var (body, bar) = (bodyFont, barFont);
         bodyFont = DarkTheme.BodyFont(Font, settings.TextZoom);
-        groupFont = new Font(bodyFont, FontStyle.Bold);
         barFont = DarkTheme.BarFont(Font, settings.TextZoom);
-        // The list measures every row in its own font: bold, so the group names in it fit, and the rest are set back to regular.
-        tree.Font = groupFont;
-        ShowNodeFonts();
-        page.Font = bodyFont;
+        tree.Font = page.Font = bodyFont;
         menu.Font = status.Font = barFont;
         tree.ItemHeight = bodyFont.Height + LogicalToDeviceUnits(14);
         tree.Indent = bodyFont.Height;
         // The list grows with its text, as far as the window allows.
         var wanted = LogicalToDeviceUnits((int)(settings.ListWidth * settings.TextZoom));
         split.SplitterDistance = Math.Clamp(wanted, split.Panel1MinSize, Math.Max(split.Panel1MinSize, split.Width / 2));
+        status.ImageScalingSize = new Size(LogicalToDeviceUnits((int)(16 * settings.TextZoom)), LogicalToDeviceUnits((int)(16 * settings.TextZoom)));
         ShowStatus();
         largerItem.Enabled = settings.TextZoom < AppSettings.LargestZoom;
         smallerItem.Enabled = settings.TextZoom > AppSettings.SmallestZoom;
         body?.Dispose();
-        group?.Dispose();
         bar?.Dispose();
     }
 

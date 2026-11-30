@@ -11,7 +11,7 @@ What was found out while building the editor, written down so that it can be che
 | [What .NET 11, WinForms and C# 15 offer](Platform-features.md) | Which platform features were checked on the installed SDK, and which the editor uses or leaves alone, and why |
 | [Saving a ROM file](Saving.md) | How the file is written so that a crash cannot leave half a ROM, what Windows reports for a file that is held or read-only, why the first state of a file is kept as a copy, when the editor asks before changes are lost |
 | [The surface and the graph](Table-views.md) | How the two pictures of a table are drawn and tied to its cells, what a painted control must be for a screen reader to be given its name, how dragging a point becomes one step |
-| [The table grid](Table-grid.md) | Why the cells of a table are a standard grid, what had to be changed in it, how the colours and the engine position were chosen, what a screen reader is given |
+| [The table grid](Table-grid.md) | Why the cells of a table are a standard grid drawn by the editor, what had to be changed in it, how the colours and the engine position were chosen, what a screen reader is given |
 | [The factory tables](Factory-tables.md) | How many tables, curves, values and switches the factory ROMs hold, by kind and by subject; what a pack cannot express yet; which packs can take the items over |
 
 ## Rules for these pages

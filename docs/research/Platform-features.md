@@ -27,11 +27,11 @@ Not done: no screen reader was run, no real drag and drop was performed, and no 
 | `FileDialog.ClientGuid` | Stable | Used: Windows keeps the folder of the Open dialog apart from the dialogs to come (save, import, datalog) |
 | Dropping files: `AllowDrop`, `DataFormats.FileDrop`, `TryGetData<T>` | Stable. `IAsyncDropTarget` is the only experimental WinForms API left (WFO5003) | Used with the stable API. `GetData` is deprecated in favour of `TryGetData` |
 | `ToolTip`, `TreeView.ShowNodeToolTips`, `StatusStrip.ShowItemToolTips` | Stable, dark | Used on the entries of the list and the fields of the status bar |
-| Icon fonts (Segoe Fluent Icons; Segoe MDL2 Assets on Windows 10, same code points) | Fonts of Windows, drawn as text | Used for the symbols of notices. They take any colour and scale with the text. Each has words beside it |
+| Icon fonts (Segoe Fluent Icons; Segoe MDL2 Assets on Windows 10, same code points) | Fonts of Windows, drawn as text | Used for the symbols of notices and of the status bar. They take any colour and scale with the text. Each has words beside it |
 | `SystemIcons.GetStockIcon` | Stable | Not used: multi-colour icons cannot be tinted and sit badly on black |
 | `TaskDialog` | Stable, but white under the dark colour mode | Not used |
 | `ListView` groups | Group headers unreadable under the dark colour mode | Not used |
-| `DataGridView` | Can be made black (`EnableHeadersVisualStyles = false` plus header styles); brings keyboard handling and accessibility with it | Used for the table grid, coloured through its cell styles. See [The table grid](Table-grid.md) for what it gives and what had to be changed |
+| `DataGridView` | Can be made black (`EnableHeadersVisualStyles = false` plus header styles); brings keyboard handling and accessibility with it | Used for the table grid, with every cell drawn by the editor. See [The table grid](Table-grid.md) for what it gives and what had to be changed |
 | `Application.SystemVisualSettings` (text scale, contrast, focus metrics, animation) | New in 11, stable; values were read, changes not observed | Not used yet. High contrast is read through `SystemInformation.HighContrast` and `SystemEvents.UserPreferenceChanged`, which behave the same on older versions |
 | Command binding (`ToolStripItem.Command`, `ButtonBase.Command`) | Stable | Not used: with a handful of commands, each raised from one or two places, it would add types without removing code. To be looked at again with a toolbar |
 | `Control.InvokeAsync`, `Form.ShowDialogAsync` | Stable | Not needed to read a 32 KB file. For the datalogger and other work off the window's thread |
