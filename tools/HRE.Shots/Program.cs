@@ -20,7 +20,8 @@ namespace HRE.Shots;
 /// <c>--turn=turn,tilt</c> turns the surface to those angles, in degrees;
 /// <c>--select=top,left,bottom,right</c> selects that block of cells;
 /// <c>--interpolate=rows|columns|both</c> interpolates the selection before the picture;
-/// <c>--menu=edit|cells</c> takes the picture of the Edit menu, or of the menu of the right button on the cells.
+/// <c>--menu=edit|cells</c> takes the picture of the Edit menu, or of the menu of the right button on the cells;
+/// <c>--smooth</c> takes the picture of the window that smooths the selection, in place of the main window.
 /// </summary>
 internal static partial class Program {
     private const int ShowNoActivate = 4;
@@ -37,6 +38,7 @@ internal static partial class Program {
         var hold = 0.0;
         var ask = false;
         var change = false;
+        var smooth = false;
         Size? size = null;
         float[]? select = null;
         string? interpolate = null;
@@ -46,6 +48,7 @@ internal static partial class Program {
             if (arg == "--technical") settings.ShowTechnical = true;
             else if (arg == "--ask") ask = true;
             else if (arg == "--change") change = true;
+            else if (arg == "--smooth") smooth = true;
             else if (arg.StartsWith("--zoom=", StringComparison.Ordinal)) settings.TextZoom = double.Parse(arg["--zoom=".Length..], System.Globalization.CultureInfo.InvariantCulture);
             else if (arg.StartsWith("--cell=", StringComparison.Ordinal)) cell = ((int)Pair(arg)[0], (int)Pair(arg)[1]);
             else if (arg.StartsWith("--trace=", StringComparison.Ordinal)) trace = (Pair(arg)[0], Pair(arg)[1]);
@@ -59,7 +62,7 @@ internal static partial class Program {
             else args.Add(arg);
         }
         if (args.Count is < 1 or > 3) {
-            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] [--select=top,left,bottom,right] [--interpolate=rows|columns|both] [--menu=edit|cells] out.png [rom.bin [parameter name]]");
+            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] [--select=top,left,bottom,right] [--interpolate=rows|columns|both] [--menu=edit|cells] [--smooth] out.png [rom.bin [parameter name]]");
             return 2;
         }
         AppStartup.Configure();
@@ -80,6 +83,7 @@ internal static partial class Program {
         ShowWindow(window.Handle, ShowNoActivate);
         Settle();
         ChangeCellsForm? changing = null;
+        SmoothForm? smoothing = null;
         if (form.Page.Grid is { } grid) {
             if (cell is { } at) grid.CurrentCell = grid[at.Col, at.Row];
             if (change) {
@@ -102,6 +106,13 @@ internal static partial class Program {
             }
             if (interpolate is { } way) {
                 grid.Interpolate(way switch { "rows" => HRE.Core.Interpolation.AlongRows, "columns" => HRE.Core.Interpolation.AlongColumns, _ => HRE.Core.Interpolation.Both });
+            }
+            if (smooth) {
+                smoothing = grid.NewSmoothDialog();
+                smoothing.StartPosition = FormStartPosition.Manual;
+                smoothing.Location = new Point(40, 40);
+                window = smoothing;
+                ShowWindow(window.Handle, ShowNoActivate);
             }
             if (menu == "cells" && grid.ContextMenuStrip is { } cells) {
                 cells.Show(form, new Point(form.Width / 2, form.Height / 3));
@@ -142,6 +153,7 @@ internal static partial class Program {
         Console.WriteLine($"{args[0]}: {bitmap.Width} x {bitmap.Height}");
         for (var until = DateTime.UtcNow.AddSeconds(hold); DateTime.UtcNow < until;) Settle();
         changing?.Dispose();
+        smoothing?.Dispose();
         return 0;
     }
 
