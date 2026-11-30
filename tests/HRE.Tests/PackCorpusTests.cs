@@ -61,6 +61,40 @@ public class PackCorpusTests {
         Assert.Equal(Expected().Select(e => e.Path).Order(StringComparer.Ordinal), onDisk.Order(StringComparer.Ordinal));
     }
 
+    /// <summary>
+    /// The rev limits and the option switches of the two factory types are where the packs say on
+    /// every image: each limit is a speed an engine can turn at, fuel comes back at or below the
+    /// speed it was cut at, and every switch byte is 0 or FF.
+    /// </summary>
+    [WorkspaceFact(Manifest, Editors)]
+    public void LimitsAndSwitchesOfTheFactoryTypesReadSensiblyOnEveryImage() {
+        var seen = 0;
+        foreach (var (path, pack, image, defs) in Described()) {
+            if (pack.Id is not ("obd1-p28" or "obd1-p30")) continue;
+            seen++;
+            float Rpm(string name) => ValueEdit.Value(image, defs.Single(d => d.Name == name));
+            foreach (var cam in new[] { "Low Cam", "High Cam" }) {
+                var (cut, resume) = (Rpm($"Rev Limit ({cam})"), Rpm($"Rev Limit Resume ({cam})"));
+                Assert.True(cut is >= 5000 and <= 10000 && resume <= cut && resume >= cut - 2500, $"{path}: {cam} {cut} / {resume}");
+            }
+            var switches = defs.Where(d => d.Kind is ParamKind.Switch).ToList();
+            Assert.Equal(9, switches.Count);
+            Assert.All(switches, d => Assert.True(image[d.Offset] is 0 or 0xFF, $"{path}: {d.Name} holds {image[d.Offset]}"));
+        }
+        Assert.Equal(72, seen);
+
+        // The figures other programs show for the two best-known ROMs.
+        string Limit(string file, string name) {
+            var (_, _, image, defs) = Described().First(d => d.Path.EndsWith("/" + file, StringComparison.Ordinal));
+            return ValueEdit.Text(image, defs.Single(d => d.Name == name));
+        }
+        Assert.Equal(("7411", "7296"), (Limit("304stock.bin", "Rev Limit (High Cam)"), Limit("304stock.bin", "Rev Limit Resume (High Cam)")));
+        Assert.Equal("8296", Limit("203stock.bin", "Rev Limit (High Cam)"));
+        var p28 = Described().First(d => d.Path.EndsWith("/304stock.bin", StringComparison.Ordinal));
+        Assert.True(ParamAccess.IsOn(p28.Image, p28.Defs.Single(d => d.Name == "VTEC Enabled")));
+        Assert.False(ParamAccess.IsOn(p28.Image, p28.Defs.Single(d => d.Name == "Knock Sensor Enabled")));
+    }
+
     [WorkspaceFact(Manifest, Editors)]
     public void EveryImageIsIdentifiedAsListed() {
         var packs = ShippedPackTests.Packs();
@@ -145,7 +179,7 @@ public class PackCorpusTests {
                 "crome-gold" or "ectune-273" => (0f, 256f),
                 _ => (0f, 400f),
             };
-            foreach (var def in defs) {
+            foreach (var def in ShippedPackTests.Maps(defs)) {
                 var table = (ParamKind.Table)def.Kind;
                 var rows = ParamAccess.AxisValues(image, def.RowAxis, table.Rows);
                 var cols = ParamAccess.AxisValues(image, def.ColAxis, table.Cols);
@@ -221,7 +255,7 @@ public class PackCorpusTests {
 
         Assert.Equal([500, 602, 703, 797, 1000, 1297, 1500, 1703, 2000, 2188, 2594, 2906, 3000, 3406, 4000, 4438, 5000, 6000, 7000, 8000], Rounded(ParamAccess.AxisValues(image, fuelLow.RowAxis, 20)));
         Assert.Equal([0, 599, 986, 1514, 2007, 2500, 2993, 3521, 4014, 4507, 4754, 5000, 5247, 5493, 6021, 6514, 7007, 7500, 8028, 9014], Rounded(ParamAccess.AxisValues(image, fuelHigh.RowAxis, 20)));
-        Assert.All(defs, d => Assert.Equal([11, 29, 40, 52, 63, 75, 87, 92, 98, 104], Rounded(ParamAccess.AxisValues(image, d.ColAxis, 10))));
+        Assert.All(ShippedPackTests.Maps(defs), d => Assert.Equal([11, 29, 40, 52, 63, 75, 87, 92, 98, 104], Rounded(ParamAccess.AxisValues(image, d.ColAxis, 10))));
 
         Assert.Equal([1f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 9f, 10f], Enumerable.Range(0, 10).Select(c => ParamAccess.ColumnFactor(image, fuelLow, c)));
         Assert.Equal([1f, 3f, 4f, 6f, 7f, 8f, 9f, 9f, 10f, 10f], Enumerable.Range(0, 10).Select(c => ParamAccess.ColumnFactor(image, fuelHigh, c)));
@@ -265,7 +299,7 @@ public class PackCorpusTests {
             .Where(words => words is [_, "EQU", var target] && target.StartsWith("tbl_", StringComparison.Ordinal))
             .ToDictionary(words => words[0], words => Convert.ToInt32(words[2][4..], 16));
         var defs = Defs("obd1-p30", RomImage.Load(Workspace.P28Stock));
-        Assert.Equal([aliases["fuel_low_cam"], aliases["fuel_high_cam"], aliases["ign_low_cam"], aliases["ign_high_cam"]], defs.Select(d => d.Offset));
+        Assert.Equal([aliases["fuel_low_cam"], aliases["fuel_high_cam"], aliases["ign_low_cam"], aliases["ign_high_cam"]], ShippedPackTests.Maps(defs).Select(d => d.Offset));
     }
 
     /// <summary>The same ROM under two names is one image; the pack reads both alike.</summary>
