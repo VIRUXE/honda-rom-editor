@@ -22,6 +22,9 @@ public sealed class AppSettings {
 
     public bool ShowTechnical { get; set; }
 
+    /// <summary>Whether the notes of a ROM are saved in a text file beside it, not at the end of the ROM file.</summary>
+    public bool NotesBesideRom { get; set; }
+
     /// <summary>How the cells were last smoothed.</summary>
     public SmoothingChoice Smoothing { get; set; } = new();
 

@@ -22,7 +22,8 @@ namespace HRE.Shots;
 /// <c>--interpolate=rows|columns|both</c> interpolates the selection before the picture;
 /// <c>--menu=edit|cells</c> takes the picture of the Edit menu, or of the menu of the right button on the cells;
 /// <c>--smooth</c> takes the picture of the window that smooths the selection, in place of the main window;
-/// <c>--fuel=stored|time|duty</c> shows a fuel table as stored value, injector time or duty cycle.
+/// <c>--fuel=stored|time|duty</c> shows a fuel table as stored value, injector time or duty cycle;
+/// <c>--notes=text</c> shows the notes page with that text written in it, a <c>|</c> for each new line.
 /// </summary>
 internal static partial class Program {
     private const int ShowNoActivate = 4;
@@ -45,6 +46,7 @@ internal static partial class Program {
         string? interpolate = null;
         string? menu = null;
         string? fuel = null;
+        string? notes = null;
         static float[] Pair(string arg) => [.. arg[(arg.IndexOf('=') + 1)..].Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture))];
         foreach (var arg in all) {
             if (arg == "--technical") settings.ShowTechnical = true;
@@ -61,11 +63,12 @@ internal static partial class Program {
             else if (arg.StartsWith("--interpolate=", StringComparison.Ordinal)) interpolate = arg["--interpolate=".Length..];
             else if (arg.StartsWith("--menu=", StringComparison.Ordinal)) menu = arg["--menu=".Length..];
             else if (arg.StartsWith("--fuel=", StringComparison.Ordinal)) fuel = arg["--fuel=".Length..];
+            else if (arg.StartsWith("--notes=", StringComparison.Ordinal)) notes = arg["--notes=".Length..];
             else if (arg.StartsWith("--size=", StringComparison.Ordinal)) size = new Size((int)Pair(arg.Replace('x', ','))[0], (int)Pair(arg.Replace('x', ','))[1]);
             else args.Add(arg);
         }
         if (args.Count is < 1 or > 3) {
-            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] [--select=top,left,bottom,right] [--interpolate=rows|columns|both] [--menu=edit|cells] [--smooth] [--fuel=stored|time|duty] out.png [rom.bin [parameter name]]");
+            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] [--select=top,left,bottom,right] [--interpolate=rows|columns|both] [--menu=edit|cells] [--smooth] [--fuel=stored|time|duty] [--notes=text] out.png [rom.bin [parameter name]]");
             return 2;
         }
         AppStartup.Configure();
@@ -80,6 +83,7 @@ internal static partial class Program {
             Console.Error.WriteLine($"no parameter named `{args[2]}`");
             return 1;
         }
+        if (notes is not null && form.ShowNotes()) form.Page.Notes!.Text = notes.Replace("|", "\r\n");
 
         using var question = new ChangesForm(form.Session?.FileName ?? "tune.bin", DarkTheme.BarFont(form.Font, settings.TextZoom)) { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40) };
         Control window = ask ? question : form;

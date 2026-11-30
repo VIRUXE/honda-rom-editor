@@ -36,6 +36,7 @@ partial class MainForm {
         this.interpolateColumnsItem = new System.Windows.Forms.ToolStripMenuItem();
         this.smoothItem = new System.Windows.Forms.ToolStripMenuItem();
         this.viewMenu = new System.Windows.Forms.ToolStripMenuItem();
+        this.notesItem = new System.Windows.Forms.ToolStripMenuItem();
         this.technicalItem = new System.Windows.Forms.ToolStripMenuItem();
         this.viewSeparator = new System.Windows.Forms.ToolStripSeparator();
         this.largerItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -244,6 +245,7 @@ partial class MainForm {
         // viewMenu
         //
         this.viewMenu.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.notesItem,
             this.technicalItem,
             this.viewSeparator,
             this.largerItem,
@@ -251,6 +253,14 @@ partial class MainForm {
             this.normalItem});
         this.viewMenu.Name = "viewMenu";
         this.viewMenu.Text = "&View";
+        //
+        // notesItem
+        //
+        this.notesItem.AccessibleDescription = "Show the notes kept with this ROM: what the tune is for and what was changed";
+        this.notesItem.Name = "notesItem";
+        this.notesItem.ShortcutKeys = ((System.Windows.Forms.Keys)(((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Shift) | System.Windows.Forms.Keys.N)));
+        this.notesItem.Text = "N&otes";
+        this.notesItem.Click += new System.EventHandler(this.NotesItem_Click);
         //
         // technicalItem
         //
@@ -475,6 +485,7 @@ partial class MainForm {
     private System.Windows.Forms.ToolStripMenuItem interpolateColumnsItem;
     private System.Windows.Forms.ToolStripMenuItem smoothItem;
     private System.Windows.Forms.ToolStripMenuItem viewMenu;
+    private System.Windows.Forms.ToolStripMenuItem notesItem;
     private System.Windows.Forms.ToolStripMenuItem technicalItem;
     private System.Windows.Forms.ToolStripSeparator viewSeparator;
     private System.Windows.Forms.ToolStripMenuItem largerItem;

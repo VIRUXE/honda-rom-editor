@@ -41,6 +41,12 @@ public abstract record PageBlock {
 
     /// <summary>A switch, to turn on and off.</summary>
     public sealed record Switch(RomDocument Document, ParamDef Def) : PageBlock;
+
+    /// <summary>
+    /// The notes of a ROM, to write in, and the choice of where they are kept: at the end of the
+    /// ROM file, or in <see cref="SideFile"/> beside it when <see cref="Beside"/> is ticked.
+    /// </summary>
+    public sealed record Notes(RomDocument Document, string SideFile, bool Beside) : PageBlock;
 }
 
 /// <summary>What the page view shows: a title, a line under it and blocks.</summary>
@@ -182,6 +188,7 @@ public static class Details {
     public static string Said(SaveResult.Saved saved) {
         var said = $"Saved {Path.GetFileName(saved.Path)}.";
         if (saved.ChecksumCorrected) said += " The checksum was corrected.";
+        if (saved.NotesFile is { } notes) said += $" The notes are in {Path.GetFileName(notes)}.";
         if (saved.Backup is { } backup) said += $" The file as it was before is kept as {Path.GetFileName(backup)}.";
         return said;
     }
@@ -220,6 +227,7 @@ public static class Details {
                 ChecksumState.None => "This kind of ROM has none",
                 _ => throw new ArgumentOutOfRangeException(nameof(session)),
             }),
+            new("Notes", NotesSummary(session.Document.Notes)),
         };
         blocks.Add(new PageBlock.Section("About this file", about));
 
@@ -252,6 +260,25 @@ public static class Details {
         blocks.Add(new PageBlock.Section("Technical details", technical, Technical: true));
         return new DetailPage(session.FileName, $"Recognised as {pack.Name}", blocks);
     }
+
+    /// <summary>What the notes are for, said under them: the "In plain words" of the feature.</summary>
+    public const string NotesHelp = "Write down what this tune is for: the car, the parts fitted, what you changed and why, with the date. The notes are saved with the tune, so you still have them when you open the file next year.";
+
+    /// <summary>What the choice of where the notes are kept means, said under it.</summary>
+    public static string NotesPlaceHelp(string sideFile) =>
+        $"Normally the notes go at the end of the ROM file, after the ROM. A chip programmer writes only the ROM to the chip, so the engine computer never sees them. " +
+        $"Some programmers complain that the file is longer than the chip; then tick this, and the notes go in {Path.GetFileName(sideFile)}, a text file that Notepad opens. It applies from the next save.";
+
+    /// <summary>The notes in a line, for the page of the file: their first line, or where to write some.</summary>
+    public static string NotesSummary(string notes) {
+        var first = notes.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0);
+        if (first is null) return "None yet. Write some under Notes in the list.";
+        return first.Length > 80 ? $"{first[..79].TrimEnd()}..." : first;
+    }
+
+    /// <summary>The page of the notes kept with the ROM.</summary>
+    public static DetailPage Notes(RomSession session, bool beside) =>
+        new("Notes", $"Kept with {session.FileName}", [new PageBlock.Notes(session.Document, RomNotes.SidePath(session.Path), beside)]);
 
     public static DetailPage Category(ParamCategory category) =>
         new(category.Name, Count(category.Params), [

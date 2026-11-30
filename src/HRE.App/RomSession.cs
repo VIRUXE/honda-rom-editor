@@ -59,9 +59,10 @@ public abstract record SaveResult {
     /// <summary>
     /// The ROM is in the file. <see cref="Backup"/> is where the file as it was before went, when
     /// this save was the first to replace it. <see cref="ChecksumCorrected"/> says that the
-    /// checksum had to be brought in line with the changes.
+    /// checksum had to be brought in line with the changes. <see cref="NotesFile"/> is the file
+    /// beside the ROM that the notes went into, when they were kept there.
     /// </summary>
-    public sealed record Saved(string Path, string? Backup, bool ChecksumCorrected) : SaveResult;
+    public sealed record Saved(string Path, string? Backup, bool ChecksumCorrected, string? NotesFile = null) : SaveResult;
 
     /// <summary>Nothing was written: the file, if there was one, is as it was, and the changes are still in the document.</summary>
     public sealed record Refused(SaveProblem Problem, string Path, string? SystemMessage = null) : SaveResult {
@@ -125,9 +126,13 @@ public sealed class RomSession {
     /// file in one step, so a crash cannot leave half a ROM. The first time a file is replaced,
     /// the file as it was is kept next to it under the same name with <see cref="BackupSuffix"/>
     /// added; a copy that is already there is never overwritten, so the oldest state stays.
+    /// The notes go after the ROM image in the same file, or, with <paramref name="notesBeside"/>,
+    /// into a text file beside it (<see cref="RomNotes.SidePath"/>), written first so that a ROM
+    /// file is never saved without them. A notes file this session read its notes from is removed
+    /// once they are in the ROM file, or once there are none left, so it cannot bring old notes back.
     /// Never throws for a file that cannot be written: the result says why.
     /// </summary>
-    public SaveResult Save(string path) {
+    public SaveResult Save(string path, bool notesBeside = false) {
         string full;
         try {
             full = System.IO.Path.GetFullPath(path);
@@ -139,9 +144,16 @@ public sealed class RomSession {
         var spec = Pack.Checksum;
         var image = spec.Kind != ChecksumKind.None && spec.End <= Image.Length ? Core.Checksum.Fix(Image, spec) : Image;
         var temporary = full + ".tmp";
+        var notes = Document.Notes;
+        var side = RomNotes.SidePath(full);
+        var readFromSide = notesFile is { } read && string.Equals(read, side, StringComparison.OrdinalIgnoreCase);
         string? backup = null;
         try {
-            File.WriteAllBytes(temporary, image.Bytes);
+            if (notesBeside && notes.Length > 0) {
+                File.WriteAllText(side + ".tmp", notes);
+                File.Move(side + ".tmp", side, overwrite: true);
+            }
+            File.WriteAllBytes(temporary, notesBeside ? image.Bytes : RomNotes.Join(image.Bytes, notes));
             if (File.Exists(full)) {
                 if (!File.Exists(full + BackupSuffix)) backup = full + BackupSuffix;
                 File.Replace(temporary, full, backup, ignoreMetadataErrors: true);
@@ -151,6 +163,7 @@ public sealed class RomSession {
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
             try {
                 File.Delete(temporary);
+                File.Delete(side + ".tmp");
             } catch (Exception inner) when (inner is IOException or UnauthorizedAccessException) {
                 // The half-written copy stays behind; the ROM file itself was not touched.
             }
@@ -162,12 +175,25 @@ public sealed class RomSession {
             return new SaveResult.Refused(problem, full, e.Message);
         }
 
+        var kept = notesBeside && notes.Length > 0;
+        if (readFromSide && !kept) {
+            try {
+                File.Delete(side);
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                // The ROM file has the notes; the old file beside it is left, and its notes are not read while the ROM file has some.
+            }
+        }
+        notesFile = kept ? side : null;
+
         var corrected = !ReferenceEquals(image, Image);
         Path = full;
         Checksum = Judge(image);
         Document.MarkSaved(image);
-        return new SaveResult.Saved(full, backup, corrected);
+        return new SaveResult.Saved(full, backup, corrected, kept ? side : null);
     }
+
+    /// <summary>The file beside the ROM that the notes were read from or last saved to; null when they are in the ROM file, or there are none.</summary>
+    private string? notesFile;
 
     /// <summary>
     /// Reads the file and looks for the pack that describes it. Never throws for a file that is
@@ -201,8 +227,14 @@ public sealed class RomSession {
             return new OpenResult.Refused(OpenProblem.Unreadable, full, SystemMessage: e.Message);
         }
 
-        var image = new RomImage(bytes);
-        if (Recognise(full, image, packs) is { } session) return new OpenResult.Opened(session);
+        var (imageBytes, notes) = RomNotes.Split(bytes);
+        var image = new RomImage(imageBytes);
+        var fromSide = false;
+        if (notes is null && ReadSideNotes(full) is { } side) (notes, fromSide) = (side, true);
+        if (Recognise(full, image, packs, notes ?? "") is { } session) {
+            session.notesFile = fromSide ? RomNotes.SidePath(full) : null;
+            return new OpenResult.Opened(session);
+        }
         var smallest = packs.Count == 0 ? 0 : packs.Min(p => p.RomSize);
         return new OpenResult.Refused(size < smallest ? OpenProblem.TooSmall : OpenProblem.UnknownRom, full, size, image.Sha256());
     }
@@ -213,12 +245,26 @@ public sealed class RomSession {
         : ChecksumState.Wrong;
 
     /// <summary>The session for an image, when a pack recognises it. Of several packs the strongest match is taken.</summary>
-    public static RomSession? Recognise(string path, RomImage image, IEnumerable<DefinitionPack> packs) {
+    public static RomSession? Recognise(string path, RomImage image, IEnumerable<DefinitionPack> packs, string notes = "") {
         var matches = DefinitionPacks.Identify(packs, image);
         if (matches.Count == 0) return null;
         var (pack, best) = matches[0];
         var (defs, problems) = pack.Resolve(image);
         var others = matches.Skip(1).Where(m => m.Match.CompareTo(best) == 0).Select(m => m.Pack).ToList();
-        return new RomSession(path, new RomDocument(image), pack, others, defs, problems);
+        return new RomSession(path, new RomDocument(image, notes), pack, others, defs, problems);
+    }
+
+    /// <summary>
+    /// The notes in the file beside the ROM; null when there is none, or it cannot be read. A
+    /// file larger than the notes can be is not read: it is not one this program wrote.
+    /// </summary>
+    private static string? ReadSideNotes(string romPath) {
+        var side = RomNotes.SidePath(romPath);
+        try {
+            var info = new FileInfo(side);
+            return info.Exists && info.Length <= RomNotes.Longest * 4L ? File.ReadAllText(side) : null;
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+            return null;
+        }
     }
 }

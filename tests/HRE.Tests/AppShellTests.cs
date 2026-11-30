@@ -342,8 +342,8 @@ public class AppShellTests {
         form.OpenRom(path);
         Assert.Equal("mini.bin - Honda ROM Editor", form.Text);
         Assert.False(split.Panel1Collapsed);
-        Assert.Equal(["Overview", "Fuel", "Ignition", "Limits"], form.Tree.Nodes.Cast<TreeNode>().Select(n => n.Text));
-        Assert.Equal(["Fuel Map"], form.Tree.Nodes[1].Nodes.Cast<TreeNode>().Select(n => n.Text));
+        Assert.Equal(["Overview", "Notes", "Fuel", "Ignition", "Limits"], form.Tree.Nodes.Cast<TreeNode>().Select(n => n.Text));
+        Assert.Equal(["Fuel Map"], form.Tree.Nodes[2].Nodes.Cast<TreeNode>().Select(n => n.Text));
         Assert.All(form.Tree.Nodes.Cast<TreeNode>().SelectMany(n => n.Nodes.Cast<TreeNode>().Prepend(n)), n => Assert.False(string.IsNullOrEmpty(n.ToolTipText), n.Text));
         Assert.Equal(["mini.bin", "Mini test ROM", "Checksum wrong"], form.StatusTexts);
         Assert.Equal("Recognised as Mini test ROM", form.Page.Page?.Subtitle);
