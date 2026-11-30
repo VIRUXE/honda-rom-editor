@@ -169,6 +169,8 @@ public sealed class TableGraph : TableChart {
         base.OnMouseDown(e);
         Select();
         if (e.Button == MouseButtons.Left) Press(e.Location);
+        // As in the cells: a right click on a point outside the selection selects that point, so the menu works on what was clicked.
+        if (e.Button == MouseButtons.Right && CellAt(e.Location) is { } cell && !Grid[cell.Col, cell.Row].Selected) GoTo(cell);
     }
 
     protected override void OnMouseMove(MouseEventArgs e) {

@@ -292,6 +292,12 @@ public sealed partial class MainForm : ThemedForm {
 
     private void LowerMoreItem_Click(object? sender, EventArgs e) => page.Grid?.NudgeMore(-1);
 
+    private void InterpolateItem_Click(object? sender, EventArgs e) => page.Grid?.Interpolate(Interpolation.Both);
+
+    private void InterpolateRowsItem_Click(object? sender, EventArgs e) => page.Grid?.Interpolate(Interpolation.AlongRows);
+
+    private void InterpolateColumnsItem_Click(object? sender, EventArgs e) => page.Grid?.Interpolate(Interpolation.AlongColumns);
+
     private void TechnicalItem_Click(object? sender, EventArgs e) => ToggleTechnical();
 
     private void LargerItem_Click(object? sender, EventArgs e) => SetZoom(settings.TextZoom + ZoomStep);
@@ -446,6 +452,7 @@ public sealed partial class MainForm : ThemedForm {
     private void ShowCellCommands() {
         var grid = page.Grid is { ReadOnly: false } shown ? shown : null;
         changeCellsItem.Enabled = raiseMoreItem.Enabled = lowerMoreItem.Enabled = grid is not null;
+        interpolateItem.Enabled = interpolateRowsItem.Enabled = interpolateColumnsItem.Enabled = grid is not null;
         raiseMoreItem.Text = grid is null ? "Raise by a &larger step" : $"Raise by &{grid.LargeStepText}";
         lowerMoreItem.Text = grid is null ? "Lo&wer by a larger step" : $"Lo&wer by {grid.LargeStepText}";
     }

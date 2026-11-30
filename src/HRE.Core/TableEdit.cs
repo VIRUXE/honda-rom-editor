@@ -17,6 +17,18 @@ public enum ChangeMode {
     Percent,
 }
 
+/// <summary>Which way an interpolation fills the cells between the ends of a selection.</summary>
+public enum Interpolation {
+    /// <summary>In each row, between its first and its last selected cell.</summary>
+    AlongRows,
+
+    /// <summary>In each column, between its first and its last selected cell.</summary>
+    AlongColumns,
+
+    /// <summary>From the four corners of the selection, along the rows and the columns at once.</summary>
+    Both,
+}
+
 /// <summary>
 /// The larger step of a kind of table, which Page Up and Page Down take: an amount in what the
 /// cells show (ignition in degrees), or a percentage of each cell (fuel).
@@ -184,6 +196,54 @@ public static class TableEdit {
             if (raw == now) raw = Math.Clamp(now + single, 0, ParamAccess.CellMax(def));
             writes.AddRange(ParamAccess.CellWrites(def, cell.Row, cell.Col, raw));
         }
+        return writes;
+    }
+
+    /// <summary>
+    /// What an interpolation asks each cell between the ends to show, before it is rounded to
+    /// what the cell can hold. The ends keep what they show and are left out. Cells are evenly
+    /// spaced, as they are drawn: a cell halfway between the ends gets the value halfway between
+    /// them. Along the rows, each row of <paramref name="cells"/> with two cells or more runs
+    /// from its first selected cell to its last; along the columns the same down each column.
+    /// Both ways, the four corners of the rectangle around the cells are the ends, and a cell
+    /// takes from each corner as much as it lies near it; for a selection of one row or one
+    /// column that is the straight line between its two ends.
+    /// </summary>
+    public static Dictionary<CellRef, float> InterpolationTargets(RomImage image, ParamDef def, IReadOnlyCollection<CellRef> cells, Interpolation way) {
+        var targets = new Dictionary<CellRef, float>();
+        float Shown(int row, int col) => ParamAccess.CellDisplay(image, def, row, col);
+        static float Between(float from, float to, int at, int first, int last) => from + (to - from) * (at - first) / (last - first);
+        if (way == Interpolation.Both) {
+            if (cells.Count == 0) return targets;
+            var (top, bottom) = (cells.Min(c => c.Row), cells.Max(c => c.Row));
+            var (left, right) = (cells.Min(c => c.Col), cells.Max(c => c.Col));
+            if (top == bottom && left == right) return targets;
+            foreach (var cell in cells) {
+                var corner = (cell.Row == top || cell.Row == bottom) && (cell.Col == left || cell.Col == right);
+                if (corner) continue;
+                // Along the top and the bottom rows first, then down between the two.
+                float Edge(int row) => left == right ? Shown(row, left) : Between(Shown(row, left), Shown(row, right), cell.Col, left, right);
+                targets[cell] = top == bottom ? Edge(top) : Between(Edge(top), Edge(bottom), cell.Row, top, bottom);
+            }
+            return targets;
+        }
+        var rows = way == Interpolation.AlongRows;
+        foreach (var line in cells.GroupBy(c => rows ? c.Row : c.Col)) {
+            var (first, last) = (line.Min(c => rows ? c.Col : c.Row), line.Max(c => rows ? c.Col : c.Row));
+            if (first == last) continue;
+            var (from, to) = rows ? (Shown(line.Key, first), Shown(line.Key, last)) : (Shown(first, line.Key), Shown(last, line.Key));
+            foreach (var cell in line) {
+                var at = rows ? cell.Col : cell.Row;
+                if (at != first && at != last) targets[cell] = Between(from, to, at, first, last);
+            }
+        }
+        return targets;
+    }
+
+    /// <summary>The byte writes of an interpolation of <paramref name="cells"/> (see <see cref="InterpolationTargets"/>).</summary>
+    public static List<(int Address, byte Value)> Interpolate(RomImage image, ParamDef def, IReadOnlyCollection<CellRef> cells, Interpolation way) {
+        var writes = new List<(int, byte)>();
+        foreach (var (cell, target) in InterpolationTargets(image, def, cells, way)) AddSet(writes, image, def, cell, target);
         return writes;
     }
 
