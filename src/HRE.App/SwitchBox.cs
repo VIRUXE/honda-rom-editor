@@ -45,6 +45,15 @@ public sealed class SwitchBox : CheckBox {
     /// Honda red; the switch draws a grey square, and a light square with a dark tick when it is on.
     /// Under a contrast theme Windows draws it.
     /// </summary>
+    /// <summary>The square grows with the text, so that it is still easy to see and to hit when the text is made larger.</summary>
+    private int GlyphSize => Math.Max(LogicalToDeviceUnits(16), Font.Height * 3 / 4);
+
+    /// <summary>The size Windows gives the box, wider by as much as the square grew with the text.</summary>
+    public override Size GetPreferredSize(Size proposedSize) {
+        var size = base.GetPreferredSize(proposedSize);
+        return new Size(size.Width + GlyphSize - LogicalToDeviceUnits(16), Math.Max(size.Height, GlyphSize));
+    }
+
     protected override void OnPaint(PaintEventArgs pevent) {
         if (DarkTheme.HighContrast) {
             base.OnPaint(pevent);
@@ -52,14 +61,14 @@ public sealed class SwitchBox : CheckBox {
         }
         var g = pevent.Graphics;
         g.Clear(Parent?.BackColor ?? DarkTheme.Background);
-        var size = LogicalToDeviceUnits(16);
+        var size = GlyphSize;
         var box = new Rectangle(Padding.Left, (ClientSize.Height - size) / 2, size - 1, size - 1);
         var ink = Enabled ? DarkTheme.Text : DarkTheme.TextDim;
         if (Checked) {
             using var fill = new SolidBrush(ink);
             g.FillRectangle(fill, box);
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using var tick = new Pen(DarkTheme.Background, LogicalToDeviceUnits(2)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round };
+            using var tick = new Pen(DarkTheme.Background, Math.Max(LogicalToDeviceUnits(2), size / 8f)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round };
             float x = box.Left, y = box.Top, s = box.Width;
             g.DrawLines(tick, [new PointF(x + s * 0.22f, y + s * 0.52f), new PointF(x + s * 0.42f, y + s * 0.72f), new PointF(x + s * 0.78f, y + s * 0.3f)]);
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.Default;

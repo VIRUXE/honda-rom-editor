@@ -15,6 +15,15 @@ public sealed class ThemedRadioButton : RadioButton {
 
     public ThemedRadioButton() => SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
 
+    /// <summary>The circle grows with the text, so that it is still easy to see and to hit when the text is made larger.</summary>
+    private int GlyphSize => Math.Max(LogicalToDeviceUnits(Glyph), Font.Height * 3 / 4);
+
+    /// <summary>The size Windows gives the button, wider by as much as the circle grew with the text.</summary>
+    public override Size GetPreferredSize(Size proposedSize) {
+        var size = base.GetPreferredSize(proposedSize);
+        return new Size(size.Width + GlyphSize - LogicalToDeviceUnits(Glyph), Math.Max(size.Height, GlyphSize));
+    }
+
     protected override void OnPaint(PaintEventArgs pevent) {
         if (DarkTheme.HighContrast) {
             base.OnPaint(pevent);
@@ -22,13 +31,13 @@ public sealed class ThemedRadioButton : RadioButton {
         }
         var g = pevent.Graphics;
         g.Clear(Parent?.BackColor ?? DarkTheme.Background);
-        var size = LogicalToDeviceUnits(Glyph);
+        var size = GlyphSize;
         var circle = new Rectangle(Padding.Left, (ClientSize.Height - size) / 2, size - 1, size - 1);
         var ink = Enabled ? DarkTheme.Text : DarkTheme.TextDim;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var ring = new Pen(Checked || Focused ? ink : DarkTheme.ControlBorder, LogicalToDeviceUnits(1) * 1.5f)) g.DrawEllipse(ring, circle);
         if (Checked) {
-            var inset = LogicalToDeviceUnits(5);
+            var inset = size * 5 / Glyph;
             using var dot = new SolidBrush(ink);
             g.FillEllipse(dot, Rectangle.Inflate(circle, -inset + 1, -inset + 1));
         }
