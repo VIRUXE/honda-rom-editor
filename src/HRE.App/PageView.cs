@@ -41,6 +41,15 @@ public sealed class PageView : Panel {
         ForeColor = DarkTheme.Text;
     }
 
+    /// <summary>The designer runs none of the program: placed on its surface, the page shows a table of example.</summary>
+    public override ISite? Site {
+        get => base.Site;
+        set {
+            base.Site = value;
+            if (value is { DesignMode: true } && page is null) DesignSample.Show(this);
+        }
+    }
+
     /// <summary>A button of the page was pressed.</summary>
     public event Action<PageAction>? ActionInvoked;
 

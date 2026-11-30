@@ -32,4 +32,16 @@ public static class Glyphs {
 
     /// <summary>The icon font at the height of a text font; null when this PC has no icon font.</summary>
     public static Font? FontLike(Font text, float scale = 1f) => Family is { } family ? new Font(family, text.SizeInPoints * scale) : null;
+
+    /// <summary>A symbol as a picture, for the places that take pictures and not text (status fields).</summary>
+    public static Bitmap? Render(string glyph, Color color, int pixels) {
+        if (Family is not { } family) return null;
+        var bitmap = new Bitmap(pixels, pixels);
+        using var g = Graphics.FromImage(bitmap);
+        using var font = new Font(family, pixels * 0.72f, GraphicsUnit.Pixel);
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        TextRenderer.DrawText(g, glyph, font, new Rectangle(0, 0, pixels, pixels), color,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        return bitmap;
+    }
 }

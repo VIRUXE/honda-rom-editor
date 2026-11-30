@@ -37,10 +37,10 @@ public static class DarkTheme {
 
     public static Color Text => HighContrast ? SystemColors.WindowText : Color.FromArgb(0xE6, 0xE6, 0xE6);
     public static Color TextDim => HighContrast ? SystemColors.WindowText : Color.FromArgb(0x9A, 0xA0, 0xA6);
-    /// <summary>Honda red: the main button of a window, the cell where the engine is, the outline of the highlighted menu item. It fills; text on it is light.</summary>
+    /// <summary>Honda red: the main button of a window, the bar of the selected row, the outline of the highlighted menu item. It fills and outlines; text on it is light. Red text on black is too faint to read.</summary>
     public static Color Accent => HighContrast ? SystemColors.HotTrack : Color.FromArgb(0xCC, 0x00, 0x00);
 
-    /// <summary>The fill of the selected cells, and of the menu item the pointer or the keyboard is on: a dark red.</summary>
+    /// <summary>The fill of the selected item, and of the menu item the pointer or the keyboard is on: a dark red.</summary>
     public static Color Selection => HighContrast ? SystemColors.Highlight : Color.FromArgb(0x5C, 0x00, 0x00);
 
     public static Color SelectionText => HighContrast ? SystemColors.HighlightText : Color.FromArgb(0xFF, 0xFF, 0xFF);
