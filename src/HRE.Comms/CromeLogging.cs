@@ -12,47 +12,6 @@ public static class CromeLogging {
     private const int RoutineLength = 0xC0;
 
     /// <summary>
-    /// The values of the P30-type firmware that follow an engine input when it alone is changed,
-    /// by the address the firmware keeps them at. A true second field is a two-byte value.
-    /// </summary>
-    private static readonly Dictionary<int, (string Id, bool Word)> P30 = new() {
-        [0x0AC] = ("rpm_period", true),
-        [0x1D8] = ("row_low_cam", false),
-        [0x1D9] = ("row_high_cam", false),
-        [0x1D2] = ("column", false),
-        [0x1C6] = ("injector", true),
-        [0x35C] = ("ignition", false),
-        [0x244] = ("ignition_table", false),
-        [0x0C2] = ("o2", false),
-        [0x0C3] = ("battery", false),
-        [0x0A3] = ("map", false),
-        [0x0B9] = ("tps", false),
-        [0x3C0] = ("iat", false),
-        [0x3C8] = ("ect", false),
-        [0x0B4] = ("speed", false),
-    };
-
-    /// <summary>Other places of the P30-type firmware that follow the same input; they take the name when the first is not in the list.</summary>
-    private static readonly Dictionary<int, string> P30Others = new() { [0x3BE] = "o2", [0x392] = "tps", [0x06F] = "tps", [0x3C5] = "battery" };
-
-    /// <summary>The same for the P72-type firmware.</summary>
-    private static readonly Dictionary<int, (string Id, bool Word)> P72 = new() {
-        [0x0C4] = ("rpm_period", true),
-        [0x1E7] = ("row_low_cam", false),
-        [0x1E8] = ("row_high_cam", false),
-        [0x1DF] = ("column", false),
-        [0x3A6] = ("injector", true),
-        [0x35B] = ("ignition", false),
-        [0x0DA] = ("o2", false),
-        [0x0DB] = ("battery", false),
-        [0x0BB] = ("map", false),
-        [0x3A4] = ("tps", false),
-        [0x0D8] = ("iat", false),
-        [0x0D9] = ("ect", false),
-        [0x0CC] = ("speed", false),
-    };
-
-    /// <summary>
     /// The values a ROM answers single requests for, or null when its serial routine is not the
     /// single-byte one. The routine compares a request with its highest, takes 10h off and looks
     /// the rest up in its list; the handshake is answered CDh.
@@ -110,8 +69,7 @@ public static class CromeLogging {
     /// that are the halves of a two-byte value become one value.
     /// </summary>
     private static (DatalogLayout Layout, List<int> First) Named(int[] addresses) {
-        var names = addresses.Contains(0x0AC) ? P30 : addresses.Contains(0x0C4) ? P72 : [];
-        var others = ReferenceEquals(names, P30) ? P30Others : [];
+        var (names, others) = FirmwareValues.For(addresses);
         var taken = addresses.Where(names.ContainsKey).Select(a => names[a].Id).ToHashSet();
         var channels = new List<(string, int)>();
         var first = new List<int>();

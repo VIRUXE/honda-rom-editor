@@ -5,7 +5,7 @@ The protocol is a **per-ROM choice**. Dashes, Bluetooth loggers, display boxes a
 | Choice | Notes |
 |---|---|
 | `stock` | The factory serial routine is left alone |
-| `hre-stream` | Default for new projects; described below |
+| `hre-stream` | Frames with a sequence number, the ECU's clock and a check, one for each request or by themselves at a set rate; described below |
 | `ectune` | eCtune-compatible: one request returns a whole checksummed frame |
 | `crome-qd2` | CROME QD2-compatible: one byte per request, one byte back |
 | `crome-qd3` | CROME QD3-compatible: one request returns a frame with a header and a checksum |
@@ -21,6 +21,7 @@ For an existing `.bin`, the definition pack says which protocol the ROM already 
 - Only a framed protocol with a header can resynchronise after a dropped byte.
 - In all three the values of one frame are read as their turn comes, over the time the frame takes, not in one step.
 - None of them timestamps samples in the ECU, so sample timing is only as good as USB latency.
+- Two of them have requests that take more bytes after the first, and wait for those for ever. A byte damaged on the way then leaves the ECU out of step until the driver works it back in.
 
 ## The eCtune-compatible protocol
 
@@ -84,18 +85,47 @@ What ROMs with CROME's logging routine speak, and what the `crome-qd2` and `crom
 
 ## HRE stream v1
 
+What a ROM built with the `hre-stream` choice speaks, and what the `hre-stream` driver does. The routine is written for the P28-230 source project and was tried on the virtual ECU; the [research page](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/HRE-stream.md) has where it sits in the factory program, the measurements and how to repeat them.
+
+- **The line**: 38400 baud on the PC (the ECU's own is 39062), eight data bits, no parity, one stop bit, receive and transmit on two wires.
+- **A request is one byte, and the ECU never waits for a second.** So there is no state a damaged byte could leave it in.
+
+| Request | What the ECU does |
+|---|---|
+| `C0` to `CF` | Streams: a frame of values by itself, every n times 6.55 ms at the least, n being the low four bits. `C3` is 50 a second, `CF` ten, `C0` as fast as they go |
+| `D0` | Sends one frame of values |
+| `E0` | Sends the ID frame |
+| `F0` | Stops |
+| Any other byte | Nothing. The requests of the other protocols are not answered, which is how the protocols are told apart |
+
+- `D0`, `E0` and `F0` end a stream. A request that arrives while a frame is going out does not cut the frame; it is acted on when the frame is done.
+
+### A frame
+
 | Field | Size | Notes |
 |---|---|---|
-| Sync | 2 | `A5 5A`; the receiver resynchronises by scanning for it |
+| Start | 2 | `A5 5A`; the receiver finds its place again by looking for it |
+| Type | 1 | `01` the ID, `02` values |
 | Length | 1 | Payload bytes |
-| Sequence | 1 | Wraps; gaps reveal dropped frames |
-| Tick | 2 | Free-running ECU timer: the sample's time base |
-| Payload | Length | Channels, in the order of a table stored in the ROM |
-| Check | 2 | Fletcher-16 |
+| Sequence | 1 | Counts every frame the ECU sends, round at 256; a gap is a lost frame |
+| Tick | 2 | The ECU's free-running timer when the values were copied: 3.2 microseconds a count, round every 0.21 s |
+| Payload | Length | |
+| Check | 2 | Fletcher-16, two sums modulo 255, over everything from the type to the end of the payload; the first sum is sent first |
 
-- The ECU copies all channels into a buffer in one step, then streams the buffer, so every value in a frame belongs to the same moment.
-- Commands: `ID` (protocol version and channel-table hash, so mismatched definitions are refused), `STREAM n` (continuous), `ONCE` (one frame), `STOP`.
-- At 38400 baud a 32-byte frame takes 8.3 ms; the default rate is 50 Hz.
+Two-byte values come low byte first.
+
+- **A frame of values** holds the values of a list that is stored in the ROM, in the list's order, the two-byte values first. The ECU copies them into a buffer one after the other at one point of its main loop, each two-byte value in one step, and then sends the buffer: so the values of a frame belong together, where the other protocols read each value as its turn to be sent comes.
+- **The ID frame** has five bytes: the version of the protocol (1), how many two-byte values and how many one-byte values a frame holds, and the Fletcher-16 of the list. The driver compares them with the list of the image that is open and refuses an ECU that answers otherwise: the ROM in the ECU is then not the one on the screen, and its frames would be read wrongly.
+- **The list in the ROM** follows the letters `HRES`: the version, the two counts, then the RAM address of each value, two bytes with the low one first. The driver reads it from the image and names the addresses it knows, as it does for the CROME-compatible protocols.
+- **In the P28-230 project** a frame has 14 values in 16 bytes: time between ignition pulses and injector time (two bytes each), manifold pressure, throttle, coolant and intake air temperature, oxygen sensor, battery, road speed, ignition advance (final, and from the map), and the rows and the column of the maps the engine is at.
+- **Speed**: such a frame is 25 bytes, 6.4 ms on the line. On the virtual ECU frames asked for one by one came at 126 a second, and a stream at `C0` at 133. At `C3`, 50 a second, the engine is run as without the stream; back to back, the main loop is loaded enough to move the moment a deceleration fuel cut starts.
+
+### When a frame goes wrong
+
+- A damaged frame, or one with a byte missing, costs that frame and no other: the driver looks for the next `A5 5A` whose type, length and check fit. Nothing has to be said to the ECU.
+- The sequence numbers tell how many frames were lost, and the ticks how far apart two frames were taken, whatever the USB adapter did with them on the way.
+- An ECU that stops answering is asked for its ID again before anything else, and a stream is started again: the ECU may have been switched off and on.
+- Should a frame not leave the ECU within 52 ms, the ECU gives it up and starts the next.
 
 ## Tuning math on the PC
 

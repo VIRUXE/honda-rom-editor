@@ -166,7 +166,38 @@ public class BuildTests {
         Assert.Equal(7, result.Defs.Count);
     }
 
-    private static void CopyDirectory(string from, string to) {
+    /// <summary>
+    /// The P28-230 project built with the HRE stream routine differs from the stock ROM only where
+    /// the routine and its hooks are: the transmit vector, the two blocks of the factory serial
+    /// routine, the baud rate and its check, the interrupt masks, and the checksum byte.
+    /// </summary>
+    [AssemblerFact("hondaromeditor/roms/p28-230/project.toml")]
+    public async Task P28ProjectBuildsTheStreamRoutineInItsOwnPlaces() {
+        var copy = Path.Combine(Path.GetTempPath(), "hre_project_tests", $"p28_places_{Environment.ProcessId}");
+        if (Directory.Exists(copy)) Directory.Delete(copy, recursive: true);
+        CopyDirectory(Workspace.P28Project, copy);
+        var project = Project.Open(copy);
+        Assert.Equal("stock", project.DatalogProtocol);
+        var stock = await ProjectBuilder.BuildAsync(project, Tools.Assembler!);
+        Assert.True(stock.Succeeded, string.Join("\n", stock.Diagnostics.Concat<object>(stock.Problems)));
+
+        project.SetChoice(ProjectManifest.DatalogProtocolKey, "hre-stream");
+        var stream = await ProjectBuilder.BuildAsync(project, Tools.Assembler!);
+        Assert.True(stream.Succeeded, string.Join("\n", stream.Diagnostics.Concat<object>(stream.Problems)));
+        Assert.Empty(stream.Problems);
+        Assert.True(Checksum.IsValid(stream.Image!));
+
+        (int From, int To)[] places = [
+            (0x000C, 0x000D), (0x01FD, 0x02DC), (0x2565, 0x2565), (0x256B, 0x256B), (0x25A1, 0x2685), (0x3751, 0x3751), (0x375A, 0x375A),
+            (0x37DB, 0x37DB), (0x380A, 0x380A), (0x38BA, 0x38BB), (0x38D5, 0x38D5), (0x4B20, 0x4B20), (0x7FFF, 0x7FFF),
+        ];
+        var differing = Enumerable.Range(0, project.Manifest.RomSize).Where(a => stock.Image!.Bytes[a] != stream.Image!.Bytes[a]).ToList();
+        Assert.All(differing, a => Assert.Contains(places, p => a >= p.From && a <= p.To));
+        Assert.All(places, p => Assert.Contains(differing, a => a >= p.From && a <= p.To));
+        Assert.Equal(stock.Defs.Count, stream.Defs.Count);
+    }
+
+    internal static void CopyDirectory(string from, string to) {
         Directory.CreateDirectory(to);
         foreach (var file in Directory.GetFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
         foreach (var dir in Directory.GetDirectories(from)) {
