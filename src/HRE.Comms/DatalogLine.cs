@@ -31,11 +31,19 @@ internal sealed class DatalogLine(IEcuLink link) {
     public bool Handshake(byte request, byte reply, int tries) {
         Flush(TimeSpan.Zero);
         for (var attempt = 0; attempt < tries; attempt++) {
-            link.Write([request]);
-            var (count, first) = Drain(Timeout);
-            if (count == 1 && first == reply) return InStep = true;
+            if (Ask(request) == reply) return InStep = true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// Sends <paramref name="request"/> and lets pass whatever it sets off. Returns the answer
+    /// when it was one byte and nothing else, and null otherwise.
+    /// </summary>
+    public byte? Ask(byte request) {
+        link.Write([request]);
+        var (count, first) = Drain(Timeout);
+        return count == 1 ? first : null;
     }
 
     /// <summary>Fills <paramref name="buffer"/> within <see cref="Timeout"/>; returns how many bytes came.</summary>

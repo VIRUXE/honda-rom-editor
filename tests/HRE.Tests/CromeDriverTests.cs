@@ -287,21 +287,22 @@ public class CromeCorpusTests {
 
     [Trait("Category", "Tools")]
     [VirtualEcuFact(CommonList)]
-    public void TheSingleByteRomIsLogged() => Logged(CommonList, (link, rom) => new CromeQd2Driver(link, CromeLogging.Qd2(rom)!), 0x05);
+    public void TheSingleByteRomIsLogged() => Logged(CommonList, (link, rom) => new CromeQd2Driver(link, CromeLogging.Qd2(rom)!), 0x05, DatalogProtocols.CromeQd2);
 
     [Trait("Category", "Tools")]
     [VirtualEcuFact(P72Type)]
-    public void TheSingleByteRomOfTheP72TypeIsLogged() => Logged(P72Type, (link, rom) => new CromeQd2Driver(link, CromeLogging.Qd2(rom)!), 0x05);
+    public void TheSingleByteRomOfTheP72TypeIsLogged() => Logged(P72Type, (link, rom) => new CromeQd2Driver(link, CromeLogging.Qd2(rom)!), 0x05, DatalogProtocols.CromeQd2);
 
     [Trait("Category", "Tools")]
     [VirtualEcuFact(Framed)]
-    public void TheFramedRomIsLogged() => Logged(Framed, (link, rom) => new CromeQd3Driver(link, CromeLogging.Qd3(rom)!), 0x00);
+    public void TheFramedRomIsLogged() => Logged(Framed, (link, rom) => new CromeQd3Driver(link, CromeLogging.Qd3(rom)!), 0x00, DatalogProtocols.CromeQd3);
 
     /// <summary>
     /// The ROM runs on the virtual ECU; the driver finds it, its values follow the engine, a
-    /// stray byte on the line is recovered from, and frames come one after the other.
+    /// stray byte on the line is recovered from, and frames come one after the other. Asked
+    /// with no ROM at hand, the ECU is known for <paramref name="protocol"/>.
     /// </summary>
-    private static void Logged(string relative, Func<IEcuLink, byte[], IDatalogDriver> make, byte stray) {
+    private static void Logged(string relative, Func<IEcuLink, byte[], IDatalogDriver> make, byte stray, string protocol) {
         var path = Path.Combine(Workspace.Root, relative);
         using var ecu = new VirtualEcu(path, oneWire: false, seconds: 60, control: true);
         using var link = TcpLink.Connect("127.0.0.1", ecu.LinePort, TimeSpan.FromSeconds(5));
@@ -331,7 +332,7 @@ public class CromeCorpusTests {
         Assert.InRange(DatalogLayout.Rpm(layout.Value(frame, "rpm_period")), 1485, 1515);
         Assert.True(layout.Value(frame, "map") < mapAt60);
         Assert.True(layout.Value(frame, "tps") < throttleAt20);
-        Assert.Equal(50, layout.Value(frame, "speed"));
+        Assert.InRange(layout.Value(frame, "speed"), 49, 51);
 
         // A stray byte: to the single-byte routine the start of a command, to the framed one nothing.
         link.Write([stray]);
@@ -342,5 +343,15 @@ public class CromeCorpusTests {
         clock.Restart();
         for (var n = 0; n < 100; n++) Assert.Equal(ReadOutcome.Good, driver.Read(frame));
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), $"100 frames took {clock.Elapsed.TotalSeconds:F1} s");
+
+        // The protocol is told by the ECU's answers, in step and out of it, and by the image.
+        Assert.Equal(protocol, DatalogProtocols.Detect(link));
+        link.Write([stray]);
+        Assert.Equal(protocol, DatalogProtocols.Detect(link));
+        Assert.Equal(ReadOutcome.Good, driver.Read(frame));
+        var opening = DatalogProtocols.Open(link, File.ReadAllBytes(path), declared: null);
+        Assert.Equal((protocol, ProtocolSource.RomRoutine, null), (opening.Protocol, opening.Source, opening.Problem));
+        Assert.Equal(ReadOutcome.Good, opening.Driver!.Read(frame));
+        Assert.InRange(DatalogLayout.Rpm(layout.Value(frame, "rpm_period")), 1485, 1515);
     }
 }

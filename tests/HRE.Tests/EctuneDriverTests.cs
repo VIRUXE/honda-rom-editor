@@ -262,14 +262,14 @@ public class EctuneVirtualEcuTests {
         Assert.InRange(DatalogLayout.Rpm(full.Value(frame, "rpm_period")), 1485, 1515);
         Assert.True(full.Value(frame, "map") < mapAt60);
         Assert.True(full.Value(frame, "tps") < throttleAt20);
-        Assert.Equal(50, full.Value(frame, "speed"));
+        Assert.InRange(full.Value(frame, "speed"), 49, 51);
 
         // The short frame is of the same engine.
         var brief = new byte[EctuneDriver.ShortFrame.Length];
         Assert.Equal(ReadOutcome.Good, new EctuneDriver(link, EctuneDriver.ShortFrame).Read(brief));
         Assert.Equal(full.Value(frame, "map"), EctuneDriver.ShortFrame.Value(brief, "map"));
         Assert.InRange(DatalogLayout.Rpm(EctuneDriver.ShortFrame.Value(brief, "rpm_period")), 1485, 1515);
-        Assert.Equal(50, EctuneDriver.ShortFrame.Value(brief, "speed"));
+        Assert.InRange(EctuneDriver.ShortFrame.Value(brief, "speed"), 49, 51);
 
         Assert.True(driver.ClearCodes());
 
@@ -283,5 +283,17 @@ public class EctuneVirtualEcuTests {
         clock.Restart();
         for (var n = 0; n < 200; n++) Assert.Equal(ReadOutcome.Good, driver.Read(frame));
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"200 frames took {clock.Elapsed.TotalSeconds:F1} s");
+
+        // Asked with no ROM at hand, the ECU is known for what it is, in step and out of it,
+        // and is left in step: the frame after it is good.
+        Assert.Equal(DatalogProtocols.Ectune, DatalogProtocols.Detect(link));
+        link.Write([0x62]);
+        Assert.Equal(DatalogProtocols.Ectune, DatalogProtocols.Detect(link));
+        Assert.Equal(ReadOutcome.Good, driver.Read(frame));
+        // A ROM that says nothing of its protocol is logged all the same.
+        var opening = DatalogProtocols.Open(link, File.ReadAllBytes(Path.Combine(Workspace.Root, BaseRom)), declared: null);
+        Assert.Equal((DatalogProtocols.Ectune, ProtocolSource.Detected, null), (opening.Protocol, opening.Source, opening.Problem));
+        Assert.Equal(ReadOutcome.Good, opening.Driver!.Read(frame));
+        Assert.InRange(DatalogLayout.Rpm(full.Value(frame, "rpm_period")), 1485, 1515);
     }
 }

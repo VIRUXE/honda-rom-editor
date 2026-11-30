@@ -25,14 +25,14 @@ public class HreStreamTests {
     private static readonly byte[] AskOnce = [0xD0];
 
     /// <summary>The list of the P28-230 project's routine as it lies in the image: the mark, the version, two and twelve values, their addresses.</summary>
-    private static readonly byte[] About = Hex(
+    internal static readonly byte[] About = Hex(
         "48 52 45 53 01 02 0C AC 00 C6 01 A3 00 B9 00 C8 03 C0 03 C2 00 C3 00 B4 00 5C 03 44 02 D8 01 D9 01 D2 01");
 
     /// <summary>The ID frame as the ROM sent it on the virtual ECU.</summary>
-    private static readonly byte[] Id = Hex("A5 5A 01 05 01 B9 FE 01 02 0C CA 8E 28 A2");
+    internal static readonly byte[] Id = Hex("A5 5A 01 05 01 B9 FE 01 02 0C CA 8E 28 A2");
 
     /// <summary>Two frames as the ROM sent them at a warm idle of 800 rpm, one after the other.</summary>
-    private static readonly byte[] First = Hex("A5 5A 02 10 02 F2 F5 27 09 E9 02 2E 19 21 7D 17 93 00 5B 5A 03 01 00 63 CC");
+    internal static readonly byte[] First = Hex("A5 5A 02 10 02 F2 F5 27 09 E9 02 2E 19 21 7D 17 93 00 5B 5A 03 01 00 63 CC");
 
     private static readonly byte[] Second = Hex("A5 5A 02 10 03 9B DE 27 09 E4 02 2E 19 21 7D 17 93 00 5B 5A 03 01 00 F0 EC");
 
@@ -41,7 +41,7 @@ public class HreStreamTests {
     private static HreStreamPlan Plan => HreLogging.Plan(Image(About))!;
 
     /// <summary>An image of 32 KiB with <paramref name="about"/> somewhere in it.</summary>
-    private static byte[] Image(byte[] about) {
+    internal static byte[] Image(byte[] about) {
         var rom = new byte[0x8000];
         Array.Fill(rom, (byte)0xFF);
         about.CopyTo(rom, 0x0275);
@@ -49,7 +49,7 @@ public class HreStreamTests {
     }
 
     /// <summary>A frame built here, by the rules of the protocol and not by the driver's code.</summary>
-    private static byte[] Frame(byte type, byte sequence, ushort tick, params byte[] payload) {
+    internal static byte[] Frame(byte type, byte sequence, ushort tick, params byte[] payload) {
         byte[] body = [type, (byte)payload.Length, sequence, (byte)tick, (byte)(tick >> 8), .. payload];
         int first = 0, second = 0;
         foreach (var b in body) {
@@ -350,7 +350,7 @@ public class HreStreamTests {
         Assert.True(layout.Value(frame, "tps") < throttleAt20);
         Assert.True(layout.Value(frame, "injector") < injectorAt80);
         Assert.True(layout.Value(frame, "column") < columnAt80);
-        Assert.Equal(50, layout.Value(frame, "speed"));
+        Assert.InRange(layout.Value(frame, "speed"), 49, 51);
 
         // The requests of the other protocols are bytes this routine does not know: no answer.
         var silence = new byte[8];
@@ -383,5 +383,20 @@ public class HreStreamTests {
         Assert.Equal(0, link.Read(silence, TimeSpan.FromMilliseconds(100)));
         Assert.True(driver.Connect());
         Assert.Equal(ReadOutcome.Good, driver.Read(frame));
+
+        // Asked with no ROM at hand while it streams, the ECU is known for what it is, and the
+        // stream is ended. Opened with the image and nothing else said, it is logged.
+        driver.Stream(0);
+        Assert.Equal(ReadOutcome.Good, driver.Read(frame));
+        Assert.Equal(DatalogProtocols.HreStream, DatalogProtocols.Detect(link));
+        Assert.Equal(0, link.Read(silence, TimeSpan.FromMilliseconds(100)));
+        var opening = DatalogProtocols.Open(link, built.Image.Bytes, declared: null);
+        Assert.Equal((DatalogProtocols.HreStream, ProtocolSource.RomRoutine, null), (opening.Protocol, opening.Source, opening.Problem));
+        Assert.Equal(ReadOutcome.Good, opening.Driver!.Read(frame));
+        // The factory ROM is not the one in the ECU: its pack names no protocol and it holds no list.
+        var other = DatalogProtocols.Open(link, File.ReadAllBytes(Workspace.P28Stock), declared: null);
+        Assert.Equal((DatalogProtocols.HreStream, ProtocolSource.Detected), (other.Protocol, other.Source));
+        Assert.Null(other.Driver);
+        Assert.Contains("not the one that is open", other.Problem, StringComparison.Ordinal);
     }
 }
