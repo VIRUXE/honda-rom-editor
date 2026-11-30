@@ -70,6 +70,26 @@ Every image has its own axes. Among the P30-type images of the corpus that keep 
 - **Ignition**: degrees before top dead centre = byte x 0.25 - 6. The idle cells of the factory maps are `5Ah`, 16.5 degrees.
 - **Fuel**: the ECU uses cell x column multiplier, then scales the result further. CROME and eCtune both show a quarter of that product (4 to 600 for the low-cam map of the 304 ROM), and so do the packs. Factory multipliers run from 1 in the first column to about 10 in the last.
 
+## The other maps with axes of their own
+
+Besides the four main maps, the P28 type has seven more maps with engine speed down one side and load across the other, and the P30 type five. Their addresses come from [honda-obd1-rom-research](https://github.com/VIRUXE/honda-obd1-rom-research). Each is loaded by one instruction; the address of that instruction's operand is in the second column.
+
+| Map | P28 type: operand, map | P30 type: operand, map | Rows x columns |
+|---|---|---|---|
+| Full-load enrichment, low cam | `17B8`, `7550` | `169B`, `744C` | 20 x 10 |
+| Full-load enrichment, high cam | `17A4`, `7618` | `1687`, `7514` | 20 x 10 |
+| EGR fuel map, low cam | `1327`, `71F4` | `126C`, `71D6` | 11 x 10, then a row of column multipliers |
+| EGR fuel map, high cam | `1316`, `726C` | none | 11 x 10, then a row of column multipliers |
+| EGR ignition map, low cam | `0B84`, `7474` | `0B74`, `73DE` | 11 x 10 |
+| EGR ignition map, high cam | `0B95`, `74E2` | none | 11 x 10 |
+| EGR valve lift target | `248F`, `76E0` | `215F`, `75DC` | 20 x 10 (P28), 11 x 10 (P30) |
+
+On every image of the corpus that the two packs describe (34 and 38), the operand holds the map's address, so the maps are where the packs say on all of them and not only on the two reference ROMs.
+
+The full-load enrichment maps hold a multiplier in 1/128: between 0.88 and 1.28 over all 72 images. The EGR maps share the rows and columns of the main maps and hold their first 11 rows; the EGR lift map of the P28 type has axes of its own at `703C` and `700A`. The EGR lift map is all zero in 33 of the 34 P28-type images and in 34 of the 38 P30-type images: few of these engines have an EGR valve. The one P28-type image that uses it (ROM 303, D15Z1) has steps in those axes that differ from the main maps, which is how they show as its own; two images that leave the map at zero hold no rising steps there (one is filled with `FF`).
+
+To see it again: the test `TheOtherMapsOfTheFactoryTypesAreWhereTheCodeLoadsThemOnEveryImage`.
+
 ## Rev limits and option switches
 
 Where they are comes from [honda-obd1-rom-research](https://github.com/VIRUXE/honda-obd1-rom-research), which found them on the reference ROMs 304 (P28 type) and 230 (P30 type). Checked here on every image of the corpus that the packs `obd1-p28` (34 images) and `obd1-p30` (38 images) describe.

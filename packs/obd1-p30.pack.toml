@@ -117,6 +117,77 @@ vtec = true
 row_axis = { label = "RPM", address = 0x701E, encoding = "bytes", scale = 35.2126 }
 col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
 
+# The other maps with axes of their own, each read by one instruction that is at the same place
+# in every image of the corpus this pack describes. The EGR maps hold the first 11 rows only.
+
+[[param]]
+category = "Fuel"
+name = "Full-Load Enrichment (Low Cam)"
+doc = "What the fuel is multiplied by when the engine works hard enough for the engine computer to stop correcting by the oxygen sensor, at each engine speed (rows) and engine load (columns), while VTEC is off. 1.00 changes nothing; a bigger number means a richer mixture at full load."
+address = 0x744C
+kind = "table"
+rows = 20
+cols = 10
+scale = 0.0078125
+vtec = false
+row_axis = { label = "RPM", address = 0x700A, encoding = "log-bytes", scale = 500 }
+col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
+
+[[param]]
+category = "Fuel"
+name = "Full-Load Enrichment (High Cam)"
+doc = "What the fuel is multiplied by when the engine works hard enough for the engine computer to stop correcting by the oxygen sensor, at each engine speed (rows) and engine load (columns), while VTEC is on. 1.00 changes nothing; a bigger number means a richer mixture at full load."
+address = 0x7514
+kind = "table"
+rows = 20
+cols = 10
+scale = 0.0078125
+vtec = true
+row_axis = { label = "RPM", address = 0x701E, encoding = "bytes", scale = 35.2126 }
+col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
+
+[[param]]
+category = "EGR"
+name = "EGR Fuel Map (Low Cam)"
+doc = "The fuel map the engine computer uses for the lower engine speeds while exhaust gas recirculation is flowing, with VTEC off. Engines without an EGR valve never use it."
+address = 0x71D6
+kind = "table"
+rows = 11
+cols = 10
+scale = 0.25
+vtec = false
+row_axis = { label = "RPM", address = 0x700A, encoding = "log-bytes", scale = 500 }
+col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
+multiplier = { kind = "linear" }
+
+[[param]]
+category = "EGR"
+name = "EGR Ignition Map (Low Cam)"
+doc = "The ignition map the engine computer uses for the lower engine speeds while exhaust gas recirculation is flowing, with VTEC off, in degrees before the piston reaches the top. Engines without an EGR valve never use it."
+address = 0x73DE
+kind = "table"
+rows = 11
+cols = 10
+unit = "° BTDC"
+scale = 0.25
+bias = -6.0
+vtec = false
+row_axis = { label = "RPM", address = 0x700A, encoding = "log-bytes", scale = 500 }
+col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
+
+[[param]]
+category = "EGR"
+name = "EGR Valve Lift Target"
+doc = "How far the EGR valve is asked to open at each engine speed (rows) and engine load (columns), as the voltage of its lift sensor above the closed position. All zero in ROMs for engines without an EGR valve."
+address = 0x75DC
+kind = "table"
+rows = 11
+cols = 10
+unit = "V"
+scale = 0.01953125
+row_axis = { label = "RPM", address = 0x700A, encoding = "log-bytes", scale = 500 }
+col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
+
 # The rev limits are crank periods, low byte first: rpm = 1875000 / period. Each limit is the
 # middle word of a three-word entry; the words around it are not shown.
 
