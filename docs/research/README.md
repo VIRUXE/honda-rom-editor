@@ -16,6 +16,7 @@ What was found out while building the editor, written down so that it can be che
 | [Injector time](Injector-time.md) | How the factory programs turn a fuel cell and the dead time into the time the injectors are open, measured on the emulator; why the dead time is in counts of 4 microseconds |
 | [The eCtune datalog protocol](eCtune-datalog.md) | What a ROM made with eCtune answers on its serial line: the requests, the two frames and what they hold, and the two ways its serial routine can be thrown off, tried on the emulator |
 | [The CROME datalog protocols](CROME-datalog.md) | What ROMs with CROME's logging routine answer: the single-byte and the framed routine, the seven lists of values in the corpus and what the values are, why requests cannot be sent all at once |
+| [The HRE stream routine](HRE-stream.md) | What had to be found in the P28-230 program to assemble a datalog routine of our own into it: where the factory serial routine sits, the interrupt it never enables, RAM nothing uses, a clock; what the routine does on the emulator, frame rates and the effect on the engine |
 | [Windows on ARM](Windows-on-ARM.md) | Whether the editor, the serial port, the assembler and the device drivers can be native ARM64 on Windows: what was built, what could not be, what was not tried |
 
 ## Rules for these pages
@@ -41,7 +42,9 @@ The scripts in [`tools/research`](../../tools/research) read the corpus (see `wo
 | `injector_time.py <image> <hondaecu-cli> <p28\|p30> <rpm> <cell> <multiplier>` | The injector pulse widths the hondaecu-cli emulator measures with every fuel map filled with one cell value and one multiplier |
 | `serial_probe.py <image> <hondaecu-cli> <step>...` | What a ROM answers on its serial line on the hondaecu-cli emulator: each step is bytes to send, or engine settings |
 | `serial_routines.py` | The corpus images grouped by the serial receive routine they hold |
-| `serial_values.py <image> <hondaecu-cli> <ectune\|qd2\|qd3>` | Which logged value follows which engine input: the list is read from the image, one input is changed at a time on the emulator |
+| `serial_values.py <image> <hondaecu-cli> <ectune\|qd2\|qd3\|hre>` | Which logged value follows which engine input: the list is read from the image, one input is changed at a time on the emulator |
+| `stream_rate.py <image> <hondaecu-cli>` | How fast a ROM with the HRE stream routine sends frames on the emulator: one by one and streaming, the spacing on the ECU's clock, frames lost |
+| `ram_gaps.py <listing> [<image> <list address> <entries>]` | The RAM no instruction of a listing names, with the nearest named address on either side |
 
 [`tools/HRE.Shots`](../../tools/HRE.Shots) saves a picture of the editor's main window without bringing it to the front: `dotnet run --project tools/HRE.Shots -- [--technical] [--zoom=2] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] out.png [rom.bin [parameter name]]`. `--ask` takes the picture of the question about changes that are not saved. `--cell` moves to a cell of the table, `--trace` shows the engine at a position between cells, `--show` scrolls the graph or the surface of the table into view, `--turn` turns the surface to the given angles, `--hold` keeps the window up so that another process can read what it gives a screen reader, `--fuel=stored|time|duty` shows a fuel table as stored value, injector time or duty cycle. `make_icon.py` draws the application icon (needs Pillow).
 

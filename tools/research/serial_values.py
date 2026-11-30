@@ -1,6 +1,6 @@
 """Which logged value follows which engine input, on the hondaecu-cli emulator.
 
-    python tools/research/serial_values.py <image> <hondaecu-cli> <ectune|qd2|qd3> [--ecu p28|p30]
+    python tools/research/serial_values.py <image> <hondaecu-cli> <ectune|qd2|qd3|hre> [--ecu p28|p30]
 
 The list of RAM addresses a ROM logs is read from the image. The engine is held at 2000 rpm,
 50 kPa, 10 % throttle, 88 deg C coolant, 25 deg C intake air, 14.2 V, 0.45 V at the oxygen sensor
@@ -11,6 +11,8 @@ from the base reading is printed as address:before>after.
     qd3     one request (46h), the list found from the routine at the transmit interrupt vector
     qd2     one request per value (10h and up), the list found from the routine at the receive
             interrupt vector
+    hre     one request (D0h), the list behind the letters "HRES": the version, the number of
+            two-byte and of one-byte values, and the address of each
 """
 import re
 import socket
@@ -60,6 +62,15 @@ def qd2_list(image):
     return [(e, 1) for e in entries if e != 0xFFFF]
 
 
+def hre_list(image):
+    """The HRE stream's list: "HRES", version 1, how many words, how many bytes, then the addresses."""
+    at = image.find(b"HRES\x01")
+    if at < 0:
+        sys.exit("no HRE stream list in the image")
+    words, count = image[at + 5], image[at + 5] + image[at + 6]
+    return [(word(image, at + 7 + 2 * n), 2 if n < words else 1) for n in range(count)]
+
+
 def main():
     if len(sys.argv) < 4:
         sys.exit(__doc__)
@@ -67,7 +78,7 @@ def main():
     board = ["--ecu", sys.argv[sys.argv.index("--ecu") + 1]] if "--ecu" in sys.argv else []
     with open(path, "rb") as f:
         image = f.read()
-    values = {"ectune": ectune_list, "qd2": qd2_list, "qd3": qd3_list}[protocol](image)
+    values = {"ectune": ectune_list, "qd2": qd2_list, "qd3": qd3_list, "hre": hre_list}[protocol](image)
     print(f"{len(values)} values, {sum(s for _, s in values)} bytes: " + " ".join(f"{a:03X}{'w' if s == 2 else ''}" for a, s in values))
 
     ecu = subprocess.Popen([emulator, "serve", path, "--line", "0", "--control", "0", "--seconds", "600"] + board,
@@ -99,6 +110,17 @@ def main():
         def read():
             if protocol == "qd2":
                 data = b"".join(exchange(bytes([0x10 + n]), 1) for n in range(len(values)))
+            elif protocol == "hre":
+                # Start A5 5A, type, length, sequence, two bytes of tick, the values, two bytes of check.
+                size = sum(s for _, s in values)
+                reply = exchange(b"\xD0", 9 + size)
+                first = second = 0
+                for b in reply[2:-2]:
+                    first = (first + b) % 255
+                    second = (second + first) % 255
+                if reply[:4] != bytes([0xA5, 0x5A, 2, size]) or reply[-2:] != bytes([first, second]):
+                    sys.exit("a frame with a wrong start or check: " + reply.hex(" "))
+                data = reply[7:-2]
             else:
                 size = sum(s for _, s in values)
                 lead = 2 if protocol == "qd3" else 0
