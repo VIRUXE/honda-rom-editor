@@ -21,6 +21,9 @@ public static class TableEdit {
     /// stored values apart, so that raising a cell by one step always changes what is shown.
     /// </summary>
     public static int Decimals(RomImage image, ParamDef def) {
+        if (def.Decimals is { } stated) return stated;
+        // Where the steps are not all the same size no count of decimals tells every two apart.
+        if (def.Conversion != Conversion.Linear) return 0;
         var table = (ParamKind.Table)def.Kind;
         var step = float.MaxValue;
         for (var col = 0; col < table.Cols; col++) {
@@ -62,7 +65,8 @@ public static class TableEdit {
     /// <summary>The smallest and the largest value a cell of column <paramref name="col"/> can show.</summary>
     public static (float Min, float Max) Range(RomImage image, ParamDef def, int col) {
         var factor = ParamAccess.ColumnFactor(image, def, col);
-        var (a, b) = (def.Display(0f), def.Display(ParamAccess.CellMax(def) * factor));
+        // A period of zero is no speed: the smallest a reciprocal cell holds is one.
+        var (a, b) = (def.Display(def.Conversion == Conversion.Reciprocal ? 1f : 0f), def.Display(ParamAccess.CellMax(def) * factor));
         return (MathF.Min(a, b), MathF.Max(a, b));
     }
 
@@ -100,7 +104,7 @@ public static class TableEdit {
     /// </summary>
     public static List<(int Address, byte Value)> Step(RomImage image, ParamDef def, IEnumerable<CellRef> cells, int steps) {
         var writes = new List<(int, byte)>();
-        var direction = def.Scale < 0f ? -steps : steps;
+        var direction = Conversions.Rises(def.Conversion, def.Scale) ? steps : -steps;
         foreach (var cell in cells) {
             writes.AddRange(ParamAccess.CellWrites(def, cell.Row, cell.Col, ParamAccess.Cell(image, def, cell.Row, cell.Col) + direction));
         }
@@ -159,7 +163,7 @@ public static class TableEdit {
     /// <summary>What a cell would have to store to show <paramref name="display"/>, unrounded; null when nothing it stores changes what it shows.</summary>
     private static double? Stored(RomImage image, ParamDef def, int col, float display) {
         var factor = ParamAccess.ColumnFactor(image, def, col);
-        return factor == 0f || def.Scale == 0f ? null : (display - def.Bias) / (double)def.Scale / factor;
+        return factor == 0f ? null : Conversions.Stored(def.Conversion, def.Scale, def.Bias, display) / factor;
     }
 
     /// <summary>What a cell stores to show <paramref name="display"/> as nearly as it can; zero when nothing it stores changes what it shows.</summary>

@@ -256,15 +256,18 @@ public static class Details {
         if (def.Doc.Length > 0) blocks.Add(new PageBlock.Paragraph(def.Doc));
         var technical = new List<DetailRow>();
         if (def.Symbol is { } symbol) technical.Add(new("Symbol", symbol));
-        technical.Add(new("Address", Range(def.Offset, def.Length)));
+        // The cells of a curve lie between its breakpoints: its address is that of the whole list.
+        var data = def.Spans()[0];
+        technical.Add(new("Address", Range(data.Start, data.Length)));
         switch (def.Kind) {
             case ParamKind.Table table:
                 var (min, max) = TableRange(image, def, table);
-                var reading = new List<DetailRow> {
-                    new("Rows", AxisText(image, def.RowAxis, table.Rows)),
-                    new("Columns", AxisText(image, def.ColAxis, table.Cols)),
-                    new("Values", $"{Plain(min)} to {Plain(max)}{UnitSuffix(def)}"),
-                };
+                // A curve is one row of values: only its columns are steps of something.
+                var curve = table.Rows == 1 && def.RowAxis.IsFixed;
+                var reading = new List<DetailRow>();
+                if (!curve) reading.Add(new("Rows", AxisText(image, def.RowAxis, table.Rows)));
+                reading.Add(new("Columns", AxisText(image, def.ColAxis, table.Cols)));
+                reading.Add(new("Values", $"{Plain(min)} to {Plain(max)}{UnitSuffix(def)}"));
                 if (def.Vtec is { } vtec) reading.Add(new("Used", vtec ? "While VTEC is on" : "While VTEC is off"));
                 blocks.Add(new PageBlock.Section("How to read it", reading));
                 technical.Add(new("Cells", $"{table.Rows} x {table.Cols}, {CellName(def.Cell)}"));
@@ -322,6 +325,7 @@ public static class Details {
 
     /// <summary>What kind of thing a parameter is, in a few words: for lists and tool tips.</summary>
     public static string KindText(ParamDef def) => def.Kind switch {
+        ParamKind.Table { Rows: 1 } t => $"Curve of {t.Cols} points{(def.Unit.Length > 0 ? $", in {def.Unit}" : "")}",
         ParamKind.Table t => $"Table, {t.Rows} rows by {t.Cols} columns{(def.Unit.Length > 0 ? $", in {def.Unit}" : "")}",
         ParamKind.Word or ParamKind.ByteValue => def.Unit.Length > 0 ? $"Single value, in {def.Unit}" : "Single value",
         ParamKind.Switch => "Switch, on or off",
@@ -341,7 +345,9 @@ public static class Details {
 
     private static string AxisStorage(Axis axis, int n) => axis.IsFixed
         ? "Not in the ROM: fixed by the description"
-        : $"{EncodingName(axis.Encoding)}, {Range(axis.Offset, axis.StoredLength(n))}";
+        : axis.Stride != 0
+            ? $"{EncodingName(axis.Encoding)}, each before its value, {Range(axis.Start(n), axis.StoredLength(n))}"
+            : $"{EncodingName(axis.Encoding)}, {Range(axis.Offset, axis.StoredLength(n))}";
 
     private static void AddScaling(List<DetailRow> rows, ParamDef def) {
         if (def.Conversion == Conversion.Linear && def.Scale == 1f && def.Bias == 0f) return;
@@ -386,6 +392,8 @@ public static class Details {
         AxisEncoding.DeltaBytes => "Bytes, each the step from the one before",
         AxisEncoding.Bytes => "Bytes",
         AxisEncoding.LogBytes => "Bytes on a logarithmic scale",
+        AxisEncoding.PlainBytes => "Bytes",
+        AxisEncoding.WordsLittleEndian => "16-bit words, low byte first",
         _ => throw new ArgumentOutOfRangeException(nameof(encoding)),
     };
 

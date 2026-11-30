@@ -138,6 +138,51 @@ public class PackCorpusTests {
         Assert.Equal(72, seen);
     }
 
+    /// <summary>
+    /// The curves of the two factory types read sensibly on every image: what their breakpoints
+    /// show never falls, and their values are what such an engine can use.
+    /// </summary>
+    [WorkspaceFact(Manifest, Editors)]
+    public void TheCurvesOfTheFactoryTypesReadSensiblyOnEveryImage() {
+        // The smallest and the largest value each curve may show.
+        var ranges = new Dictionary<string, (float Min, float Max)> {
+            ["VTEC Load Threshold (Copy 1)"] = (30f, 104f),
+            ["VTEC Load Threshold (Copy 2)"] = (30f, 104f),
+            ["Idle Speed by Coolant Temperature"] = (500f, 1800f),
+            ["Idle Speed After Starting"] = (500f, 1800f),
+            ["Cranking Fuel"] = (5f, 100f),
+            ["After-Start Fuel"] = (5f, 45f),
+            ["Intake Air Temperature Fuel Correction"] = (0.9f, 1.3f),
+            ["Injector Dead Time"] = (0.15f, 2.2f),
+        };
+        var seen = 0;
+        foreach (var (path, pack, image, defs) in Described()) {
+            if (pack.Id is not ("obd1-p28" or "obd1-p30")) continue;
+            foreach (var def in defs.Where(d => d.Kind is ParamKind.Table { Rows: 1 })) {
+                seen++;
+                var table = (ParamKind.Table)def.Kind;
+                var points = ParamAccess.AxisValues(image, def.ColAxis, table.Cols);
+                Assert.True(points.Zip(points.Skip(1)).All(pair => pair.First <= pair.Second), $"{path}: {def.Name} breakpoints");
+                var (min, max) = ranges[def.Name];
+                for (var c = 0; c < table.Cols; c++) {
+                    var value = ParamAccess.CellDisplay(image, def, 0, c);
+                    Assert.True(value >= min && value <= max, $"{path}: {def.Name} holds {value}");
+                }
+            }
+        }
+        // Eight curves on each of 72 images, less the one that one image reads from elsewhere.
+        Assert.Equal(72 * 8 - 1, seen);
+
+        // The reference ROM of the P28 type: idle at 1500 rpm when coldest and 620 rpm when hottest.
+        var p28 = Described().First(d => d.Path.EndsWith("/304stock.bin", StringComparison.Ordinal));
+        var idle = p28.Defs.Single(d => d.Name == "Idle Speed by Coolant Temperature");
+        Assert.Equal((1500f, 620f), (MathF.Round(ParamAccess.CellDisplay(p28.Image, idle, 0, 0)), MathF.Round(ParamAccess.CellDisplay(p28.Image, idle, 0, 6))));
+        var dead = p28.Defs.Single(d => d.Name == "Injector Dead Time");
+        // 2.05 ms at 8 V and below, 0.32 ms at the top of the scale.
+        Assert.Equal((2.05f, 0.32f), (MathF.Round(ParamAccess.CellDisplay(p28.Image, dead, 0, 0), 2), MathF.Round(ParamAccess.CellDisplay(p28.Image, dead, 0, 6), 2)));
+        Assert.Equal(8.1f, ParamAccess.AxisValues(p28.Image, dead.ColAxis, 7)[1], 1);
+    }
+
     [WorkspaceFact(Manifest, Editors)]
     public void EveryImageIsIdentifiedAsListed() {
         var packs = ShippedPackTests.Packs();
@@ -193,15 +238,20 @@ public class PackCorpusTests {
     /// <summary>
     /// On every image a pack describes, every parameter resolves, lies inside the image, and
     /// has the layout of a main map. Nothing a pack reads from a ROM leads into its code, its
-    /// checksum byte or another map.
+    /// checksum byte or another map. One parameter is left out on one image, because that
+    /// image's code reads it from somewhere else.
     /// </summary>
     [WorkspaceFact(Manifest, Editors)]
     public void EveryParameterResolvesOnEveryImage() {
+        var leftOut = new List<string>();
         foreach (var (path, pack, image, defs) in Described()) {
-            Assert.True(pack.Resolve(image).Problems.Count == 0, $"{path}: {string.Join("; ", pack.Resolve(image).Problems)}");
-            ShippedPackTests.AssertMainMaps(pack, defs);
+            var problems = pack.Resolve(image).Problems;
+            leftOut.AddRange(problems.Select(problem => $"{Path.GetFileName(path)}: {problem}"));
+            ShippedPackTests.AssertMainMaps(pack, defs, problems.Count);
             Assert.All(defs, def => Assert.True(ParamAccess.Contains(image, def), $"{path}: {def.Name}"));
         }
+        // A tune of a Type R ROM in which the instruction that loads the injector dead time was replaced by another.
+        Assert.Equal(["Crome-Stock-TypeR-P73-240cc.bin: Injector Dead Time: this ROM does not read it from 0x61d6 (the instruction at 0x414f does not load that address)"], leftOut);
     }
 
     /// <summary>
