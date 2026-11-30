@@ -78,15 +78,11 @@ public static class DarkTheme {
     /// <summary>The renderer of menus and the status bar. Under a contrast theme WinForms' own renderer knows best.</summary>
     public static ToolStripRenderer CreateRenderer() => HighContrast ? new ToolStripProfessionalRenderer() : new Renderer();
 
-    /// <summary>Icon, colours and title bar of a window. Call again when the contrast theme changes.</summary>
-    public static void ApplyToWindow(Form form) {
-        form.Icon = AppIcon;
-        form.BackColor = Background;
-        form.ForeColor = Text;
-        // Windows 11 lets a window choose these; under a contrast theme they are the system's.
-        form.FormCaptionBackColor = HighContrast ? Color.Empty : Background;
-        form.FormCaptionTextColor = HighContrast ? Color.Empty : Text;
-        form.FormBorderColor = HighContrast ? Color.Empty : Border;
+    /// <summary>Renderer and colours of the menu bar or the status bar.</summary>
+    public static void ApplyToStrip(ToolStrip strip) {
+        strip.Renderer = CreateRenderer();
+        strip.BackColor = Surface;
+        strip.ForeColor = Text;
     }
 
     /// <summary>The body font of pages and lists: larger than the system font of menus, and enlarged by the user's text size.</summary>

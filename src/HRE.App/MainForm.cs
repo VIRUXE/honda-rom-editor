@@ -11,7 +11,7 @@ namespace HRE.App;
 /// The controls are laid out in <c>MainForm.Designer.cs</c>, which the Visual Studio designer
 /// edits; what depends on the settings, the theme or the screen is applied here at run time.
 /// </remarks>
-public sealed partial class MainForm : Form {
+public sealed partial class MainForm : ThemedForm {
     private const string AppName = "Honda ROM Editor";
     private const string GettingStartedUrl = "https://github.com/VIRUXE/honda-rom-editor/wiki/Application";
     private const string ReportUrl = "https://github.com/VIRUXE/honda-rom-editor/issues";
@@ -516,12 +516,9 @@ public sealed partial class MainForm : Form {
 
     /// <summary>Gives every part of the window its colours: at start, and when the user turns a Windows contrast theme on or off.</summary>
     private void ApplyTheme() {
-        DarkTheme.ApplyToWindow(this);
-        menu.Renderer = status.Renderer = DarkTheme.CreateRenderer();
-        foreach (var strip in new ToolStrip[] { menu, status }) {
-            strip.BackColor = DarkTheme.Surface;
-            strip.ForeColor = DarkTheme.Text;
-        }
+        ApplyWindowTheme();
+        menu.ApplyTheme();
+        status.ApplyTheme();
         foreach (ToolStripMenuItem top in menu.Items) {
             top.DropDown.BackColor = DarkTheme.Surface;
             top.DropDown.ForeColor = DarkTheme.Text;
@@ -529,8 +526,8 @@ public sealed partial class MainForm : Form {
             if (top.DropDown is ToolStripDropDownMenu drop) (drop.ShowImageMargin, drop.ShowCheckMargin) = (false, top.DropDownItems.Contains(technicalItem));
         }
         technicalItem.Checked = settings.ShowTechnical;
-        tree.BackColor = split.BackColor = split.Panel1.BackColor = split.Panel2.BackColor = DarkTheme.Background;
-        tree.ForeColor = DarkTheme.Text;
+        // The divider and its panels take the window's colours.
+        tree.ApplyTheme();
         page.Rebuild();
         ShowStatus();
         Invalidate(true);

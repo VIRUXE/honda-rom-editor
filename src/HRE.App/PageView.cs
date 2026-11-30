@@ -298,12 +298,8 @@ public sealed class PageView : Panel {
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(Em(0.5f), Em(0.15f), Em(0.5f), Em(0.15f)),
             UseMnemonic = false,
+            Primary = primary,
         };
-        if (!DarkTheme.HighContrast) {
-            // Dark text on the accent: light text on it would be too faint to read.
-            button.BackColor = primary ? DarkTheme.Accent : DarkTheme.Card;
-            button.ForeColor = primary ? Color.Black : DarkTheme.Text;
-        }
         Controls.Add(button);
         return button;
     }

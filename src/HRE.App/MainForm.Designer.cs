@@ -13,7 +13,7 @@ partial class MainForm {
     /// the contents of this method with the code editor.
     /// </summary>
     private void InitializeComponent() {
-        this.menu = new System.Windows.Forms.MenuStrip();
+        this.menu = new HRE.App.ThemedMenuStrip();
         this.fileMenu = new System.Windows.Forms.ToolStripMenuItem();
         this.openItem = new System.Windows.Forms.ToolStripMenuItem();
         this.recentMenu = new System.Windows.Forms.ToolStripMenuItem();
@@ -38,13 +38,13 @@ partial class MainForm {
         this.reportItem = new System.Windows.Forms.ToolStripMenuItem();
         this.helpSeparator = new System.Windows.Forms.ToolStripSeparator();
         this.aboutItem = new System.Windows.Forms.ToolStripMenuItem();
-        this.status = new System.Windows.Forms.StatusStrip();
+        this.status = new HRE.App.ThemedStatusStrip();
         this.statusFile = new System.Windows.Forms.ToolStripStatusLabel();
         this.statusChanges = new System.Windows.Forms.ToolStripStatusLabel();
         this.statusKind = new System.Windows.Forms.ToolStripStatusLabel();
         this.statusChecksum = new System.Windows.Forms.ToolStripStatusLabel();
         this.split = new System.Windows.Forms.SplitContainer();
-        this.tree = new System.Windows.Forms.TreeView();
+        this.tree = new HRE.App.ThemedTreeView();
         this.page = new HRE.App.PageView();
         this.menu.SuspendLayout();
         this.status.SuspendLayout();
@@ -377,7 +377,7 @@ partial class MainForm {
 
     #endregion
 
-    private System.Windows.Forms.MenuStrip menu;
+    private ThemedMenuStrip menu;
     private System.Windows.Forms.ToolStripMenuItem fileMenu;
     private System.Windows.Forms.ToolStripMenuItem openItem;
     private System.Windows.Forms.ToolStripMenuItem recentMenu;
@@ -402,12 +402,12 @@ partial class MainForm {
     private System.Windows.Forms.ToolStripMenuItem reportItem;
     private System.Windows.Forms.ToolStripSeparator helpSeparator;
     private System.Windows.Forms.ToolStripMenuItem aboutItem;
-    private System.Windows.Forms.StatusStrip status;
+    private ThemedStatusStrip status;
     private System.Windows.Forms.ToolStripStatusLabel statusFile;
     private System.Windows.Forms.ToolStripStatusLabel statusChanges;
     private System.Windows.Forms.ToolStripStatusLabel statusKind;
     private System.Windows.Forms.ToolStripStatusLabel statusChecksum;
     private System.Windows.Forms.SplitContainer split;
-    private System.Windows.Forms.TreeView tree;
+    private ThemedTreeView tree;
     private PageView page;
 }

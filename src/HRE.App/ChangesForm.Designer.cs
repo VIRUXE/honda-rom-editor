@@ -72,6 +72,7 @@ partial class ChangesForm {
         this.save.AutoSize = true;
         this.save.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
         this.save.Name = "save";
+        this.save.Primary = true;
         this.save.TabIndex = 0;
         this.save.Text = "&Save";
         this.save.Click += new System.EventHandler(this.Save_Click);

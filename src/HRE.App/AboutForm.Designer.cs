@@ -102,6 +102,7 @@ partial class AboutForm {
         this.close.AutoSize = true;
         this.close.DialogResult = System.Windows.Forms.DialogResult.OK;
         this.close.Name = "close";
+        this.close.Primary = true;
         this.close.TabIndex = 0;
         this.close.Text = "Close";
         //

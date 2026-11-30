@@ -15,16 +15,15 @@ public enum ChangesAnswer {
 /// </summary>
 /// <remarks>
 /// The controls are laid out in <c>ChangesForm.Designer.cs</c>, which the Visual Studio designer
-/// edits; the file name, the fonts, the sizes that follow them and the colours are applied here.
+/// edits; the file name, the fonts and the sizes that follow them are applied here.
 /// </remarks>
-public sealed partial class ChangesForm : Form {
+public sealed partial class ChangesForm : ThemedForm {
     private readonly Font headingFont;
 
     public ChangesForm(string fileName, Font textFont) {
         InitializeComponent();
         SuspendLayout();
         Font = textFont;
-        DarkTheme.ApplyToWindow(this);
         headingFont = new Font(Font.FontFamily, Font.SizeInPoints * 1.3f, FontStyle.Bold);
 
         // Everything sizes itself to its text, so larger text and other scalings cannot clip it.
@@ -36,11 +35,6 @@ public sealed partial class ChangesForm : Form {
 
         var padding = new Padding(Font.Height / 2, Font.Height / 8, Font.Height / 2, Font.Height / 8);
         save.Padding = discard.Padding = cancel.Padding = padding;
-        if (!DarkTheme.HighContrast) {
-            // The main button in the accent of the program, not of Windows; dark text on it reads best.
-            (save.BackColor, save.ForeColor) = (DarkTheme.Accent, Color.Black);
-            (discard.BackColor, discard.ForeColor) = (cancel.BackColor, cancel.ForeColor) = (DarkTheme.Card, DarkTheme.Text);
-        }
         buttons.Margin = new Padding(0, Font.Height, 0, 0);
         ResumeLayout();
     }
