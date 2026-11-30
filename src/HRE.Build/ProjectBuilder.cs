@@ -27,7 +27,7 @@ public sealed record BuildResult {
 /// <summary>Turns a source project into a ROM image.</summary>
 public static class ProjectBuilder {
     /// <summary>
-    /// Assembles the project with its feature flags, applies the calibration overlay, fixes the
+    /// Assembles the project with its feature flags and options, applies the calibration overlay, fixes the
     /// checksum and resolves the definitions against the symbol map. The image is written to the
     /// project's <c>build/</c> folder, next to the symbol map.
     /// </summary>
@@ -36,9 +36,8 @@ public static class ProjectBuilder {
         Directory.CreateDirectory(buildDir);
         var assembledPath = project.OutputPath + ".asm";
         var mapPath = Path.ChangeExtension(project.OutputPath, ".map.json");
-        var defines = project.Flags.ToDictionary(f => f.Key, f => f.Value ? 1L : 0L);
 
-        var assembly = await assembler.AssembleAsync(project.EntryPath, assembledPath, mapPath, defines, project.Manifest.RomSize, cancel);
+        var assembly = await assembler.AssembleAsync(project.EntryPath, assembledPath, mapPath, project.Defines, project.Manifest.RomSize, cancel);
         if (!assembly.Succeeded) return new BuildResult { Diagnostics = assembly.Diagnostics };
 
         var assembled = RomImage.Load(assembledPath);

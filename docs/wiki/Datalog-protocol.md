@@ -10,6 +10,8 @@ The protocol is a **per-ROM choice**. Dashes, Bluetooth loggers, display boxes a
 | `crome-qd2` | CROME QD2-compatible: one byte per request, one byte back |
 | `crome-qd3` | CROME QD3-compatible: one request returns a frame with a header and a checksum |
 
+The choice is the [option](ROM-approach#options) `DATALOG_PROTOCOL` of the project. A project offers the protocols its source has a routine for, under the names of this table, and the ROM it builds is logged with the driver of that name.
+
 For an existing `.bin`, the definition pack says which protocol the ROM already speaks. On the PC side there is one driver per protocol; the logger defaults to the ROM's protocol, can detect it by handshake, and can be overridden.
 
 ## What the existing protocols get right and wrong

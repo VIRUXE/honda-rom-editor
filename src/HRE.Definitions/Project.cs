@@ -1,7 +1,21 @@
+using Tomlyn.Model;
+
 namespace HRE.Definitions;
 
 /// <summary>A build-time feature toggle declared in <c>project.toml</c>.</summary>
 public sealed record FeatureDef(string Key, string Label, bool Default, string Doc);
+
+/// <summary>One of the things an option can be set to. The source tests the option's symbol against <see cref="Value"/>.</summary>
+public sealed record ChoiceDef(string Name, long Value, string Label, string Doc);
+
+/// <summary>
+/// A build-time setting with more than two answers, declared in <c>project.toml</c>: which of
+/// several routines is assembled into the ROM. <see cref="Default"/> is the name of a choice.
+/// </summary>
+public sealed record OptionDef(string Key, string Label, string Default, string Doc, IReadOnlyList<ChoiceDef> Choices) {
+    /// <summary>The choice with this name; null when the option has none.</summary>
+    public ChoiceDef? Choice(string name) => Choices.FirstOrDefault(c => c.Name == name);
+}
 
 /// <summary>The contents of <c>project.toml</c>.</summary>
 public sealed record ProjectManifest {
@@ -14,6 +28,13 @@ public sealed record ProjectManifest {
     public int RomSize { get; init; } = 0x8000;
     public string? BaseSha256 { get; init; }
     public IReadOnlyList<FeatureDef> Features { get; init; } = [];
+    public IReadOnlyList<OptionDef> Options { get; init; } = [];
+
+    /// <summary>
+    /// The key of the option that chooses the datalog routine. Its choices are named like the
+    /// protocols in a definition pack ("ectune", "crome-qd2"), so one driver serves both.
+    /// </summary>
+    public const string DatalogProtocolKey = "DATALOG_PROTOCOL";
 
     public static ProjectManifest Parse(string text) {
         var root = TomlReader.ParseRoot(text);
@@ -28,9 +49,32 @@ public sealed record ProjectManifest {
             BaseSha256 = TomlReader.OptionalString(root, "base_sha256"),
             Features = [.. TomlReader.Tables(root, "features").Select(f =>
                 new FeatureDef(TomlReader.String(f, "key"), TomlReader.String(f, "label"), TomlReader.Bool(f, "default"), TomlReader.String(f, "doc", "")))],
+            Options = [.. TomlReader.Tables(root, "options").Select(ParseOption)],
         };
         manifest.CheckPaths();
+        manifest.CheckKeys();
         return manifest;
+    }
+
+    private static OptionDef ParseOption(TomlTable o) {
+        var key = TomlReader.String(o, "key");
+        var option = new OptionDef(key, TomlReader.String(o, "label"), TomlReader.String(o, "default"), TomlReader.String(o, "doc", ""),
+            [.. TomlReader.Tables(o, "choices").Select(c =>
+                new ChoiceDef(TomlReader.String(c, "name"), TomlReader.Integer(c, "value", 0, 0xFFFF), TomlReader.String(c, "label"), TomlReader.String(c, "doc", "")))]);
+        if (option.Choices.Count < 2) throw new HreFormatException($"option {key} needs at least two choices");
+        if (option.Choices.Any(c => c.Name.Length == 0)) throw new HreFormatException($"option {key} has a choice with an empty name");
+        if (option.Choices.GroupBy(c => c.Name).FirstOrDefault(g => g.Count() > 1) is { } name) throw new HreFormatException($"option {key} has two choices named \"{name.Key}\"");
+        if (option.Choices.GroupBy(c => c.Value).FirstOrDefault(g => g.Count() > 1) is { } value) throw new HreFormatException($"option {key} has two choices with the value {value.Key}");
+        if (option.Choice(option.Default) is null) throw new HreFormatException($"option {key}: default = \"{option.Default}\" is not one of its choices");
+        return option;
+    }
+
+    /// <summary>A key is one symbol in the source, so no two features or options share one.</summary>
+    private void CheckKeys() {
+        var keys = Features.Select(f => f.Key).Concat(Options.Select(o => o.Key));
+        if (keys.GroupBy(k => k).FirstOrDefault(g => g.Count() > 1) is { } twice) {
+            throw new HreFormatException($"{twice.Key} is declared twice among the features and options");
+        }
     }
 
     /// <summary>
@@ -61,24 +105,47 @@ public sealed class ProjectException(ProjectErrorKind kind, string path, string 
     public string Path { get; } = path;
 }
 
-/// <summary>A ROM project on disk: manifest, feature flags, definitions and the calibration overlay.</summary>
+/// <summary>A ROM project on disk: manifest, feature flags, options, definitions and the calibration overlay.</summary>
 public sealed class Project {
-    private Project(string root, ProjectManifest manifest, SortedDictionary<string, bool> flags, DefinitionsFile definitions, Overlay overlay) {
+    private Project(string root, ProjectManifest manifest, SortedDictionary<string, bool> flags, SortedDictionary<string, string> choices, DefinitionsFile definitions, Overlay overlay) {
         Root = root;
         Manifest = manifest;
         this.flags = flags;
+        this.choices = choices;
         Definitions = definitions;
         Overlay = overlay;
     }
 
     private readonly SortedDictionary<string, bool> flags;
+    private readonly SortedDictionary<string, string> choices;
 
     public string Root { get; }
     public ProjectManifest Manifest { get; }
     public IReadOnlyDictionary<string, bool> Flags => flags;
+
+    /// <summary>The name of the choice each option is set to, by the option's key.</summary>
+    public IReadOnlyDictionary<string, string> Choices => choices;
     public DefinitionsFile Definitions { get; }
     public Overlay Overlay { get; set; }
-    public bool FlagsDirty { get; private set; }
+
+    /// <summary>A flag or an option was changed since the project was opened or saved.</summary>
+    public bool ConfigDirty { get; private set; }
+
+    /// <summary>
+    /// The datalog protocol the built ROM speaks, named as in a definition pack; null when the
+    /// project does not offer the choice.
+    /// </summary>
+    public string? DatalogProtocol => choices.GetValueOrDefault(ProjectManifest.DatalogProtocolKey);
+
+    /// <summary>What the assembler is told: every flag as 1 or 0, every option as the value of its choice.</summary>
+    public IReadOnlyDictionary<string, long> Defines {
+        get {
+            var defines = new SortedDictionary<string, long>(StringComparer.Ordinal);
+            foreach (var (key, on) in flags) defines[key] = on ? 1 : 0;
+            foreach (var option in Manifest.Options) defines[option.Key] = option.Choice(choices[option.Key])!.Value;
+            return defines;
+        }
+    }
 
     public string EntryPath => System.IO.Path.Combine(Root, Manifest.Entry);
     public string OutputPath => System.IO.Path.Combine(Root, "build", Manifest.Output);
@@ -86,20 +153,40 @@ public sealed class Project {
     public static Project Open(string root) {
         var manifestPath = System.IO.Path.Combine(root, "project.toml");
         var manifest = Parsed(manifestPath, Read(manifestPath), ProjectManifest.Parse);
-        var flags = ConfigInc.Parse(ReadOptional(System.IO.Path.Combine(root, manifest.Config)));
+        var configPath = System.IO.Path.Combine(root, manifest.Config);
+        var config = ConfigInc.Parse(ReadOptional(configPath));
+        var choices = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var option in manifest.Options) {
+            choices[option.Key] = Parsed(configPath, "", _ => Chosen(option, config));
+            config.Remove(option.Key);
+        }
+        var flags = new SortedDictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var (key, value) in config) flags[key] = value != 0;
         foreach (var f in manifest.Features) flags.TryAdd(f.Key, f.Default);
         var definitionsPath = System.IO.Path.Combine(root, manifest.Definitions);
         var definitions = Parsed(definitionsPath, Read(definitionsPath), ParamDefinitions.Parse);
         var overlayPath = System.IO.Path.Combine(root, manifest.Overlay);
         var overlay = Parsed(overlayPath, ReadOptional(overlayPath), OverlayOps.Parse);
-        return new Project(root, manifest, flags, definitions, overlay);
+        return new Project(root, manifest, flags, choices, definitions, overlay);
     }
 
-    /// <summary>Writes the feature flags (when changed) and the overlay. Nothing else in the project is touched.</summary>
+    /// <summary>
+    /// The choice the config file sets an option to, or its default when the file does not name
+    /// the option. A number that is none of the choices is an error: no routine stands for it,
+    /// and falling back to the default would build another ROM than the file asks for.
+    /// </summary>
+    private static string Chosen(OptionDef option, SortedDictionary<string, long> config) {
+        if (!config.TryGetValue(option.Key, out var value)) return option.Default;
+        if (option.Choices.FirstOrDefault(c => c.Value == value) is { } choice) return choice.Name;
+        var known = string.Join(", ", option.Choices.Select(c => $"{c.Value} ({c.Name})"));
+        throw new HreFormatException($"{option.Key} EQU {value} is not one of the project's choices: {known}");
+    }
+
+    /// <summary>Writes the feature flags and options (when changed) and the overlay. Nothing else in the project is touched.</summary>
     public void Save() {
-        if (FlagsDirty) {
-            Write(System.IO.Path.Combine(Root, Manifest.Config), ConfigInc.Render(flags));
-            FlagsDirty = false;
+        if (ConfigDirty) {
+            Write(System.IO.Path.Combine(Root, Manifest.Config), ConfigInc.Render(Defines, choices));
+            ConfigDirty = false;
         }
         Write(System.IO.Path.Combine(Root, Manifest.Overlay), OverlayOps.ToToml(Overlay));
     }
@@ -107,7 +194,16 @@ public sealed class Project {
     public void SetFlag(string key, bool on) {
         if (flags.TryGetValue(key, out var current) && current == on) return;
         flags[key] = on;
-        FlagsDirty = true;
+        ConfigDirty = true;
+    }
+
+    /// <summary>Sets an option to the choice with this name. Both must be ones the manifest declares.</summary>
+    public void SetChoice(string key, string name) {
+        var option = Manifest.Options.FirstOrDefault(o => o.Key == key) ?? throw new ArgumentException($"the project has no option {key}", nameof(key));
+        if (option.Choice(name) is null) throw new ArgumentException($"option {key} has no choice \"{name}\"", nameof(name));
+        if (choices[key] == name) return;
+        choices[key] = name;
+        ConfigDirty = true;
     }
 
     private static T Parsed<T>(string path, string text, Func<string, T> parse) {

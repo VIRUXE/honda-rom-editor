@@ -86,7 +86,33 @@ public class BuildTests {
         // Only the feature's four bytes and the checksum byte differ.
         var differing = Enumerable.Range(0, 0x8000).Where(at => on.Image.Bytes[at] != off.Image.Bytes[at]).ToList();
         Assert.All(differing, at => Assert.True(at >= feature && at < feature + 4 || at == 0x7FFF, $"unexpected difference at 0x{at:X4}"));
-        Assert.Equal("FEATURE_X EQU 1", File.ReadAllLines(Path.Combine(project.Root, "config.inc"))[1]);
+        Assert.Contains("FEATURE_X EQU 1", File.ReadAllLines(Path.Combine(project.Root, "config.inc")));
+    }
+
+    /// <summary>Each datalog protocol assembles its own routine at the same place, and nothing else moves.</summary>
+    [AssemblerFact]
+    public async Task TheDatalogProtocolChoosesTheAssembledRoutine() {
+        var project = Project.Open(Fixtures.CopyMiniProject("protocol"));
+        var images = new Dictionary<string, RomImage>();
+        foreach (var choice in project.Manifest.Options[0].Choices) {
+            project.SetChoice(ProjectManifest.DatalogProtocolKey, choice.Name);
+            var result = await ProjectBuilder.BuildAsync(project, Tools.Assembler!);
+            Assert.True(result.Succeeded, string.Join("\n", result.Diagnostics));
+            Assert.Equal(0x80, (int)result.Map!.Get("serial_rx")!.Value);
+            Assert.True(Checksum.IsValid(result.Image!));
+            images[choice.Name] = result.Image!;
+        }
+        Assert.Equal(new byte[] { 0x51, 0x70, 0x51, 0x70 }, images["stock"].Bytes.Slice(0x80, 4).ToArray());
+        Assert.Equal(new byte[] { 0xE1, 0xC7, 0xE1, 0xC7 }, images["ectune"].Bytes.Slice(0x80, 4).ToArray());
+        Assert.Equal(new byte[] { 0xC2, 0xD2, 0xC2, 0xD2 }, images["crome-qd2"].Bytes.Slice(0x80, 4).ToArray());
+
+        // Only the routine's four bytes and the checksum byte differ from the stock build.
+        foreach (var name in new[] { "ectune", "crome-qd2" }) {
+            var differing = Enumerable.Range(0, 0x8000).Where(at => images["stock"].Bytes[at] != images[name].Bytes[at]).ToList();
+            Assert.All(differing, at => Assert.True(at >= 0x80 && at < 0x84 || at == 0x7FFF, $"unexpected difference at 0x{at:X4}"));
+        }
+        // Building reads the choice from the project in memory: the file is written on save.
+        Assert.Contains("DATALOG_PROTOCOL EQU 0 ; stock", File.ReadAllLines(Path.Combine(project.Root, "config.inc")));
     }
 
     [AssemblerFact]
