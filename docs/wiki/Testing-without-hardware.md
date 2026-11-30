@@ -17,16 +17,17 @@ Tests that need files outside the repository (ROM source projects, ROM images) l
 
 ## The virtual ECU
 
-The virtual ECU is [hondaecu-cli](https://github.com/VIRUXE/hondaecu-cli), a separate program that emulates the ECU's processor and board and runs a ROM image as the ECU would. Its `serve` command is what the logging tests talk to:
+The virtual ECU is [hondaecu-cli](https://github.com/VIRUXE/hondaecu-cli), a separate program that emulates the ECU's processor and board and runs a ROM image as the ECU would. Its `serve` command is one running ECU with what a tuner plugs into it, each on a socket, and is what the logging and emulator tests talk to:
 
 ```
-hondaecu-cli serve <rom.bin> --tcp <port> --control <port> [--one-wire]
+hondaecu-cli serve <rom.bin> --line <port> [--one-wire] --control <port> --ostrich-tcp <port>
 ```
 
-- **The serial socket** (`--tcp`) is the ECU's serial line. Bytes written to it reach the ROM's own serial routines at the baud rate the ROM set, one byte time each, and the bytes the ROM sends come back. No protocol is built in: a ROM answers a request because its code does.
+- **The serial socket** (`--line`) is the ECU's serial line. Bytes written to it reach the ROM's own serial routines at the baud rate the ROM set, one byte time each, and the bytes the ROM sends come back. No protocol is built in: a ROM answers a request because its code does.
 - **The control socket** (`--control`) takes lines of text that set what the engine and the car give the ECU: `rpm=3000 map=60 tps=20`. A value a line does not name stays as it is. Each line is answered with `ok` or `error:` and the reason.
 - **`--one-wire`** joins receive and transmit, as on the single-wire tester connection of the factory ROMs: the ECU hears what it sends, and so does the program on the socket. Without it they are two wires.
+- **The Ostrich socket** (`--ostrich-tcp`, or `--ostrich` with a serial port) is an Ostrich 2.0 in the ECU's ROM socket. A ROM byte written through it reaches the processor at the next instruction.
 
-The ECU runs in real time, so a driver's timeouts mean what they would on a car. On the factory P28 image a tester request written to the socket is answered from the ROM's RAM list in 23 ms, and the reply changes when the control socket changes the engine speed. The command, the model of the serial port and that run are described in the emulator's [serial port page](https://github.com/VIRUXE/hondaecu-cli/blob/main/docs/SERIAL.md).
+The ECU runs in real time, so a driver's timeouts mean what they would on a car. On the factory P28 image a tester request written to the socket is answered from the ROM's RAM list in 23 ms, and the reply changes when the control socket changes the engine speed. All of it is one ECU: a fuel cell raised through the Ostrich lengthens the injector pulse within the second and changes what the serial socket then reports. The command, the model of the serial port and that run are described in the emulator's [serial port page](https://github.com/VIRUXE/hondaecu-cli/blob/main/docs/SERIAL.md).
 
 The last milestone repeats the emulator checks on real hardware.
