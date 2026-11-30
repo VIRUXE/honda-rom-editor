@@ -18,6 +18,7 @@ What was found out while building the editor, written down so that it can be che
 | [The CROME datalog protocols](CROME-datalog.md) | What ROMs with CROME's logging routine answer: the single-byte and the framed routine, the seven lists of values in the corpus and what the values are, why requests cannot be sent all at once |
 | [The HRE stream routine](HRE-stream.md) | What had to be found in the P28-230 program to assemble a datalog routine of our own into it: where the factory serial routine sits, the interrupt it never enables, RAM nothing uses, a clock; what the routine does on the emulator, frame rates and the effect on the engine |
 | [Telling the datalog protocols apart](Protocol-detection.md) | What each logging routine answers to bytes that are not its requests, the one byte all three request-and-reply routines answer differently, and the order of asking that leaves none of them waiting |
+| [The cell accumulator](Cell-accumulator.md) | Why a lambda reading is shared among the four cells the ECU read the table between, what is kept for each cell, and how much of a cell's own error its average shows |
 | [Windows on ARM](Windows-on-ARM.md) | Whether the editor, the serial port, the assembler and the device drivers can be native ARM64 on Windows: what was built, what could not be, what was not tried |
 
 ## Rules for these pages

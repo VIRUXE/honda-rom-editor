@@ -155,7 +155,8 @@ Two-byte values come low byte first.
 
 ## Tuning math on the PC
 
-- Each sample is spread over the four surrounding cells by bilinear weight.
-- Averages are kept in the lambda domain, with hit count and variance per cell.
+- Each sample is spread over the four surrounding cells by bilinear weight: the weights the ECU reads the table with at that position. A quarter of the way from one row to the next and halfway between two columns, the two cells of the nearer row get 0.375 of the reading each and the two of the farther row 0.125. An engine beyond the table counts on its edge cells, as it does for the ECU.
+- Averages are kept in the lambda domain, with hit count and variance per cell. A sensor reading is turned into lambda before it is averaged. Each cell keeps how many samples touched it, the sum of their weights, the weighted average of lambda and the weighted variance around it; no sample is stored. This part is in (`CellAccumulator` of `HRE.Datalog`); the two below are to come.
+- A cell that is off alone reads as less off than it is, because its neighbours had a part in every reading: four ninths of its error with samples spread evenly, more the nearer the samples are to it. Corrections therefore close in over several passes. The arithmetic is in [`docs/research/Cell-accumulator.md`](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/Cell-accumulator.md).
 - Each lambda reading is paired with the operating point from one exhaust transport delay earlier, using the ECU tick as the clock.
 - Samples are filtered on throttle rate of change, coolant temperature, fuel cut and closed-loop state.

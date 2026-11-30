@@ -4,6 +4,7 @@
     <Project Path="src/HRE.Definitions/HRE.Definitions.csproj" />
     <Project Path="src/HRE.Build/HRE.Build.csproj" />
     <Project Path="src/HRE.Comms/HRE.Comms.csproj" />
+    <Project Path="src/HRE.Datalog/HRE.Datalog.csproj" />
     <Project Path="src/HRE.App/HRE.App.csproj" />
   </Folder>
   <Folder Name="/tests/">
