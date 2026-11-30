@@ -33,9 +33,9 @@ public class TableViewTests {
     public void AddingToCellsLandsOnValuesTheyCanHold() {
         var (document, fuel) = Mini();
         // The third column moves in steps of 4.
-        Assert.Equal(24f, TableEdit.Nearest(document.Image, fuel, 2, 22f));
-        Assert.Equal(1020f, TableEdit.Nearest(document.Image, fuel, 2, 5000f));
-        Assert.Equal(0f, TableEdit.Nearest(document.Image, fuel, 0, -3f));
+        Assert.Equal(24f, TableEdit.Nearest(document.Image, fuel, new CellRef(0, 2), 22f));
+        Assert.Equal(1020f, TableEdit.Nearest(document.Image, fuel, new CellRef(0, 2), 5000f));
+        Assert.Equal(0f, TableEdit.Nearest(document.Image, fuel, new CellRef(0, 0), -3f));
         // 1 + 3 is 4; 12 + 3 is nearest to 16.
         document.Apply("add", TableEdit.Add(document.Image, fuel, [new CellRef(0, 0), new CellRef(0, 2)], 3f));
         Assert.Equal([4, 2, 4, 4, 5, 6], Stored(document));

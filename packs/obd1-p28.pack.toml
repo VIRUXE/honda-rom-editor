@@ -72,6 +72,7 @@ vtec = false
 row_axis = { label = "RPM", address = 0x7014, encoding = "log-bytes", scale = 500 }
 col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
 multiplier = { kind = "linear" }
+injector_time = { ms_per_unit = 0.004, dead_time = "Injector Dead Time" }
 
 [[param]]
 category = "Fuel"
@@ -86,6 +87,7 @@ vtec = true
 row_axis = { label = "RPM", address = 0x7028, encoding = "bytes", scale = 35.2126 }
 col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
 multiplier = { kind = "linear" }
+injector_time = { ms_per_unit = 0.004, dead_time = "Injector Dead Time" }
 
 [[param]]
 category = "Ignition"
@@ -162,6 +164,7 @@ vtec = false
 row_axis = { label = "RPM", address = 0x7014, encoding = "log-bytes", scale = 500 }
 col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
 multiplier = { kind = "linear" }
+injector_time = { ms_per_unit = 0.004, dead_time = "Injector Dead Time" }
 
 [[param]]
 category = "EGR"
@@ -177,6 +180,7 @@ vtec = true
 row_axis = { label = "RPM", address = 0x7028, encoding = "bytes", scale = 35.2126 }
 col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
 multiplier = { kind = "linear" }
+injector_time = { ms_per_unit = 0.004, dead_time = "Injector Dead Time" }
 
 [[param]]
 category = "EGR"
@@ -334,7 +338,7 @@ kind = "curve"
 count = 7
 x = { label = "Battery V", scale = 0.0961538 }
 cell = "u16le"
-scale = 0.0032
+scale = 0.004
 unit = "ms"
 decimals = 2
 

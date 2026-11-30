@@ -13,6 +13,7 @@ What was found out while building the editor, written down so that it can be che
 | [The surface and the graph](Table-views.md) | How the two pictures of a table are drawn and tied to its cells, what a painted control must be for a screen reader to be given its name, how dragging a point becomes one step |
 | [The table grid](Table-grid.md) | Why the cells of a table are a standard grid drawn by the editor, what had to be changed in it, how the colours and the engine position were chosen, what a screen reader is given |
 | [The factory tables](Factory-tables.md) | How many tables, curves, values and switches the factory ROMs hold, by kind and by subject; what a pack cannot express yet; which packs can take the items over |
+| [Injector time](Injector-time.md) | How the factory programs turn a fuel cell and the dead time into the time the injectors are open, measured on the emulator; why the dead time is in counts of 4 microseconds |
 
 ## Rules for these pages
 
@@ -33,7 +34,9 @@ The scripts in [`tools/research`](../../tools/research) read the corpus (see `wo
 | `expected_packs.py` | Rewrites the list of which pack each corpus image is (`tests/fixtures/corpus/expected-packs.tsv`); `--near` also lists near misses |
 | `fetch_hondabase.py`, `list_archives.py` | Fetch files of the hondabase archive with their checksums verified; list what archives hold |
 | `wiki_hunks.py` | The text replacements that bring a wiki page up to date |
+| `injector_scaler.py` | How many images of each factory program hold the 5/4 scaling of the injector time, and where |
+| `injector_time.py <image> <hondaecu-cli> <p28\|p30> <rpm> <cell> <multiplier>` | The injector pulse widths the hondaecu-cli emulator measures with every fuel map filled with one cell value and one multiplier |
 
-[`tools/HRE.Shots`](../../tools/HRE.Shots) saves a picture of the editor's main window without bringing it to the front: `dotnet run --project tools/HRE.Shots -- [--technical] [--zoom=2] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] out.png [rom.bin [parameter name]]`. `--ask` takes the picture of the question about changes that are not saved. `--cell` moves to a cell of the table, `--trace` shows the engine at a position between cells, `--show` scrolls the graph or the surface of the table into view, `--turn` turns the surface to the given angles, `--hold` keeps the window up so that another process can read what it gives a screen reader. `make_icon.py` draws the application icon (needs Pillow).
+[`tools/HRE.Shots`](../../tools/HRE.Shots) saves a picture of the editor's main window without bringing it to the front: `dotnet run --project tools/HRE.Shots -- [--technical] [--zoom=2] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] out.png [rom.bin [parameter name]]`. `--ask` takes the picture of the question about changes that are not saved. `--cell` moves to a cell of the table, `--trace` shows the engine at a position between cells, `--show` scrolls the graph or the surface of the table into view, `--turn` turns the surface to the given angles, `--hold` keeps the window up so that another process can read what it gives a screen reader, `--fuel=stored|time|duty` shows a fuel table as stored value, injector time or duty cycle. `make_icon.py` draws the application icon (needs Pillow).
 
 Listings are made with the `rasm66k` disassembler: `rasm66k dasm <rom> <listing>`.

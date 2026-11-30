@@ -21,6 +21,7 @@ public abstract class TableChart : Panel {
         // The commands of the cells, on the cells the picture marks; the grid owns the menu.
         ContextMenuStrip = grid.ContextMenuStrip;
         grid.Document.Changed += Changed;
+        grid.ViewChanged += Changed;
         grid.CurrentCellChanged += OnGridMoved;
         grid.SelectionChanged += OnGridMoved;
     }
@@ -135,6 +136,7 @@ public abstract class TableChart : Panel {
     protected override void Dispose(bool disposing) {
         if (disposing) {
             Grid.Document.Changed -= Changed;
+            Grid.ViewChanged -= Changed;
             Grid.CurrentCellChanged -= OnGridMoved;
             Grid.SelectionChanged -= OnGridMoved;
         }

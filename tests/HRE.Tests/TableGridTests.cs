@@ -52,10 +52,10 @@ public class TableGridTests {
         document.Apply("set", TableEdit.Set(document.Image, fuel, Cells((0, 0)), 9999f));
         document.Apply("set", TableEdit.Set(document.Image, fuel, Cells((0, 1)), -5f));
         Assert.Equal([255, 0], Stored(document, 0x100, 2));
-        Assert.True(TableEdit.Fits(document.Image, fuel, 2, 1020f));
-        Assert.False(TableEdit.Fits(document.Image, fuel, 2, 1024f));
-        Assert.False(TableEdit.Fits(document.Image, fuel, 0, -1f));
-        Assert.Equal((0f, 1020f), TableEdit.Range(document.Image, fuel, 2));
+        Assert.True(TableEdit.Fits(document.Image, fuel, new CellRef(0, 2), 1020f));
+        Assert.False(TableEdit.Fits(document.Image, fuel, new CellRef(0, 2), 1024f));
+        Assert.False(TableEdit.Fits(document.Image, fuel, new CellRef(0, 0), -1f));
+        Assert.Equal((0f, 1020f), TableEdit.Range(document.Image, fuel, new CellRef(0, 2)));
 
         // Sixteen-bit cells, low byte first, at half a unit: 300.5 is 601.
         document.Apply("set", TableEdit.Set(document.Image, wide, Cells((0, 1)), 300.5f));

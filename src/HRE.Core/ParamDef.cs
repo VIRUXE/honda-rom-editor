@@ -198,6 +198,19 @@ public sealed record ParamDef {
     /// <summary>For cam-specific maps: which VTEC state the ECU reads this table in.</summary>
     public bool? Vtec { get; init; }
 
+    /// <summary>
+    /// What the cells of each row are multiplied by after scale and bias, one factor per row;
+    /// null when every row is shown as it is. A view of a table that depends on the step of its
+    /// row (the duty cycle of a fuel table depends on the engine speed) has them.
+    /// </summary>
+    public IReadOnlyList<float>? RowFactors { get; init; }
+
+    /// <summary>For a fuel table: how its cells become the time the injectors are open. Null for other tables.</summary>
+    public InjectorTime? InjectorTime { get; init; }
+
+    /// <summary>What the cells of <paramref name="row"/> are multiplied by after scale and bias.</summary>
+    public float RowFactor(int row) => RowFactors is { } factors ? factors[row] : 1f;
+
     /// <summary>Bytes per table cell.</summary>
     public int CellBytes => Cell == CellFormat.U8 ? 1 : 2;
 
