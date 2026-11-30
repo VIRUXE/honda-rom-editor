@@ -106,21 +106,66 @@ When several packs match, a hash match ranks first, then the fingerprint that co
 
 ## Parameters
 
-Each `[[param]]` is a table or a 16-bit word at an `address`.
+Each `[[param]]` is a table, a single value of 16 bits (`word`) or of one byte (`byte`), or a `switch`, at an `address`.
 
 | Key | Applies to | Default | Meaning |
 |---|---|---|---|
 | `category`, `name` | all | required | Where the parameter appears in the list |
 | `doc` | all | `""` | What the parameter is, in plain words for someone who has not met it: shown at the top of its page and when pointing at it. Every parameter of a shipped pack has one |
 | `address` | all | required | Address of the data: a number, or where the ROM keeps it (see below) |
-| `kind` | all | required | `table` or `word` |
+| `kind` | all | required | `table`, `word`, `byte` or `switch` |
 | `rows`, `cols` | table | required | At least 2 x 2; cells are stored row by row. Each is a number, or where the ROM keeps it |
-| `cell` | all | `u8` (table), `u16be` (word) | `u8`, `u16be` or `u16le`. A word is `u16be` or `u16le` |
-| `min`, `max` | word | `0`, `65535` | Allowed range; equal values make the word read-only |
-| `unit`, `scale`, `bias` | all | `""`, `1`, `0` | Displayed value = raw x scale + bias |
+| `cell` | table, word | `u8` (table), `u16be` (word) | `u8`, `u16be` or `u16le`. A word is `u16be` or `u16le`. A byte and a switch are always one byte |
+| `min`, `max` | word, byte | `0`, `65535` (word) or `255` (byte) | Allowed range of what is stored; equal values make the value read-only |
+| `unit`, `scale`, `bias` | table, word, byte | `""`, `1`, `0` | Displayed value = raw x scale + bias |
+| `conversion` | table, word, byte | `linear` | How `scale` and `bias` are used, where a value is not stored on a straight line: see below |
+| `decimals` | word, byte | by the step | Decimals the value is written with, 0 to 6 |
+| `mask` | switch | `0xFF` | The bits of its byte the switch is made of |
 | `vtec` | table | | Which cam state the ECU reads this table in |
 | `row_axis`, `col_axis` | table | required | See below |
 | `multiplier` | table | | See below |
+
+### Conversions
+
+The factory firmware stores some things in a form that suits its arithmetic, and a straight line does not turn them into what a person reads. `conversion` names the form:
+
+| `conversion` | Displayed value | Used for |
+|---|---|---|
+| `linear` | stored x `scale` + `bias` | Most values |
+| `reciprocal` | `scale` / stored + `bias` | An engine speed kept as the time one turn of the crank takes: `scale = 1875000` gives rpm. Needs a `min` of 1 or more |
+| `log` | `scale` x 2^(stored div 64) x (1 + (stored mod 64) / 64) + `bias` | An engine speed on the scale of the low-cam axis, which doubles every 64 steps: `scale = 500` gives rpm |
+| `temperature` | the sensor curve in degrees Celsius, x `scale` + `bias` | The reading of the coolant or the intake-air sensor. A higher reading is a colder sensor |
+
+```toml
+[[param]]
+category = "Limits"
+name = "Rev Limit Cut (Low Cam)"
+address = 0x649B
+kind = "word"
+cell = "u16le"
+conversion = "reciprocal"
+scale = 1875000
+unit = "rpm"
+min = 150       # 12500 rpm
+max = 3750      # 500 rpm
+```
+
+What is typed is stored as the nearest value the ROM can hold, and the page says what that came to. The steps of such a value are not all the same size: a rev limit near 7400 rpm moves in steps of about 29 rpm, one near 3000 rpm in steps of about 5. The page gives the step around the value as it stands. Raising the value always raises what is shown, whichever way the stored number goes.
+
+### Switches
+
+A `switch` is on or off. It is on while any bit of `mask` is set in its byte; turning it on sets those bits and turning it off clears them, and the other bits of the byte are left as they are. Without a `mask` the whole byte is the switch: off is 0, on is anything else, written as `0xFF`.
+
+```toml
+[[param]]
+category = "Switches"
+name = "VTEC Enabled"
+doc = "Ticked: the engine computer uses VTEC."
+address = 0x60E6
+kind = "switch"
+```
+
+Name a switch for what on means, so that its tick reads as a sentence.
 
 ### Values the ROM keeps
 

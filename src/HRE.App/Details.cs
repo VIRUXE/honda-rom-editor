@@ -38,6 +38,9 @@ public abstract record PageBlock {
 
     /// <summary>The value of a setting, to read and to change.</summary>
     public sealed record Setting(RomDocument Document, ParamDef Def) : PageBlock;
+
+    /// <summary>A switch, to turn on and off.</summary>
+    public sealed record Switch(RomDocument Document, ParamDef Def) : PageBlock;
 }
 
 /// <summary>What the page view shows: a title, a line under it and blocks.</summary>
@@ -70,6 +73,7 @@ public static class Details {
     }
 
     /// <summary>What can be done in the field of a setting, said under it.</summary>
+    public const string SwitchHelp = "Press the space bar, or click, to turn it on and off.";
     public const string SettingHelp = "Type a number and press Enter, or press the up and down arrow keys to raise and lower it a step.";
 
     /// <summary>What this version can and cannot do yet.</summary>
@@ -247,6 +251,7 @@ public static class Details {
         // A table is there to be worked on: its cells come first, and what is said of it follows.
         if (def.Kind is ParamKind.Table) blocks.Add(new PageBlock.Grid(document, def));
         // So is a setting that can be changed: its value comes first, in a field.
+        else if (def.Kind is ParamKind.Switch) blocks.Add(new PageBlock.Switch(document, def));
         else if (ValueEdit.CanChange(def)) blocks.Add(new PageBlock.Setting(document, def));
         if (def.Doc.Length > 0) blocks.Add(new PageBlock.Paragraph(def.Doc));
         var technical = new List<DetailRow>();
@@ -270,14 +275,22 @@ public static class Details {
                 technical.Add(new("Row steps", AxisStorage(def.RowAxis, table.Rows)));
                 technical.Add(new("Column steps", AxisStorage(def.ColAxis, table.Cols)));
                 break;
-            case ParamKind.Word:
-                var raw = ParamAccess.Word(image, def);
+            case ParamKind.Switch flag:
+                var held = image[def.Offset];
+                technical.Add(new("Stored", flag.Mask == byte.MaxValue
+                    ? $"{held}: on when the byte is not 0"
+                    : $"{held}: on when the bits {Hex(flag.Mask)} are set"));
+                break;
+            case ParamKind.Word or ParamKind.ByteValue:
+                var raw = ParamAccess.Value(image, def);
                 if (ValueEdit.CanChange(def)) {
                     var (least, most) = ValueEdit.Range(def);
                     var decimals = ValueEdit.Decimals(def);
+                    var step = ValueEdit.Step(def, raw);
                     blocks.Add(new PageBlock.Section("What it can be set to", [
                         new("Range", $"{TableEdit.Text(least, decimals)} to {TableEdit.Text(most, decimals)}{UnitSuffix(def)}"),
-                        new("Step", $"{TableEdit.Text(ValueEdit.Step(def), decimals)}{UnitSuffix(def)}"),
+                        // Where the steps are not all the same, the one that counts is the one around the value as it stands.
+                        new(def.Conversion == Conversion.Linear ? "Step" : "Step here", $"{TableEdit.Text(step, Math.Max(decimals, step >= 1f ? 0 : TableEdit.DecimalsFor(step)))}{UnitSuffix(def)}"),
                     ]));
                 } else {
                     blocks.Add(new PageBlock.Section("What it is set to", [
@@ -285,7 +298,7 @@ public static class Details {
                         new("Can be changed", "No: this value is fixed"),
                     ]));
                 }
-                technical.Add(new("Stored", $"{raw}, 16-bit, {(def.LittleEndian ? "low byte first" : "high byte first")}"));
+                technical.Add(new("Stored", def.Kind is ParamKind.ByteValue ? $"{raw}, one byte" : $"{raw}, 16-bit, {(def.LittleEndian ? "low byte first" : "high byte first")}"));
                 AddScaling(technical, def);
                 break;
             default:
@@ -310,7 +323,8 @@ public static class Details {
     /// <summary>What kind of thing a parameter is, in a few words: for lists and tool tips.</summary>
     public static string KindText(ParamDef def) => def.Kind switch {
         ParamKind.Table t => $"Table, {t.Rows} rows by {t.Cols} columns{(def.Unit.Length > 0 ? $", in {def.Unit}" : "")}",
-        ParamKind.Word => def.Unit.Length > 0 ? $"Single value, in {def.Unit}" : "Single value",
+        ParamKind.Word or ParamKind.ByteValue => def.Unit.Length > 0 ? $"Single value, in {def.Unit}" : "Single value",
+        ParamKind.Switch => "Switch, on or off",
         _ => throw new ArgumentOutOfRangeException(nameof(def)),
     };
 
@@ -330,10 +344,17 @@ public static class Details {
         : $"{EncodingName(axis.Encoding)}, {Range(axis.Offset, axis.StoredLength(n))}";
 
     private static void AddScaling(List<DetailRow> rows, ParamDef def) {
-        if (def.Scale == 1f && def.Bias == 0f) return;
+        if (def.Conversion == Conversion.Linear && def.Scale == 1f && def.Bias == 0f) return;
         var bias = def.Bias == 0f ? "" : def.Bias > 0f ? $" + {Exact(def.Bias)}" : $" - {Exact(-def.Bias)}";
-        rows.Add(new("Shown as", $"stored x {Exact(def.Scale)}{bias}"));
+        rows.Add(new("Shown as", def.Conversion switch {
+            Conversion.Reciprocal => $"{Exact(def.Scale)} / stored{bias}",
+            Conversion.Log => $"{Exact(def.Scale)} x 2^(stored / 64) x (1 + (stored mod 64) / 64){bias}: doubles every 64 steps",
+            Conversion.Temperature => def.Scale == 1f && def.Bias == 0f ? "the temperature sensor curve, in degrees Celsius" : $"the temperature sensor curve in degrees Celsius x {Exact(def.Scale)}{bias}",
+            _ => $"stored x {Exact(def.Scale)}{bias}",
+        }));
     }
+
+    private static string Hex(byte value) => $"0x{value:X2}";
 
     private static (float Min, float Max) TableRange(RomImage image, ParamDef def, ParamKind.Table table) {
         var (min, max) = (float.MaxValue, float.MinValue);

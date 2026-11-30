@@ -53,12 +53,22 @@ public sealed record ParamSpec {
     public ushort Min { get; init; }
     public ushort Max { get; init; } = ushort.MaxValue;
 
-    /// <summary>Null means the default for the kind: one byte per table cell, a big-endian word.</summary>
+    /// <summary>Null means the default for the kind: one byte per table cell, a big-endian word. A byte and a switch are always one byte.</summary>
     public CellFormat? Cell { get; init; }
 
     public string Unit { get; init; } = "";
     public float Scale { get; init; } = 1f;
     public float Bias { get; init; }
+
+    /// <summary>How scale and bias turn what is stored into what is shown.</summary>
+    public Conversion Conversion { get; init; } = Conversion.Linear;
+
+    /// <summary>Decimals a single value is written with, when the file says.</summary>
+    public int? Decimals { get; init; }
+
+    /// <summary>The bits of its byte a switch is made of.</summary>
+    public byte Mask { get; init; } = byte.MaxValue;
+
     public bool? Vtec { get; init; }
     public AxisSpec? RowAxis { get; init; }
     public AxisSpec? ColAxis { get; init; }
@@ -117,6 +127,15 @@ public static class ParamDefinitions {
                 Unit = TomlReader.String(t, "unit", ""),
                 Scale = TomlReader.Number(t, "scale", 1f),
                 Bias = TomlReader.Number(t, "bias", 0f),
+                Conversion = TomlReader.OptionalString(t, "conversion") switch {
+                    null or "linear" => Conversion.Linear,
+                    "reciprocal" => Conversion.Reciprocal,
+                    "log" => Conversion.Log,
+                    "temperature" => Conversion.Temperature,
+                    var other => throw new HreFormatException($"unknown conversion `{other}`; expected linear, reciprocal, log or temperature"),
+                },
+                Decimals = t.ContainsKey("decimals") ? (int)TomlReader.Integer(t, "decimals", 0, 6, 0) : null,
+                Mask = (byte)TomlReader.Integer(t, "mask", 1, byte.MaxValue, byte.MaxValue),
                 Vtec = TomlReader.OptionalBool(t, "vtec"),
                 RowAxis = ParseAxis(t, "row_axis"),
                 ColAxis = ParseAxis(t, "col_axis"),
@@ -198,7 +217,8 @@ public static class ParamDefinitions {
     /// <c>"&lt;id&gt;: &lt;reason&gt;"</c> (or the bare name of a missing symbol; without a
     /// <paramref name="map"/> every symbol is missing) and that parameter is left out. A parameter
     /// is also left out when its size is impossible: a table smaller than 2 x 2 or too large, a
-    /// word with min above max or one-byte cells, or any span (data, stored axis or multipliers)
+    /// word or a byte with min above max, a word with one-byte cells, a byte with a max above 255,
+    /// a value whose scale is 0 or whose reciprocal could be taken of 0, or any span (data, stored axis or multipliers)
     /// reaching past <paramref name="romSize"/>. What a file says the ROM keeps is read from
     /// <paramref name="image"/>; a parameter that needs it is left out when there is no image or
     /// the value lies outside it.
@@ -284,12 +304,48 @@ public static class ParamDefinitions {
             case "word":
                 kind = new ParamKind.Word(p.Min, p.Max);
                 break;
+            case "byte" when p.Cell is not (null or CellFormat.U8):
+                problems.Add($"{p.Id}: a byte is u8");
+                return null;
+            case "byte":
+                // Without a max a byte may be anything it can hold.
+                var most = p.Max == ushort.MaxValue ? byte.MaxValue : p.Max;
+                if (p.Min > most) {
+                    problems.Add($"{p.Id}: min {p.Min} is above max {most}");
+                    return null;
+                }
+                if (most > byte.MaxValue) {
+                    problems.Add($"{p.Id}: max {most} does not fit a byte");
+                    return null;
+                }
+                kind = new ParamKind.ByteValue((byte)p.Min, (byte)most);
+                break;
+            case "switch" when p.Cell is not (null or CellFormat.U8):
+                problems.Add($"{p.Id}: a switch is u8");
+                return null;
+            case "switch":
+                kind = new ParamKind.Switch(p.Mask);
+                break;
             default:
                 problems.Add($"{p.Id}: unknown kind `{p.Kind}`");
                 return null;
         }
+        if (kind is ParamKind.Word or ParamKind.ByteValue) {
+            if (p.Scale == 0f) {
+                problems.Add($"{p.Id}: scale must not be 0");
+                return null;
+            }
+            // A period of zero is no speed at all.
+            if (p.Conversion == Conversion.Reciprocal && p.Min == 0) {
+                problems.Add($"{p.Id}: a reciprocal value needs a min of 1 or more");
+                return null;
+            }
+        } else if (kind is ParamKind.Switch && (p.Conversion != Conversion.Linear || p.Decimals is not null)) {
+            problems.Add($"{p.Id}: a switch has no conversion and no decimals");
+            return null;
+        }
         if (Locate(p.Symbol, p.Address, "address") is not { } offset) return null;
-        var cell = p.Cell ?? (kind is ParamKind.Table ? CellFormat.U8 : CellFormat.U16BigEndian);
+        var cell = p.Cell ?? (kind is ParamKind.Word ? CellFormat.U16BigEndian : CellFormat.U8);
         Axis rowAxis = Axis.None, colAxis = Axis.None;
         ColumnMultiplier? multiplier = null;
         if (kind is ParamKind.Table table) {
@@ -323,6 +379,8 @@ public static class ParamDefinitions {
             Unit = p.Unit,
             Scale = p.Scale,
             Bias = p.Bias,
+            Conversion = p.Conversion,
+            Decimals = p.Decimals,
             RowAxis = rowAxis,
             ColAxis = colAxis,
             Multiplier = multiplier,
