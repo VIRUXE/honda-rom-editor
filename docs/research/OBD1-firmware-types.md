@@ -70,6 +70,39 @@ Every image has its own axes. Among the P30-type images of the corpus that keep 
 - **Ignition**: degrees before top dead centre = byte x 0.25 - 6. The idle cells of the factory maps are `5Ah`, 16.5 degrees.
 - **Fuel**: the ECU uses cell x column multiplier, then scales the result further. CROME and eCtune both show a quarter of that product (4 to 600 for the low-cam map of the 304 ROM), and so do the packs. Factory multipliers run from 1 in the first column to about 10 in the last.
 
+## Rev limits and option switches
+
+Where they are comes from [honda-obd1-rom-research](https://github.com/VIRUXE/honda-obd1-rom-research), which found them on the reference ROMs 304 (P28 type) and 230 (P30 type). Checked here on every image of the corpus that the packs `obd1-p28` (34 images) and `obd1-p30` (38 images) describe.
+
+**Rev limits.** Each limit is a crank period in a 16-bit word, low byte first: rpm = 1875000 / word. There are four: the speed above which fuel is cut and the speed below which it comes back, for the low and for the high cam.
+
+| | Cut, low cam | Resume, low cam | Cut, high cam | Resume, high cam |
+|---|---|---|---|---|
+| P28 type | `649B` | `6495` | `64A7` | `64A1` |
+| P30 type | `637B` | `6375` | `6387` | `6381` |
+
+On all 72 images the four words read as speeds between 5699 and 9236 rpm, and the resume speed is at or below its cut. The values are the known ones: 7411 / 7296 rpm on 304, 8296 / 8224 rpm on 203. Most images hold the same pair for both cams; a few do not (`P61-USDM-215` holds 7500 for the low and 8188 for the high cam). A period moves in whole counts, so the limit moves in steps: about 29 rpm near 7400 rpm.
+
+**Option switches.** The start-up code turns a run of bytes into flags: 0 is off, anything else is on.
+
+| Switch | P28 type | P30 type |
+|---|---|---|
+| VTEC enabled | `60E6` | `6001` |
+| Knock sensor enabled | `60E7` | `6002` |
+| Oxygen sensor heater enabled | `60E8` | `6003` |
+| Barometric sensor enabled | `60E9` | `6004` |
+| Oxygen sensor enabled | `60EB` | `6005` |
+| Injector test disabled | `60EC` | `6006` |
+| EGR enabled | `60F0` | `6009` |
+| Speed limiter disabled | `60F2` | `600B` |
+| VTEC speed check disabled | `60FA` | `6010` |
+
+On all 72 images each of these bytes is 0 or `FF`, and they differ between ROMs the way the engines do: the knock sensor is on in 17 images, the P30, P61 and PR3 ROMs among them, and VTEC is off in the ROMs of engines without it (P05, P06, PR4). That is the check that the bytes are the switches on every image and not only on the two reference ROMs.
+
+Not checked: that each switch does on every image what it does on the reference ROM. The research read each of them in an emulated engine computer on the reference ROMs only. Two of them (oxygen sensor heater, barometric sensor) can be overridden by a link on the board.
+
+To see it again: the test `LimitsAndSwitchesOfTheFactoryTypesReadSensiblyOnEveryImage`.
+
 ## Checksum
 
 The firmware sums all 32768 bytes, 64 at a time in the background, and expects zero.

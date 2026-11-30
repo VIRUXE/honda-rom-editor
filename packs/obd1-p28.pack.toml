@@ -116,3 +116,124 @@ bias = -6.0
 vtec = true
 row_axis = { label = "RPM", address = 0x7028, encoding = "bytes", scale = 35.2126 }
 col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
+
+# The rev limits are crank periods, low byte first: rpm = 1875000 / period. Each limit is the
+# middle word of a three-word entry; the words around it are not shown.
+
+[[param]]
+category = "Limits"
+name = "Rev Limit (Low Cam)"
+doc = "The engine speed above which fuel is cut while VTEC is off. It protects the engine from being over-revved; raise it only if the engine's parts are built for it."
+address = 0x649B
+kind = "word"
+cell = "u16le"
+conversion = "reciprocal"
+scale = 1875000
+unit = "rpm"
+min = 150
+max = 3750
+
+[[param]]
+category = "Limits"
+name = "Rev Limit Resume (Low Cam)"
+doc = "The engine speed below which fuel comes back after the rev limit cut it, while VTEC is off. Keep it a little below the limit."
+address = 0x6495
+kind = "word"
+cell = "u16le"
+conversion = "reciprocal"
+scale = 1875000
+unit = "rpm"
+min = 150
+max = 3750
+
+[[param]]
+category = "Limits"
+name = "Rev Limit (High Cam)"
+doc = "The engine speed above which fuel is cut while VTEC is on. An engine with VTEC is on the high cam at the limit, so this is the one that counts at full power."
+address = 0x64A7
+kind = "word"
+cell = "u16le"
+conversion = "reciprocal"
+scale = 1875000
+unit = "rpm"
+min = 150
+max = 3750
+
+[[param]]
+category = "Limits"
+name = "Rev Limit Resume (High Cam)"
+doc = "The engine speed below which fuel comes back after the rev limit cut it, while VTEC is on. Keep it a little below the limit."
+address = 0x64A1
+kind = "word"
+cell = "u16le"
+conversion = "reciprocal"
+scale = 1875000
+unit = "rpm"
+min = 150
+max = 3750
+
+# Option bytes the start-up code turns into flags: 0 is off, anything else is on. Factory ROMs
+# hold 0 or 0xFF in every one of them.
+
+[[param]]
+category = "VTEC"
+name = "VTEC Enabled"
+doc = "On: the engine computer switches VTEC. Off for engines without VTEC, where the high cam maps are never used."
+address = 0x60E6
+kind = "switch"
+
+[[param]]
+category = "Sensors and checks"
+name = "Knock Sensor Enabled"
+doc = "On: the engine computer listens to the knock sensor and takes ignition advance away when the engine knocks. Off for engines without one; with it off, nothing protects against knock."
+address = 0x60E7
+kind = "switch"
+
+[[param]]
+category = "Sensors and checks"
+name = "Oxygen Sensor Heater Enabled"
+doc = "On: the engine computer runs the heater of the oxygen sensor and checks it. Off for a sensor without a heater, so that the check-engine light stays off."
+address = 0x60E8
+kind = "switch"
+
+[[param]]
+category = "Sensors and checks"
+name = "Barometric Sensor Enabled"
+doc = "On: the engine computer uses its sensor for the pressure of the outside air, which corrects fuel at altitude. Off for boards without that sensor."
+address = 0x60E9
+kind = "switch"
+
+[[param]]
+category = "Sensors and checks"
+name = "Oxygen Sensor Enabled"
+doc = "On: the engine computer uses the oxygen sensor to correct fuel by itself while cruising and idling. Turn it off only while tuning the fuel maps, so that the correction does not hide what the maps do."
+address = 0x60EB
+kind = "switch"
+
+[[param]]
+category = "Sensors and checks"
+name = "Injector Test Disabled"
+doc = "On: the engine computer does not check the injector circuit. Needed with injectors of another kind than the factory ones, which the check takes for a fault."
+address = 0x60EC
+kind = "switch"
+
+[[param]]
+category = "Sensors and checks"
+name = "EGR Enabled"
+doc = "On: the engine computer runs exhaust gas recirculation and checks it. Off for engines without an EGR valve."
+address = 0x60F0
+kind = "switch"
+
+[[param]]
+category = "Limits"
+name = "Speed Limiter Disabled"
+doc = "On: the road speed limiter is off. Off: the engine computer may cut fuel above the limited road speed, as cars for some markets do."
+address = 0x60F2
+kind = "switch"
+
+[[param]]
+category = "VTEC"
+name = "VTEC Speed Check Disabled"
+doc = "On: VTEC switches whatever the road speed. Off: VTEC waits until the car is moving, which the factory uses to keep VTEC off while standing."
+address = 0x60FA
+kind = "switch"

@@ -28,7 +28,8 @@ public class ShippedPackTests {
             Assert.Equal(RomPlatform.Obd1Oki66207, pack.Platform);
             Assert.Equal(0x8000, pack.RomSize);
             Assert.False(string.IsNullOrWhiteSpace(pack.Name));
-            Assert.Equal(0, pack.Params.Count % 4);
+            // The maps come in fours: fuel and ignition for the low and the high cam.
+            Assert.Equal(0, pack.Params.Count(p => p.Kind == "table") % 4);
             // A fingerprint that stated a size would refuse a dump with a stray byte after the
             // ROM, and one that hashed the image would refuse every tune.
             Assert.All(pack.Fingerprints, fingerprint => {
@@ -56,9 +57,12 @@ public class ShippedPackTests {
     /// set, fuel with one multiplier per column in the row after the last, no map sharing cells
     /// with another.
     /// </summary>
+    /// <summary>The tables among the parameters: the main maps, which come first in a pack.</summary>
+    internal static IReadOnlyList<ParamDef> Maps(IEnumerable<ParamDef> defs) => [.. defs.Where(d => d.Kind is ParamKind.Table)];
+
     internal static void AssertMainMaps(DefinitionPack pack, IReadOnlyList<ParamDef> defs) {
         Assert.Equal(pack.Params.Count, defs.Count);
-        Assert.All(defs.Chunk(4), set => {
+        Assert.All(Maps(defs).Chunk(4), set => {
             Assert.Equal(["Fuel", "Fuel", "Ignition", "Ignition"], set.Select(d => d.Category));
             Assert.Equal([false, true, false, true], set.Select(d => d.Vtec));
             Assert.All(set, d => Assert.IsType<ParamKind.Table>(d.Kind));
