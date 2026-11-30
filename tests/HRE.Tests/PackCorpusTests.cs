@@ -95,6 +95,49 @@ public class PackCorpusTests {
         Assert.False(ParamAccess.IsOn(p28.Image, p28.Defs.Single(d => d.Name == "Knock Sensor Enabled")));
     }
 
+    /// <summary>
+    /// The other maps of the two factory types are where the packs say on every image: the one
+    /// instruction that loads each map's address holds that address, the axes rise, and the
+    /// full-load enrichment is a multiplier near 1.
+    /// </summary>
+    [WorkspaceFact(Manifest, Editors)]
+    public void TheOtherMapsOfTheFactoryTypesAreWhereTheCodeLoadsThemOnEveryImage() {
+        // Where the operand of the loading instruction is, per map.
+        var loads = new Dictionary<string, (string Name, int Operand)[]> {
+            ["obd1-p28"] = [
+                ("Full-Load Enrichment (Low Cam)", 0x17B8), ("Full-Load Enrichment (High Cam)", 0x17A4),
+                ("EGR Fuel Map (Low Cam)", 0x1327), ("EGR Fuel Map (High Cam)", 0x1316),
+                ("EGR Ignition Map (Low Cam)", 0x0B84), ("EGR Ignition Map (High Cam)", 0x0B95), ("EGR Valve Lift Target", 0x248F),
+            ],
+            ["obd1-p30"] = [
+                ("Full-Load Enrichment (Low Cam)", 0x169B), ("Full-Load Enrichment (High Cam)", 0x1687),
+                ("EGR Fuel Map (Low Cam)", 0x126C), ("EGR Ignition Map (Low Cam)", 0x0B74), ("EGR Valve Lift Target", 0x215F),
+            ],
+        };
+        var seen = 0;
+        foreach (var (path, pack, image, defs) in Described()) {
+            if (!loads.TryGetValue(pack.Id, out var maps)) continue;
+            seen++;
+            foreach (var (name, operand) in maps) {
+                var def = defs.Single(d => d.Name == name);
+                var table = (ParamKind.Table)def.Kind;
+                Assert.True(image[operand] == (def.Offset & 0xFF) && image[operand + 1] == def.Offset >> 8, $"{path}: {name} is not loaded at 0x{operand:x}");
+                // A ROM for an engine without an EGR valve leaves the lift map at zero, and two such
+                // ROMs hold no usable axes for it: the axes count where the map is used.
+                var used = Enumerable.Range(def.Offset, def.Length).Any(at => image[at] != 0);
+                if (used || name != "EGR Valve Lift Target") {
+                    Assert.True(Increases(ParamAccess.AxisValues(image, def.RowAxis, table.Rows)), $"{path}: {name} rows");
+                    Assert.True(Increases(ParamAccess.AxisValues(image, def.ColAxis, table.Cols)), $"{path}: {name} columns");
+                }
+                if (!name.StartsWith("Full-Load", StringComparison.Ordinal)) continue;
+                for (var r = 0; r < table.Rows; r++) {
+                    for (var c = 0; c < table.Cols; c++) Assert.InRange(ParamAccess.CellDisplay(image, def, r, c), 0.85f, 1.3f);
+                }
+            }
+        }
+        Assert.Equal(72, seen);
+    }
+
     [WorkspaceFact(Manifest, Editors)]
     public void EveryImageIsIdentifiedAsListed() {
         var packs = ShippedPackTests.Packs();
