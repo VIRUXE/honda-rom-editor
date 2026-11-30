@@ -35,7 +35,12 @@ It was not built for ARM64 here. With the `aarch64-pc-windows-msvc` target added
 
 What is missing is the Visual Studio component "MSVC ARM64/ARM64EC build tools" (`Microsoft.VisualStudio.Component.VC.Tools.ARM64`). The other way is to build on an ARM64 machine or runner.
 
-Until then, an ARM64 editor can start the x64 `rasm66k.exe`: Windows 11 on ARM runs x64 programs by emulation, and the editor only starts the assembler as a process and reads what it prints. This was not tried.
+For Linux it builds from Windows with nothing but Rust: the targets `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` carry their own C library, and Rust's own linker links them (`RUSTFLAGS=-C linker=rust-lld`). Both give one file that needs no library on the machine it runs on; the ELF headers name x86-64 and AArch64.
+
+- The x86-64 Linux build was run under Debian 13 in WSL: it disassembled a 32 KiB P1J image, assembled the listing again, and the result was the same file byte for byte. Its listing is the same text as the one the Windows build writes for that image.
+- The ARM64 Linux build was only built. The test suite was run on neither Linux build.
+
+Until there is an ARM64 Windows build, an ARM64 editor can start the x64 `rasm66k.exe`: Windows 11 on ARM runs x64 programs by emulation, and the editor only starts the assembler as a process and reads what it prints. This was not tried.
 
 ## The devices
 
