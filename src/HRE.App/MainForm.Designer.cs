@@ -30,7 +30,11 @@ partial class MainForm {
         this.changeCellsItem = new System.Windows.Forms.ToolStripMenuItem();
         this.raiseMoreItem = new System.Windows.Forms.ToolStripMenuItem();
         this.lowerMoreItem = new System.Windows.Forms.ToolStripMenuItem();
-        this.viewMenu = new System.Windows.Forms.ToolStripMenuItem();
+        this.interpolateSeparator = new System.Windows.Forms.ToolStripSeparator();
+        this.interpolateItem = new System.Windows.Forms.ToolStripMenuItem();
+        this.interpolateRowsItem = new System.Windows.Forms.ToolStripMenuItem();
+        this.interpolateColumnsItem = new System.Windows.Forms.ToolStripMenuItem();
+        this.viewMenu =new System.Windows.Forms.ToolStripMenuItem();
         this.technicalItem = new System.Windows.Forms.ToolStripMenuItem();
         this.viewSeparator = new System.Windows.Forms.ToolStripSeparator();
         this.largerItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -149,7 +153,11 @@ partial class MainForm {
             this.editSeparator,
             this.changeCellsItem,
             this.raiseMoreItem,
-            this.lowerMoreItem});
+            this.lowerMoreItem,
+            this.interpolateSeparator,
+            this.interpolateItem,
+            this.interpolateRowsItem,
+            this.interpolateColumnsItem});
         this.editMenu.Name = "editMenu";
         this.editMenu.Text = "&Edit";
         //
@@ -196,6 +204,32 @@ partial class MainForm {
         this.lowerMoreItem.ShortcutKeyDisplayString = "Page Down";
         this.lowerMoreItem.Text = "Lo&wer by a larger step";
         this.lowerMoreItem.Click += new System.EventHandler(this.LowerMoreItem_Click);
+        //
+        // interpolateSeparator
+        //
+        this.interpolateSeparator.Name = "interpolateSeparator";
+        //
+        // interpolateItem
+        //
+        this.interpolateItem.AccessibleDescription = "Fill the selected cells between the corners of the selection in straight lines";
+        this.interpolateItem.Name = "interpolateItem";
+        this.interpolateItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.I)));
+        this.interpolateItem.Text = "&Interpolate";
+        this.interpolateItem.Click += new System.EventHandler(this.InterpolateItem_Click);
+        //
+        // interpolateRowsItem
+        //
+        this.interpolateRowsItem.AccessibleDescription = "Fill each selected row between its first and its last selected cell in a straight line";
+        this.interpolateRowsItem.Name = "interpolateRowsItem";
+        this.interpolateRowsItem.Text = "Interpolate &along the rows";
+        this.interpolateRowsItem.Click += new System.EventHandler(this.InterpolateRowsItem_Click);
+        //
+        // interpolateColumnsItem
+        //
+        this.interpolateColumnsItem.AccessibleDescription = "Fill each selected column between its first and its last selected cell in a straight line";
+        this.interpolateColumnsItem.Name = "interpolateColumnsItem";
+        this.interpolateColumnsItem.Text = "Interpolate along the colu&mns";
+        this.interpolateColumnsItem.Click += new System.EventHandler(this.InterpolateColumnsItem_Click);
         //
         // viewMenu
         //
@@ -425,6 +459,10 @@ partial class MainForm {
     private System.Windows.Forms.ToolStripMenuItem changeCellsItem;
     private System.Windows.Forms.ToolStripMenuItem raiseMoreItem;
     private System.Windows.Forms.ToolStripMenuItem lowerMoreItem;
+    private System.Windows.Forms.ToolStripSeparator interpolateSeparator;
+    private System.Windows.Forms.ToolStripMenuItem interpolateItem;
+    private System.Windows.Forms.ToolStripMenuItem interpolateRowsItem;
+    private System.Windows.Forms.ToolStripMenuItem interpolateColumnsItem;
     private System.Windows.Forms.ToolStripMenuItem viewMenu;
     private System.Windows.Forms.ToolStripMenuItem technicalItem;
     private System.Windows.Forms.ToolStripSeparator viewSeparator;

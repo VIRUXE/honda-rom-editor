@@ -210,6 +210,37 @@ public sealed class TableGrid : DataGridView {
         Announced?.Invoke(Said(cells, mode, amount, outcome));
     }
 
+    /// <summary>
+    /// Fills the selected cells between the ends of the selection in a straight line, as one
+    /// step that can be undone: along the rows, along the columns, or from the four corners.
+    /// </summary>
+    public void Interpolate(Interpolation way) {
+        var cells = SelectedRefs;
+        if (ReadOnly || cells.Count == 0) return;
+        var targets = TableEdit.InterpolationTargets(Document.Image, Def, cells, way);
+        if (targets.Count == 0) {
+            Announced?.Invoke(way switch {
+                Interpolation.AlongRows => "Nothing to fill: select at least three cells side by side in a row, the two ends and the cells between them.",
+                Interpolation.AlongColumns => "Nothing to fill: select at least three cells one above the other in a column, the two ends and the cells between them.",
+                _ => "Nothing to fill: select a block of cells, or at least three cells in a row or a column. The corners are the ends.",
+            });
+            return;
+        }
+        var words = WayWords(way);
+        if (!Document.Apply($"Interpolate {Def.Name} {words}", TableEdit.Interpolate(Document.Image, Def, cells, way))) {
+            Announced?.Invoke("Nothing was changed: the cells between the ends already lie on the line, as nearly as they can hold it.");
+            return;
+        }
+        Announced?.Invoke(targets.Count == 1 ? $"Filled 1 cell {words}." : $"Filled {targets.Count} cells {words}.");
+    }
+
+    /// <summary>The way of an interpolation in words, as the commands name it.</summary>
+    private static string WayWords(Interpolation way) => way switch {
+        Interpolation.AlongRows => "along the rows",
+        Interpolation.AlongColumns => "along the columns",
+        _ => "from the corners",
+    };
+
     /// <summary>Opens the dialog that sets, adds to or changes by a percentage every selected cell.</summary>
     public void AskChange() {
         var cells = SelectedRefs;
@@ -411,6 +442,10 @@ public sealed class TableGrid : DataGridView {
         var less = Item("", "Page Down", "", () => NudgeMore(-1));
         Item("Raise a s&tep", "+", "Raise the selected cells by the smallest step a cell can take", () => Nudge(1));
         Item("Lower a st&ep", "-", "Lower the selected cells by the smallest step a cell can take", () => Nudge(-1));
+        menu.Items.Add(new ToolStripSeparator());
+        Item("&Interpolate", "Ctrl+I", "Fill the selected cells between the corners of the selection in straight lines", () => Interpolate(Interpolation.Both));
+        Item("Interpolate &along the rows", "", "Fill each selected row between its first and its last selected cell in a straight line", () => Interpolate(Interpolation.AlongRows));
+        Item("Interpolate along the colu&mns", "", "Fill each selected column between its first and its last selected cell in a straight line", () => Interpolate(Interpolation.AlongColumns));
         menu.Items.Add(new ToolStripSeparator());
         var copy = Item("C&opy", "Ctrl+C", "Copy the selected cells, to paste them here or into a spreadsheet", Copy);
         Item("&Paste", "Ctrl+V", "Paste numbers from the clipboard into the selected cells", PasteClipboard);

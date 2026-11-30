@@ -153,8 +153,8 @@ public class ChangeSelectionTests {
         var menu = Assert.IsType<ContextMenuStrip>(grid.ContextMenuStrip);
         typeof(ToolStripDropDown).GetMethod("OnOpening", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(menu, [new CancelEventArgs()]);
         var items = menu.Items.OfType<ToolStripMenuItem>().ToList();
-        Assert.Equal(["&Change selected cells...", "&Raise by 1 degree", "&Lower by 1 degree", "Raise a s&tep", "Lower a st&ep", "C&opy", "&Paste"], items.Select(i => i.Text));
-        Assert.Equal(["Ctrl+E", "Page Up", "Page Down", "+", "-", "Ctrl+C", "Ctrl+V"], items.Select(i => i.ShortcutKeyDisplayString));
+        Assert.Equal(["&Change selected cells...", "&Raise by 1 degree", "&Lower by 1 degree", "Raise a s&tep", "Lower a st&ep", "&Interpolate", "Interpolate &along the rows", "Interpolate along the colu&mns", "C&opy", "&Paste"], items.Select(i => i.Text));
+        Assert.Equal(["Ctrl+E", "Page Up", "Page Down", "+", "-", "Ctrl+I", "", "", "Ctrl+C", "Ctrl+V"], items.Select(i => i.ShortcutKeyDisplayString));
         Assert.All(items, i => Assert.True(i.Enabled && i.AccessibleDescription is { Length: > 0 }, i.Text));
         items[1].PerformClick();
         Assert.Equal("Raised 1 cell by 1 degree.", said[^1]);

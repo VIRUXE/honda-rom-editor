@@ -18,6 +18,8 @@ public abstract class TableChart : Panel {
         TabStop = true;
         AccessibleRole = AccessibleRole.Chart;
         AccessibleName = $"{kind} of {grid.Def.Name}";
+        // The commands of the cells, on the cells the picture marks; the grid owns the menu.
+        ContextMenuStrip = grid.ContextMenuStrip;
         grid.Document.Changed += Changed;
         grid.CurrentCellChanged += OnGridMoved;
         grid.SelectionChanged += OnGridMoved;
