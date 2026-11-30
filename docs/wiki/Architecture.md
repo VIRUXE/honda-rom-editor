@@ -5,7 +5,7 @@
 | `HRE.Core` | Immutable ROM image, checksum, parameter and axis model, table math, undo/redo document |
 | `HRE.Definitions` | Project manifest, parameter definitions, feature flags, calibration overlay, symbol map; definition packs and patch recipes |
 | `HRE.Build` | Runs the assembler as an external tool and turns a source project into a ROM image |
-| `HRE.Comms` | Raw-byte links (serial, TCP, scripted) and the eCtune-compatible datalog driver, which are in; the other datalog drivers and the ROM emulator drivers, which are to come |
+| `HRE.Comms` | Raw-byte links (serial, TCP, scripted) and the eCtune-compatible and CROME-compatible datalog drivers, which are in; the HRE stream driver and the ROM emulator drivers, which are to come |
 | `HRE.Datalog` | Channel maps, sample pipeline, cell accumulator, filters, log files |
 | `HRE.App` | WinForms application: main window, the list, pages built from standard controls, the table grid with its surface and graph, settings, the black theme |
 | `HRE.Tests` | xUnit tests |
@@ -46,6 +46,14 @@ In a script time does not pass: a read with nothing to give returns at once, as 
 
 A driver speaks one protocol over a link. It hands on frames, not readings: a frame is the bytes the ECU sent, and a `DatalogLayout` says which value is where, each under a short name (`map`, `rpm_period`) that is the same in every protocol. Turning a stored value into degrees or kilopascals is done later, by the sensor definitions.
 
+The drivers share one interface, `IDatalogDriver`: the layout of a frame, `Connect`, which finds the ECU by the protocol's handshake, and `Read`, which asks for one frame.
+
+| Driver | Protocol | Where its layout comes from |
+|---|---|---|
+| `EctuneDriver` | eCtune-compatible | Two fixed layouts, the full frame and the short one |
+| `CromeQd2Driver` | CROME QD2-compatible | The list in the ROM image, read by `CromeLogging.Qd2` |
+| `CromeQd3Driver` | CROME QD3-compatible | The list in the ROM image, read by `CromeLogging.Qd3` |
+
 - **Every request has one of four outcomes**: a good frame, no reply, a reply cut short, a reply whose check is wrong. None is an exception; only a lost link is.
 - **A bad frame is never handed on**, in whole or in part.
-- **After a bad reply the driver waits for the line to go quiet, empties it, and finds the ECU again** before it asks for anything. How it finds it is the protocol's business; see [[Datalog protocol]] for the eCtune-compatible one.
+- **After a bad reply the driver waits for the line to go quiet, empties it, and finds the ECU again** before it asks for anything. How it finds it is the protocol's business; see [[Datalog protocol]] for each.

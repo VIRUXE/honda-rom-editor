@@ -38,6 +38,41 @@ public sealed class DatalogLayout {
         if (!byId.TryGetValue(id, out var channel)) throw new ArgumentException($"this layout has no value \"{id}\"", nameof(id));
         return channel.Size == 1 ? frame[channel.Offset] : frame[channel.Offset] | frame[channel.Offset + 1] << 8;
     }
+
+    /// <summary>
+    /// Engine speed from "rpm_period", the time between ignition pulses as the OBD1 firmware
+    /// counts it. Zero for a period of zero: an engine that is not turning.
+    /// </summary>
+    public static double Rpm(int period) => period == 0 ? 0 : 1_875_000.0 / period;
+
+    /// <summary>The check several protocols end a frame with: the sum of its bytes, the carries dropped.</summary>
+    public static byte Sum(ReadOnlySpan<byte> bytes) {
+        byte sum = 0;
+        foreach (var b in bytes) sum += b;
+        return sum;
+    }
+}
+
+/// <summary>
+/// A driver speaks one datalog protocol over a link and hands on frames: the bytes the ECU sent,
+/// laid out as <see cref="Layout"/> says.
+/// </summary>
+public interface IDatalogDriver {
+    /// <summary>What a frame of this driver holds.</summary>
+    DatalogLayout Layout { get; }
+
+    /// <summary>
+    /// Finds the ECU: true when it answers this protocol's handshake. It is also what brings the
+    /// two sides back in step, whatever was on the line before.
+    /// </summary>
+    bool Connect();
+
+    /// <summary>
+    /// Asks for one frame into <paramref name="frame"/>, which is of the layout's length. After
+    /// anything but a good frame nothing is handed on, the line is left quiet and empty, and the
+    /// next call finds the ECU again before it asks.
+    /// </summary>
+    ReadOutcome Read(Span<byte> frame);
 }
 
 /// <summary>What became of one request to the ECU.</summary>
