@@ -17,9 +17,9 @@ partial class ChangeCellsForm {
         this.heading = new System.Windows.Forms.Label();
         this.now = new System.Windows.Forms.Label();
         this.modes = new System.Windows.Forms.FlowLayoutPanel();
-        this.setMode = new System.Windows.Forms.RadioButton();
-        this.addMode = new System.Windows.Forms.RadioButton();
-        this.percentMode = new System.Windows.Forms.RadioButton();
+        this.setMode = new ThemedRadioButton();
+        this.addMode = new ThemedRadioButton();
+        this.percentMode = new ThemedRadioButton();
         this.amountRow = new System.Windows.Forms.FlowLayoutPanel();
         this.amountLabel = new System.Windows.Forms.Label();
         this.amount = new System.Windows.Forms.TextBox();
@@ -238,9 +238,9 @@ partial class ChangeCellsForm {
     private System.Windows.Forms.Label heading;
     private System.Windows.Forms.Label now;
     private System.Windows.Forms.FlowLayoutPanel modes;
-    private System.Windows.Forms.RadioButton setMode;
-    private System.Windows.Forms.RadioButton addMode;
-    private System.Windows.Forms.RadioButton percentMode;
+    private ThemedRadioButton setMode;
+    private ThemedRadioButton addMode;
+    private ThemedRadioButton percentMode;
     private System.Windows.Forms.FlowLayoutPanel amountRow;
     private System.Windows.Forms.Label amountLabel;
     private System.Windows.Forms.TextBox amount;
