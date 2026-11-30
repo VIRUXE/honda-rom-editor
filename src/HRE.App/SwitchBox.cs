@@ -16,6 +16,7 @@ public sealed class SwitchBox : CheckBox {
         Text = def.Name;
         AccessibleName = def.Name;
         AutoSize = true;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         Reload();
         document.Changed += Reload;
     }
@@ -37,6 +38,47 @@ public sealed class SwitchBox : CheckBox {
         if (ParamAccess.IsOn(Document.Image, Def) == on) return;
         Document.Apply($"Turn {Def.Name} {(on ? "on" : "off")}", ParamAccess.SwitchWrites(Document.Image, Def, on));
         Announced?.Invoke($"{Def.Name}: {(on ? "on" : "off")}");
+    }
+
+    /// <summary>
+    /// Windows draws the box in the accent colour of the system, which is neither the theme's nor
+    /// Honda red; the switch draws a grey square, and a light square with a dark tick when it is on.
+    /// Under a contrast theme Windows draws it.
+    /// </summary>
+    protected override void OnPaint(PaintEventArgs pevent) {
+        if (DarkTheme.HighContrast) {
+            base.OnPaint(pevent);
+            return;
+        }
+        var g = pevent.Graphics;
+        g.Clear(Parent?.BackColor ?? DarkTheme.Background);
+        var size = LogicalToDeviceUnits(16);
+        var box = new Rectangle(Padding.Left, (ClientSize.Height - size) / 2, size - 1, size - 1);
+        var ink = Enabled ? DarkTheme.Text : DarkTheme.TextDim;
+        if (Checked) {
+            using var fill = new SolidBrush(ink);
+            g.FillRectangle(fill, box);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using var tick = new Pen(DarkTheme.Background, LogicalToDeviceUnits(2)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round };
+            float x = box.Left, y = box.Top, s = box.Width;
+            g.DrawLines(tick, [new PointF(x + s * 0.22f, y + s * 0.52f), new PointF(x + s * 0.42f, y + s * 0.72f), new PointF(x + s * 0.78f, y + s * 0.3f)]);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.Default;
+        } else {
+            using var border = new Pen(Focused ? ink : DarkTheme.ControlBorder, LogicalToDeviceUnits(1) * 1.5f);
+            g.DrawRectangle(border, box);
+        }
+
+        var left = box.Right + LogicalToDeviceUnits(4);
+        var text = new Rectangle(left, 0, Math.Max(ClientSize.Width - left, 1), ClientSize.Height);
+        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis;
+        if (!ShowKeyboardCues) flags |= TextFormatFlags.HidePrefix;
+        TextRenderer.DrawText(g, Text, Font, text, ink, flags);
+        if (Focused && ShowFocusCues) {
+            var measured = TextRenderer.MeasureText(g, Text, Font, text.Size, flags);
+            var outline = new Rectangle(left - 1, (ClientSize.Height - measured.Height) / 2 - 1, Math.Min(measured.Width, text.Width) + 1, measured.Height + 1);
+            using var pen = new Pen(DarkTheme.ControlBorder) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dot };
+            g.DrawRectangle(pen, outline);
+        }
     }
 
     protected override void OnCheckedChanged(EventArgs e) {
