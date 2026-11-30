@@ -11,3 +11,25 @@ key = "FEATURE_X"
 label = "Feature X"
 default = true
 doc = "A four-byte routine that is gutted to RT + padding when off."
+
+[[options]]
+key = "DATALOG_PROTOCOL"
+label = "Datalog protocol"
+default = "stock"
+doc = "Which serial routine is assembled at serial_rx."
+
+[[options.choices]]
+name = "stock"
+value = 0
+label = "Factory"
+doc = "The routine the ROM came with."
+
+[[options.choices]]
+name = "ectune"
+value = 1
+label = "eCtune-compatible"
+
+[[options.choices]]
+name = "crome-qd2"
+value = 2
+label = "CROME QD2-compatible"

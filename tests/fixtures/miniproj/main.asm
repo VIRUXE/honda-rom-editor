@@ -12,6 +12,20 @@ feat_x:         IF FEATURE_X
 feat_x_end:     ASSERT $ == feat_x + 4, "feat_x length changed"
                 RT
 
+                org 0080h
+; Three stand-ins for serial routines, each four bytes, one of which is assembled.
+serial_rx:      IF DATALOG_PROTOCOL == 1        ; ectune
+                DB  0E1h, 0C7h, 0E1h, 0C7h
+                ELSE
+                IF DATALOG_PROTOCOL == 2        ; crome-qd2
+                DB  0C2h, 0D2h, 0C2h, 0D2h
+                ELSE
+                DB  051h, 070h, 051h, 070h
+                ENDIF
+                ENDIF
+serial_rx_end:  ASSERT $ == serial_rx + 4, "serial_rx length changed"
+                ASSERT DATALOG_PROTOCOL <= 2, "no routine for this DATALOG_PROTOCOL"
+
                 org 0100h
 tbl_fuel:       DB  10, 20, 30, 40, 50, 60      ; 2 rows x 3 cols
 tbl_fuel_rpm:   DB  003h,0E8h, 007h,0D0h        ; row axis: 1000, 2000 (editor words are big-endian)
