@@ -40,7 +40,9 @@ For Linux it builds from Windows with nothing but Rust: the targets `x86_64-unkn
 - The x86-64 Linux build was run under Debian 13 in WSL: it disassembled a 32 KiB P1J image, assembled the listing again, and the result was the same file byte for byte. Its listing is the same text as the one the Windows build writes for that image.
 - The ARM64 Linux build was only built. The test suite was run on neither Linux build.
 
-Until there is an ARM64 Windows build, an ARM64 editor can start the x64 `rasm66k.exe`: Windows 11 on ARM runs x64 programs by emulation, and the editor only starts the assembler as a process and reads what it prints. This was not tried.
+What settled it is the assembler's own repository, [VIRUXE/rasm66k](https://github.com/VIRUXE/rasm66k), whose CI builds and tests it on a machine of each kind. On the first run, 2026-11-30, all five passed: Windows x86-64, Windows ARM64, Linux x86-64, Linux ARM64 and macOS ARM64, each reporting its own architecture as the compiler's host. Each ran the same 165 tests with none failing, then assembled a small program, disassembled the image and assembled the listing again to the same file. The tests that need real ROM images find none there and pass without checking anything, so on ARM64 the round trip of a whole factory ROM is still not seen.
+
+Each run keeps the built program as an artifact, the ARM64 Windows `rasm66k.exe` among them, so the editor has a native assembler on both architectures.
 
 ## The devices
 
@@ -52,6 +54,6 @@ Not checked on hardware.
 
 ## What is left
 
-1. Build `rasm66k` for ARM64 and run its tests on an ARM64 machine.
+1. Round-trip factory ROM images through `rasm66k` on an ARM64 machine.
 2. Run the editor and its tests on an ARM64 machine.
 3. Open an Ostrich on ARM64 Windows with FTDI's ARM64 driver.
