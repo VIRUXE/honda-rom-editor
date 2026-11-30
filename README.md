@@ -114,7 +114,7 @@ no engine, bench harness or emulator needed.
 | <img alt="In progress" src="https://img.shields.io/badge/-in%20progress-d29922?style=flat-square"> | **M3** Definition packs | Open existing `.bin` files; verified patch recipes. The pack format, patch recipes and packs for the factory P28, P30 and P72 firmware, ROMs with CROME's boost add-ons, Uberdata's boost bases, the CROME Gold base and eCtune's base are in; pressure units on the MAP axis of the last two are next |
 | <img alt="In progress" src="https://img.shields.io/badge/-in%20progress-d29922?style=flat-square"> | **M4** App shell | Black-themed window, table grid, 3D surface, undo/redo, save. The window is in, built to the design principles: plain-language pages, keyboard and screen reader use, text size, recent files, drag and drop. So is the table grid: heat colours, typing into one cell or many, raising and lowering by a step or by a larger one (a degree of ignition, two percent of fuel), setting, adding to or changing by a percentage every selected cell at once, filling the cells between two ends in a straight line, smoothing cells that stand out from their neighbours, copy and paste, every cell read out by a screen reader. And editing end to end: undo and redo named after the step, single values changed in a field, saving with the checksum corrected through a temporary file, the file as it first was kept as a copy, a question before changes are lost, and notes kept with the ROM, after it in the same file or in a file beside it. And two pictures of a table beside its cells: a surface that turns, and a graph whose points are dragged to change cells. Left: the checks that need a person at the machine |
 | <img alt="Done" src="https://img.shields.io/badge/-done-3cbe50?style=flat-square"> | **M5** Virtual ECU serial port | Emulated ECU serving its real serial routines over TCP: `hondaecu-cli serve` runs a ROM in real time with its serial line on one socket, engine speed, load and throttle set over another, and an Ostrich in its ROM socket on a third |
-| <img alt="Planned" src="https://img.shields.io/badge/-planned-30363d?style=flat-square"> | **M6** Legacy datalog drivers | eCtune-compatible, CROME QD2 / QD3-compatible |
+| <img alt="In progress" src="https://img.shields.io/badge/-in%20progress-d29922?style=flat-square"> | **M6** Legacy datalog drivers | eCtune-compatible, CROME QD2 / QD3-compatible. The links the drivers run on are in: a serial port, a TCP socket, and a script that plays an ECU in the tests. The drivers are next |
 | <img alt="Planned" src="https://img.shields.io/badge/-planned-30363d?style=flat-square"> | **M7** Selectable ROM protocols | Choose the protocol a ROM speaks; the HRE stream protocol |
 | <img alt="Planned" src="https://img.shields.io/badge/-planned-30363d?style=flat-square"> | **M8** Tuning pipeline | Cell tracing, lambda accumulation, live display, playback |
 | <img alt="Planned" src="https://img.shields.io/badge/-planned-30363d?style=flat-square"> | **M9** Emulator drivers | Ostrich 1.0 / 2.0, One ROM, CobraRTP |
@@ -136,8 +136,9 @@ dotnet run --project src/HRE.App
 ```
 
 Requires the **.NET 11 SDK**. Building a source project also needs the `rasm66k` assembler: put it
-on the `PATH`, next to the application, or point `HRE_RASM66K` at it. Tests that need it, or files
-outside this repository, are skipped when those are missing.
+on the `PATH`, next to the application, or point `HRE_RASM66K` at it. Tests that need it, the
+virtual ECU (`HRE_HONDAECU` points at `hondaecu-cli`), or files outside this repository, are
+skipped when those are missing.
 
 ## What's inside
 
@@ -146,6 +147,7 @@ outside this repository, are skipped when those are missing.
 | [`HRE.Core`](src/HRE.Core) | Immutable ROM image, checksum, parameter model, table math, undo/redo document |
 | [`HRE.Definitions`](src/HRE.Definitions) | Project manifest, parameter definitions, feature flags, calibration overlay, symbol map; definition packs and patch recipes |
 | [`HRE.Build`](src/HRE.Build) | Runs the assembler and turns a source project into a ROM image |
+| [`HRE.Comms`](src/HRE.Comms) | The links to an ECU or a device: serial port, TCP socket, and a script for tests |
 | [`HRE.App`](src/HRE.App) | The application: main window, pages in plain words built from standard controls, settings, black theme |
 | [`packs`](packs) | Definition packs for the common OBD1 ROMs |
 | [`HRE.Tests`](tests/HRE.Tests) | Unit, build and workspace tests |

@@ -5,7 +5,7 @@
 | `HRE.Core` | Immutable ROM image, checksum, parameter and axis model, table math, undo/redo document |
 | `HRE.Definitions` | Project manifest, parameter definitions, feature flags, calibration overlay, symbol map; definition packs and patch recipes |
 | `HRE.Build` | Runs the assembler as an external tool and turns a source project into a ROM image |
-| `HRE.Comms` | Raw-byte links (serial, TCP, scripted), datalog protocol drivers, ROM emulator drivers |
+| `HRE.Comms` | Raw-byte links (serial, TCP, scripted), which are in; datalog protocol drivers and ROM emulator drivers, which are to come |
 | `HRE.Datalog` | Channel maps, sample pipeline, cell accumulator, filters, log files |
 | `HRE.App` | WinForms application: main window, the list, pages built from standard controls, the table grid with its surface and graph, settings, the black theme |
 | `HRE.Tests` | xUnit tests |
@@ -22,3 +22,22 @@
 - The window holds no logic and no wording of its own: `RomSession.Open` says what came of opening a file, `Details` builds every page and so holds every sentence, `PageView` shows a page as standard controls. All three are tested without showing a window.
 - Warnings are errors, and the recommended analyzers run in every build (`Directory.Build.props`).
 - The assembler and the virtual ECU are separate command-line tools, called as processes.
+
+## Links
+
+A link carries bytes to an ECU or a device and back, and knows nothing of what they mean. The datalog drivers and the ROM emulator drivers are written against one interface, `IEcuLink`, and so run unchanged on each kind:
+
+| Link | What it is |
+|---|---|
+| `SerialLink` | A serial port at a given speed: eight data bits, no parity, one stop bit, no flow control |
+| `TcpLink` | A TCP connection that carries the bytes of a serial line: the virtual ECU's serial socket, or a serial port shared over a network |
+| `ScriptedLink` | A script for tests: the bytes a driver is expected to write, each followed by the bytes that then arrive |
+
+The interface is four things: write bytes, read what has arrived, throw away what has arrived, and a name for messages.
+
+- **No read waits for ever.** Each read takes the time it may wait for the first byte and returns zero when none came. A timeout is an answer, not an error, and the link is as good after it as before. `ReadExact` gathers a reply of known length that comes in parts, within one time limit for all of it.
+- **Throwing away what has arrived** is what a driver does after a bad frame, so that the next request is not answered by the tail of the last reply.
+- **A lost link is the one error.** A port that cannot be opened, nothing listening on the socket, a cable pulled, the other end closing: each is a `LinkException` whose message names the port or the address and says what happened.
+- **One thread at a time.** The loop that drives a link looks between reads whether it has been told to stop.
+
+In a script time does not pass: a read with nothing to give returns at once, as a real read does when its time is up, so a test of a timeout takes no time. A driver that writes a byte the script does not expect fails its test with the step and the byte named.
