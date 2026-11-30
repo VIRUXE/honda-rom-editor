@@ -52,6 +52,7 @@ public sealed partial class MainForm : ThemedForm {
         page.TechnicalToggled += ToggleTechnical;
         page.Announced += Announce;
         page.ShowTechnical = this.settings.ShowTechnical;
+        page.Smoothing = this.settings.Smoothing;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
         ApplyTheme();
@@ -298,6 +299,8 @@ public sealed partial class MainForm : ThemedForm {
 
     private void InterpolateColumnsItem_Click(object? sender, EventArgs e) => page.Grid?.Interpolate(Interpolation.AlongColumns);
 
+    private void SmoothItem_Click(object? sender, EventArgs e) => page.Grid?.AskSmooth();
+
     private void TechnicalItem_Click(object? sender, EventArgs e) => ToggleTechnical();
 
     private void LargerItem_Click(object? sender, EventArgs e) => SetZoom(settings.TextZoom + ZoomStep);
@@ -452,7 +455,7 @@ public sealed partial class MainForm : ThemedForm {
     private void ShowCellCommands() {
         var grid = page.Grid is { ReadOnly: false } shown ? shown : null;
         changeCellsItem.Enabled = raiseMoreItem.Enabled = lowerMoreItem.Enabled = grid is not null;
-        interpolateItem.Enabled = interpolateRowsItem.Enabled = interpolateColumnsItem.Enabled = grid is not null;
+        interpolateItem.Enabled = interpolateRowsItem.Enabled = interpolateColumnsItem.Enabled = smoothItem.Enabled = grid is not null;
         raiseMoreItem.Text = grid is null ? "Raise by a &larger step" : $"Raise by &{grid.LargeStepText}";
         lowerMoreItem.Text = grid is null ? "Lo&wer by a larger step" : $"Lo&wer by {grid.LargeStepText}";
     }

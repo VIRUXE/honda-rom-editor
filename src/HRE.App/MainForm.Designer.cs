@@ -34,7 +34,8 @@ partial class MainForm {
         this.interpolateItem = new System.Windows.Forms.ToolStripMenuItem();
         this.interpolateRowsItem = new System.Windows.Forms.ToolStripMenuItem();
         this.interpolateColumnsItem = new System.Windows.Forms.ToolStripMenuItem();
-        this.viewMenu =new System.Windows.Forms.ToolStripMenuItem();
+        this.smoothItem = new System.Windows.Forms.ToolStripMenuItem();
+        this.viewMenu = new System.Windows.Forms.ToolStripMenuItem();
         this.technicalItem = new System.Windows.Forms.ToolStripMenuItem();
         this.viewSeparator = new System.Windows.Forms.ToolStripSeparator();
         this.largerItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -157,7 +158,8 @@ partial class MainForm {
             this.interpolateSeparator,
             this.interpolateItem,
             this.interpolateRowsItem,
-            this.interpolateColumnsItem});
+            this.interpolateColumnsItem,
+            this.smoothItem});
         this.editMenu.Name = "editMenu";
         this.editMenu.Text = "&Edit";
         //
@@ -230,6 +232,14 @@ partial class MainForm {
         this.interpolateColumnsItem.Name = "interpolateColumnsItem";
         this.interpolateColumnsItem.Text = "Interpolate along the colu&mns";
         this.interpolateColumnsItem.Click += new System.EventHandler(this.InterpolateColumnsItem_Click);
+        //
+        // smoothItem
+        //
+        this.smoothItem.AccessibleDescription = "Pull cells that stand out towards their neighbours, in the selection or the whole table";
+        this.smoothItem.Name = "smoothItem";
+        this.smoothItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.M)));
+        this.smoothItem.Text = "&Smooth...";
+        this.smoothItem.Click += new System.EventHandler(this.SmoothItem_Click);
         //
         // viewMenu
         //
@@ -463,6 +473,7 @@ partial class MainForm {
     private System.Windows.Forms.ToolStripMenuItem interpolateItem;
     private System.Windows.Forms.ToolStripMenuItem interpolateRowsItem;
     private System.Windows.Forms.ToolStripMenuItem interpolateColumnsItem;
+    private System.Windows.Forms.ToolStripMenuItem smoothItem;
     private System.Windows.Forms.ToolStripMenuItem viewMenu;
     private System.Windows.Forms.ToolStripMenuItem technicalItem;
     private System.Windows.Forms.ToolStripSeparator viewSeparator;
