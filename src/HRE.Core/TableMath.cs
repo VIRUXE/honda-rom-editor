@@ -26,8 +26,14 @@ public static class TableMath {
     /// Fractional index of a displayed value along an axis. Measured in stored units, as the ECU
     /// does: on a log-scaled axis that is not the same as interpolating the displayed breakpoints.
     /// </summary>
-    private static float AxisPos(RomImage image, Axis axis, int n, float value) =>
-        AxisPos(ParamAccess.AxisStoredValues(image, axis, n), axis.Stored(value));
+    private static float AxisPos(RomImage image, Axis axis, int n, float value) {
+        var points = ParamAccess.AxisStoredValues(image, axis, n);
+        var stored = axis.Stored(value);
+        if (!axis.StoredFalls) return AxisPos(points, stored);
+        // What is stored falls along the axis: measured on the same line turned over, it rises.
+        for (var i = 0; i < n; i++) points[i] = -points[i];
+        return AxisPos(points, -stored);
+    }
 
     /// <summary>Bilinear table lookup, in display units.</summary>
     public static float? Lookup(RomImage image, ParamDef def, float rowValue, float colValue) {

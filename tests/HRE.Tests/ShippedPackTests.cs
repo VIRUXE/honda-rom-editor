@@ -47,8 +47,10 @@ public class ShippedPackTests {
     public void APackWithFixedAddressesResolvesOnAnyImage() {
         Assert.All(Packs().Where(IsFixed), pack => {
             var (defs, problems) = pack.Resolve(DefinitionPackTests.Blank);
-            Assert.Empty(problems);
-            AssertMainMaps(pack, defs);
+            // An empty image has no instructions: what a pack ties to one of them is left out, and nothing else is.
+            Assert.All(problems, problem => Assert.Contains("this ROM does not read it from", problem));
+            Assert.Equal(pack.Params.Count(p => p.LoadedAt.Count > 0), problems.Count);
+            AssertMainMaps(pack, defs, problems.Count);
         });
     }
 
@@ -62,8 +64,8 @@ public class ShippedPackTests {
 
     private static bool IsMainMap(string name) => name.StartsWith("Fuel Map", StringComparison.Ordinal) || name.StartsWith("Ignition Map", StringComparison.Ordinal);
 
-    internal static void AssertMainMaps(DefinitionPack pack, IReadOnlyList<ParamDef> defs) {
-        Assert.Equal(pack.Params.Count, defs.Count);
+    internal static void AssertMainMaps(DefinitionPack pack, IReadOnlyList<ParamDef> defs, int leftOut = 0) {
+        Assert.Equal(pack.Params.Count, defs.Count + leftOut);
         Assert.All(Maps(defs).Chunk(4), set => {
             Assert.Equal(["Fuel", "Fuel", "Ignition", "Ignition"], set.Select(d => d.Category));
             Assert.Equal([false, true, false, true], set.Select(d => d.Vtec));
@@ -91,7 +93,7 @@ public class ShippedPackTests {
             });
         });
         // Maps share axes, never cells or multipliers.
-        var owned = defs.SelectMany(d => d.Multiplier is { } m ? new[] { new ByteRange(d.Offset, d.Offset + d.Length), new ByteRange(m.Offset, m.Offset + ((ParamKind.Table)d.Kind).Cols) } : [new ByteRange(d.Offset, d.Offset + d.Length)])
+        var owned = defs.SelectMany(d => d.Multiplier is { } m ? new[] { d.Spans()[0], new ByteRange(m.Offset, m.Offset + ((ParamKind.Table)d.Kind).Cols) } : [d.Spans()[0]])
             .OrderBy(r => r.Start).ToList();
         Assert.All(owned.Zip(owned.Skip(1)), pair => Assert.True(pair.First.End <= pair.Second.Start, $"{pack.Id}: 0x{pair.First.Start:x} runs into 0x{pair.Second.Start:x}"));
     }

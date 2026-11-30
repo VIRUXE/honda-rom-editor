@@ -90,6 +90,35 @@ The full-load enrichment maps hold a multiplier in 1/128: between 0.88 and 1.28 
 
 To see it again: the test `TheOtherMapsOfTheFactoryTypesAreWhereTheCodeLoadsThemOnEveryImage`.
 
+## Curves
+
+A curve of the factory firmware is a list of records, each a breakpoint byte followed by a value of one or two bytes (low byte first). The stored breakpoint falls from the first record to the last, and the last is 0. Their addresses, and what the breakpoints and values stand for, come from [honda-obd1-rom-research](https://github.com/VIRUXE/honda-obd1-rom-research).
+
+The first eight in the packs, with the address of the first record and where the instruction that loads the curve (opcode `60`, then the address) keeps that address:
+
+| Curve | Points | P28 type: curve, loaded at | P30 type: curve, loaded at |
+|---|---|---|---|
+| VTEC load threshold, copy 1 | 7 | `654A`, `1248` | `643A`, `117F` |
+| VTEC load threshold, copy 2 | 7 | `6558`, `1251` | `6448`, `1188` |
+| Idle speed by coolant temperature | 7 | `68CB`, `2FD5` and `3077` | `66E5`, `2B4F` and `2BBF` |
+| Idle speed after starting | 7 | `68E0`, `30A3` | `66FA`, `59C2` |
+| Cranking fuel | 9 (P28), 8 (P30) | `641C`, `14D1` | `62FF`, `13D3` |
+| After-start fuel | 8 (P28), 7 (P30) | `619F`, `15AC` | `60A7`, `14A0` |
+| Intake air temperature fuel correction | 7 | `6172`, `4942` | `607A`, `405E` |
+| Injector dead time by battery voltage | 7 | `62E3`, `4A50` | `61D6`, `414F` |
+
+Checked on every image of the corpus the two packs describe (34 and 38):
+
+- On every image, for every curve, the stored breakpoints fall or stay and the last is 0.
+- The loading instruction holds the curve's address on every image, with one exception: in `Crome-Stock-TypeR-P73-240cc.bin` the three bytes at `414E` are `6D FF FF` and not `60 D6 61`, so that tune does not read its injector dead time from `61D6`. The pack leaves the curve out for that image.
+- The values are what an engine uses: idle speeds between 550 and 1700 rpm, cranking injector times between 6.7 and 96 ms, intake temperature corrections between 0.94 and 1.27, dead times between 0.2 and 2.1 ms.
+
+On 304 the idle speed curve reads 1500 rpm at the coldest point and 620 rpm at the hottest, and the dead time 2.05 ms at 8.1 V and below and 0.32 ms at the top of the scale.
+
+Units used: breakpoints of engine speed are on the doubling scale of the low-cam axis; temperatures are the sensor reading through the curve the research publishes, which is the one conversion that is fitted and not read from the ROM; battery voltage is the reading / 10.4; injector times are in counts of 3.2 microseconds.
+
+To see it again: the tests `TheCurvesOfTheFactoryTypesReadSensiblyOnEveryImage` and `EveryParameterResolvesOnEveryImage`.
+
 ## Rev limits and option switches
 
 Where they are comes from [honda-obd1-rom-research](https://github.com/VIRUXE/honda-obd1-rom-research), which found them on the reference ROMs 304 (P28 type) and 230 (P30 type). Checked here on every image of the corpus that the packs `obd1-p28` (34 images) and `obd1-p30` (38 images) describe.

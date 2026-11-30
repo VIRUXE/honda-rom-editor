@@ -46,6 +46,12 @@ public enum AxisEncoding {
     /// byte <c>b</c> stands for <c>2^(b / 64) x (1 + (b % 64) / 64)</c>.
     /// </summary>
     LogBytes,
+
+    /// <summary>One byte per breakpoint, as it is: a zero is zero.</summary>
+    PlainBytes,
+
+    /// <summary>One little-endian 16-bit word per breakpoint.</summary>
+    WordsLittleEndian,
 }
 
 /// <summary>How a per-column multiplier byte scales the cells of its column.</summary>
@@ -77,36 +83,12 @@ public abstract record ParamKind {
     public sealed record Switch(byte Mask) : ParamKind;
 }
 
-/// <summary>How a stored number becomes the one that is shown.</summary>
-public enum Conversion {
-    /// <summary>stored x scale + bias.</summary>
-    Linear,
-
-    /// <summary>scale / stored + bias: a period shown as a speed. A stored zero has no meaning and shows as the bias.</summary>
-    Reciprocal,
-
-    /// <summary>
-    /// scale x 2^(stored / 64) x (1 + (stored % 64) / 64) + bias: the scale that doubles every 64
-    /// steps and is linear in between, as <see cref="AxisEncoding.LogBytes"/>.
-    /// </summary>
-    Log,
-
-    /// <summary>
-    /// The reading of a coolant or intake-air temperature sensor as degrees Celsius, x scale + bias.
-    /// A higher reading is a colder sensor.
-    /// </summary>
-    Temperature,
-}
-
 /// <summary>
 /// A table axis: breakpoints stored in the ROM at <see cref="Offset"/> in the given
 /// <see cref="Encoding"/>, or a fixed list of breakpoints for ROMs that do not store them.
-/// Breakpoints increase.
+/// What the breakpoints show never falls from one to the next.
 /// </summary>
 public sealed record Axis(string Label, string? Symbol, int Offset, IReadOnlyList<ushort>? Values, AxisEncoding Encoding = AxisEncoding.Words) {
-    /// <summary>Steps of a <see cref="AxisEncoding.LogBytes"/> axis per doubling.</summary>
-    private const int StepsPerOctave = 64;
-
     /// <summary>Placeholder for parameters that are not tables.</summary>
     public static Axis None { get; } = new("", null, 0, null);
 
@@ -114,6 +96,17 @@ public sealed record Axis(string Label, string? Symbol, int Offset, IReadOnlyLis
     public float Scale { get; init; } = 1f;
 
     public float Bias { get; init; }
+
+    /// <summary>How <see cref="Scale"/> and <see cref="Bias"/> turn a stored breakpoint into what is shown. <see cref="AxisEncoding.LogBytes"/> is always on the log scale.</summary>
+    public Conversion Conversion { get; init; } = Conversion.Linear;
+
+    /// <summary>
+    /// Bytes from one breakpoint to the next in the ROM, when they are not packed one after the
+    /// other: the breakpoints of a curve lie beside its values. Negative when the first
+    /// breakpoint shown is the last one stored; <see cref="Offset"/> is then that last one. Zero
+    /// for a packed axis.
+    /// </summary>
+    public int Stride { get; init; }
 
     public static Axis At(string label, int offset, string? symbol = null, AxisEncoding encoding = AxisEncoding.Words) =>
         new(label, symbol, offset, null, encoding);
@@ -123,29 +116,37 @@ public sealed record Axis(string Label, string? Symbol, int Offset, IReadOnlyLis
     /// <summary>Fixed breakpoints are not in the ROM and cannot be edited.</summary>
     public bool IsFixed => Values is not null;
 
-    /// <summary>Bytes an axis of <paramref name="n"/> breakpoints occupies in the ROM; none when fixed.</summary>
-    public int StoredLength(int n) => IsFixed ? 0 : Encoding == AxisEncoding.Words ? 2 * n : n;
+    /// <summary>Bytes one stored breakpoint takes.</summary>
+    public int Width => Encoding is AxisEncoding.Words or AxisEncoding.WordsLittleEndian ? 2 : 1;
+
+    /// <summary>Bytes from one stored breakpoint to the next shown: the stride, or the width of a packed one.</summary>
+    public int Step => Stride != 0 ? Stride : Width;
+
+    /// <summary>Bytes an axis of <paramref name="n"/> breakpoints occupies in the ROM, counting what lies between them; none when fixed.</summary>
+    public int StoredLength(int n) => IsFixed || n == 0 ? 0 : Math.Abs(Step) * (n - 1) + Width;
+
+    /// <summary>The address of the lowest byte an axis of <paramref name="n"/> breakpoints occupies.</summary>
+    public int Start(int n) => Stride < 0 ? Offset + Stride * (n - 1) : Offset;
+
+    /// <summary>
+    /// Whether what is stored falls from one breakpoint to the next while what is shown rises:
+    /// a temperature kept as a sensor reading, a speed kept as a period.
+    /// </summary>
+    public bool StoredFalls => !IsFixed && Encoding != AxisEncoding.LogBytes && !Conversions.Rises(Conversion, Scale);
+
+    /// <summary>Whether two neighbouring breakpoints may be the same: in a curve, where that makes a step.</summary>
+    public bool AllowsRepeats => Stride != 0;
+
+    private Conversion Effective => Encoding == AxisEncoding.LogBytes ? Conversion.Log : Conversion;
 
     /// <summary>
     /// What a stored value stands for, in display units. Values between two stored ones are
     /// meaningful too: the ECU interpolates between breakpoints in stored units.
     /// </summary>
-    public float Display(float stored) {
-        if (Encoding == AxisEncoding.LogBytes) {
-            var octave = MathF.Floor(stored / StepsPerOctave);
-            stored = MathF.Pow(2f, octave) * (1f + (stored - octave * StepsPerOctave) / StepsPerOctave);
-        }
-        return stored * Scale + Bias;
-    }
+    public float Display(float stored) => Conversions.Display(Effective, Scale, Bias, stored);
 
     /// <summary>The stored value that stands for a displayed one: the inverse of <see cref="Display"/>.</summary>
-    public float Stored(float display) {
-        var value = (display - Bias) / Scale;
-        if (Encoding != AxisEncoding.LogBytes) return value;
-        // Below the first octave the scale carries on as the first octave's line.
-        var octave = value > 1f ? MathF.Floor(MathF.Log2(value)) : 0f;
-        return StepsPerOctave * (octave + value / MathF.Pow(2f, octave) - 1f);
-    }
+    public float Stored(float display) => (float)(Conversions.Stored(Effective, Scale, Bias, display) ?? 0.0);
 }
 
 public sealed record ParamDef {
@@ -177,8 +178,16 @@ public sealed record ParamDef {
     /// <summary>How <see cref="Scale"/> and <see cref="Bias"/> turn what is stored into what is shown.</summary>
     public Conversion Conversion { get; init; } = Conversion.Linear;
 
-    /// <summary>Decimals a single value is written with; null leaves it to the size of its step.</summary>
+    /// <summary>Decimals a single value, or the cells of a table, are written with; null leaves it to the size of the step.</summary>
     public int? Decimals { get; init; }
+
+    /// <summary>
+    /// Bytes from one cell of a row to the next in the ROM, when they are not packed one after
+    /// the other: the values of a curve lie beside its breakpoints. Negative when the first cell
+    /// shown is the last one stored; <see cref="Offset"/> is then that last one. Zero for packed
+    /// cells.
+    /// </summary>
+    public int CellStride { get; init; }
 
     public Axis RowAxis { get; init; } = Axis.None;
     public Axis ColAxis { get; init; } = Axis.None;
@@ -201,42 +210,24 @@ public sealed record ParamDef {
         _ => 2,
     };
 
-    /// <summary>Steps of the <see cref="Conversion.Log"/> scale per doubling.</summary>
-    private const int StepsPerOctave = 64;
+    /// <summary>Bytes from one stored cell to the next shown: the stride, or the width of a packed one.</summary>
+    public int CellStep => CellStride != 0 ? CellStride : CellBytes;
 
-    /// <summary>
-    /// The sensor curve of <see cref="Conversion.Temperature"/>: a polynomial in reading / 100,
-    /// highest power first, as published in the honda-obd1-rom-research repository.
-    /// </summary>
-    private static readonly double[] TemperatureCurve = [2.5474417, -23.508627, 91.6174199, -200.752967, 262.461268, -229.269735, 140.961092];
-
-    public float Display(float raw) {
-        switch (Conversion) {
-            case Conversion.Reciprocal:
-                return raw == 0f ? Bias : Scale / raw + Bias;
-            case Conversion.Log:
-                var octave = MathF.Floor(raw / StepsPerOctave);
-                return Scale * MathF.Pow(2f, octave) * (1f + (raw - octave * StepsPerOctave) / StepsPerOctave) + Bias;
-            case Conversion.Temperature:
-                var celsius = 0.0;
-                foreach (var c in TemperatureCurve) celsius = celsius * (raw / 100.0) + c;
-                return (float)celsius * Scale + Bias;
-            default:
-                return raw * Scale + Bias;
-        }
-    }
+    public float Display(float raw) => Conversions.Display(Conversion, Scale, Bias, raw);
 
     /// <summary>
     /// Byte ranges this parameter occupies: its data and, for tables, the axes and column
     /// multipliers stored in the ROM (fixed axes occupy nothing).
     /// </summary>
     public IReadOnlyList<ByteRange> Spans() {
-        var spans = new List<ByteRange>(4) { new(Offset, Offset + Length) };
-        if (Kind is ParamKind.Table t) {
-            if (!RowAxis.IsFixed) spans.Add(new(RowAxis.Offset, RowAxis.Offset + RowAxis.StoredLength(t.Rows)));
-            if (!ColAxis.IsFixed) spans.Add(new(ColAxis.Offset, ColAxis.Offset + ColAxis.StoredLength(t.Cols)));
-            if (Multiplier is { } m) spans.Add(new(m.Offset, m.Offset + t.Cols));
-        }
+        if (Kind is not ParamKind.Table t) return [new(Offset, Offset + Length)];
+        // Cells that are not packed lie a stride apart; the last of them shown may be the first stored.
+        var cells = t.Rows * t.Cols;
+        var first = CellStride < 0 ? Offset + CellStride * (cells - 1) : Offset;
+        var spans = new List<ByteRange>(4) { new(first, first + Math.Abs(CellStep) * (cells - 1) + CellBytes) };
+        if (!RowAxis.IsFixed) spans.Add(new(RowAxis.Start(t.Rows), RowAxis.Start(t.Rows) + RowAxis.StoredLength(t.Rows)));
+        if (!ColAxis.IsFixed) spans.Add(new(ColAxis.Start(t.Cols), ColAxis.Start(t.Cols) + ColAxis.StoredLength(t.Cols)));
+        if (Multiplier is { } m) spans.Add(new(m.Offset, m.Offset + t.Cols));
         return spans;
     }
 }

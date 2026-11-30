@@ -200,7 +200,10 @@ public sealed class TableGraph : TableChart {
 
     private string PointName(int point) => alongRows ? Grid.RowHeader(point) : Grid.ColumnHeader(point);
 
-    private string LineName(int line) => alongRows ? $"{Def.ColAxis.Label} {Grid.ColumnHeader(line)}" : $"{Def.RowAxis.Label} {Grid.RowHeader(line)}";
+    private string LineName(int line) => alongRows ? $"{Def.ColAxis.Label} {Grid.ColumnHeader(line)}"
+        // The one line of a curve is the curve itself.
+        : Rows == 1 && Def.RowAxis.IsFixed ? Def.Name
+        : $"{Def.RowAxis.Label} {Grid.RowHeader(line)}";
 
     /// <summary>What a cell shows in the picture: its value, or while it is dragged the value it would be given.</summary>
     private float Shown(CellRef cell) {

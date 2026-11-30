@@ -125,6 +125,7 @@ category = "Fuel"
 name = "Full-Load Enrichment (Low Cam)"
 doc = "What the fuel is multiplied by when the engine works hard enough for the engine computer to stop correcting by the oxygen sensor, at each engine speed (rows) and engine load (columns), while VTEC is off. 1.00 changes nothing; a bigger number means a richer mixture at full load."
 address = 0x744C
+loaded_at = 0x169B
 kind = "table"
 rows = 20
 cols = 10
@@ -138,6 +139,7 @@ category = "Fuel"
 name = "Full-Load Enrichment (High Cam)"
 doc = "What the fuel is multiplied by when the engine works hard enough for the engine computer to stop correcting by the oxygen sensor, at each engine speed (rows) and engine load (columns), while VTEC is on. 1.00 changes nothing; a bigger number means a richer mixture at full load."
 address = 0x7514
+loaded_at = 0x1687
 kind = "table"
 rows = 20
 cols = 10
@@ -151,6 +153,7 @@ category = "EGR"
 name = "EGR Fuel Map (Low Cam)"
 doc = "The fuel map the engine computer uses for the lower engine speeds while exhaust gas recirculation is flowing, with VTEC off. Engines without an EGR valve never use it."
 address = 0x71D6
+loaded_at = 0x126C
 kind = "table"
 rows = 11
 cols = 10
@@ -165,6 +168,7 @@ category = "EGR"
 name = "EGR Ignition Map (Low Cam)"
 doc = "The ignition map the engine computer uses for the lower engine speeds while exhaust gas recirculation is flowing, with VTEC off, in degrees before the piston reaches the top. Engines without an EGR valve never use it."
 address = 0x73DE
+loaded_at = 0x0B74
 kind = "table"
 rows = 11
 cols = 10
@@ -180,6 +184,7 @@ category = "EGR"
 name = "EGR Valve Lift Target"
 doc = "How far the EGR valve is asked to open at each engine speed (rows) and engine load (columns), as the voltage of its lift sensor above the closed position. All zero in ROMs for engines without an EGR valve."
 address = 0x75DC
+loaded_at = 0x215F
 kind = "table"
 rows = 11
 cols = 10
@@ -187,6 +192,120 @@ unit = "V"
 scale = 0.01953125
 row_axis = { label = "RPM", address = 0x700A, encoding = "log-bytes", scale = 500 }
 col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
+
+# Curves: lists of a breakpoint followed by its value, kept with the stored breakpoint falling.
+# `loaded_at` is where the instruction that loads a curve keeps its address; an image whose
+# instruction holds another address does not read the curve from here, and is not shown it.
+
+[[param]]
+category = "VTEC"
+name = "VTEC Load Threshold (Copy 1)"
+doc = "How much manifold pressure the engine needs before VTEC switches on, at each engine speed between the two VTEC speeds. Below this pressure the engine is not working hard enough for the high cam. The ROM keeps two copies and a link on the board chooses one, so change both."
+address = 0x643A
+loaded_at = 0x117F
+kind = "curve"
+count = 7
+x = { label = "RPM", conversion = "log", scale = 500 }
+scale = 0.36105
+bias = 11.43
+unit = "kPa"
+decimals = 0
+
+[[param]]
+category = "VTEC"
+name = "VTEC Load Threshold (Copy 2)"
+doc = "How much manifold pressure the engine needs before VTEC switches on, at each engine speed between the two VTEC speeds. Below this pressure the engine is not working hard enough for the high cam. The ROM keeps two copies and a link on the board chooses one, so change both."
+address = 0x6448
+loaded_at = 0x1188
+kind = "curve"
+count = 7
+x = { label = "RPM", conversion = "log", scale = 500 }
+scale = 0.36105
+bias = 11.43
+unit = "kPa"
+decimals = 0
+
+[[param]]
+category = "Idle"
+name = "Idle Speed by Coolant Temperature"
+doc = "The idle speed the engine computer aims for at each coolant temperature while the engine warms up. A cold engine idles faster so that it does not stall."
+address = 0x66E5
+loaded_at = [0x2B4F, 0x2BBF]
+kind = "curve"
+count = 7
+x = { label = "Coolant °C", conversion = "temperature" }
+cell = "u16le"
+conversion = "reciprocal"
+scale = 1875000
+unit = "rpm"
+
+[[param]]
+category = "Idle"
+name = "Idle Speed After Starting"
+doc = "The idle speed the engine computer aims for at each coolant temperature in the first moments after the engine starts, before the ordinary idle speed takes over."
+address = 0x66FA
+loaded_at = 0x59C2
+kind = "curve"
+count = 7
+x = { label = "Coolant °C", conversion = "temperature" }
+cell = "u16le"
+conversion = "reciprocal"
+scale = 1875000
+unit = "rpm"
+
+[[param]]
+category = "Starting"
+name = "Cranking Fuel"
+doc = "How long the injectors open while the starter turns the engine, at each coolant temperature. A cold engine needs much more fuel to start; too much floods it, too little and it will not catch."
+address = 0x62FF
+loaded_at = 0x13D3
+kind = "curve"
+count = 8
+x = { label = "Coolant °C", conversion = "temperature" }
+cell = "u16le"
+scale = 0.0032
+unit = "ms"
+decimals = 2
+
+[[param]]
+category = "Starting"
+name = "After-Start Fuel"
+doc = "Extra fuel in the first seconds after the engine starts, at each coolant temperature. A bigger number means more fuel. Raise it if the engine starts and then dies; lower it if it stumbles and smells of fuel."
+address = 0x60A7
+loaded_at = 0x14A0
+kind = "curve"
+count = 7
+x = { label = "Coolant °C", conversion = "temperature" }
+cell = "u16le"
+scale = 0.0009765625
+decimals = 2
+
+[[param]]
+category = "Fuel"
+name = "Intake Air Temperature Fuel Correction"
+doc = "What the fuel is multiplied by at each intake air temperature. Cold air is denser and needs more fuel, hot air less. 1.00 changes nothing; a bigger number means more fuel."
+address = 0x607A
+loaded_at = 0x405E
+kind = "curve"
+count = 7
+x = { label = "Intake air °C", conversion = "temperature" }
+cell = "u16le"
+scale = 0.000030517578125
+decimals = 3
+
+[[param]]
+category = "Fuel"
+name = "Injector Dead Time"
+doc = "The time an injector takes to open, added to every injection, at each battery voltage. A weaker battery opens the injector more slowly, so the time is longer. Injectors of another make need other times: set them from the injector's data sheet."
+address = 0x61D6
+loaded_at = 0x414F
+kind = "curve"
+count = 7
+x = { label = "Battery V", scale = 0.0961538 }
+cell = "u16le"
+scale = 0.0032
+unit = "ms"
+decimals = 2
 
 # The rev limits are crank periods, low byte first: rpm = 1875000 / period. Each limit is the
 # middle word of a three-word entry; the words around it are not shown.

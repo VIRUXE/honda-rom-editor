@@ -28,6 +28,12 @@ public abstract record AxisSpec(string Label) {
 }
 
 /// <summary>
+/// The breakpoints of a curve as written in a definitions file (<c>x</c>): what they are called,
+/// how each is stored beside its value, and what a stored one stands for.
+/// </summary>
+public sealed record CurveAxisSpec(string Label, CellFormat Cell, Conversion Conversion, float Scale, float Bias);
+
+/// <summary>
 /// Per-column multiplier bytes of a table: at a symbol, at an address, or, with neither, in the
 /// row after the last row of cells.
 /// </summary>
@@ -50,6 +56,20 @@ public sealed record ParamSpec {
     public required string Kind { get; init; }
     public RomValue Rows { get; init; } = 0;
     public RomValue Cols { get; init; } = 0;
+
+    /// <summary>
+    /// Where the instructions of the ROM keep this parameter's address, low byte first
+    /// (<c>loaded_at</c>). An image whose instructions hold another address there does not read
+    /// the parameter from where the file says, and the parameter is left out for that image.
+    /// </summary>
+    public IReadOnlyList<int> LoadedAt { get; init; } = [];
+
+    /// <summary>How many breakpoint and value records a curve has.</summary>
+    public int Count { get; init; }
+
+    /// <summary>The breakpoints of a curve.</summary>
+    public CurveAxisSpec? X { get; init; }
+
     public ushort Min { get; init; }
     public ushort Max { get; init; } = ushort.MaxValue;
 
@@ -117,23 +137,14 @@ public static class ParamDefinitions {
                 Cols = t.TryGetValue("cols", out var cols) ? RomValue.Parse(cols, "cols", CellFormat.U8, 0, long.MaxValue) : 0,
                 Min = (ushort)TomlReader.Integer(t, "min", 0, ushort.MaxValue, 0),
                 Max = (ushort)TomlReader.Integer(t, "max", 0, ushort.MaxValue, ushort.MaxValue),
-                Cell = TomlReader.OptionalString(t, "cell") switch {
-                    null => null,
-                    "u8" => CellFormat.U8,
-                    "u16be" => CellFormat.U16BigEndian,
-                    "u16le" => CellFormat.U16LittleEndian,
-                    var other => throw new HreFormatException($"unknown cell `{other}`; expected u8, u16be or u16le"),
-                },
+                LoadedAt = ParseLoadedAt(t),
+                Count = (int)TomlReader.Integer(t, "count", 0, ushort.MaxValue, 0),
+                X = ParseCurveAxis(t),
+                Cell = ParseCell(TomlReader.OptionalString(t, "cell")),
                 Unit = TomlReader.String(t, "unit", ""),
                 Scale = TomlReader.Number(t, "scale", 1f),
                 Bias = TomlReader.Number(t, "bias", 0f),
-                Conversion = TomlReader.OptionalString(t, "conversion") switch {
-                    null or "linear" => Conversion.Linear,
-                    "reciprocal" => Conversion.Reciprocal,
-                    "log" => Conversion.Log,
-                    "temperature" => Conversion.Temperature,
-                    var other => throw new HreFormatException($"unknown conversion `{other}`; expected linear, reciprocal, log or temperature"),
-                },
+                Conversion = ParseConversion(TomlReader.OptionalString(t, "conversion")),
                 Decimals = t.ContainsKey("decimals") ? (int)TomlReader.Integer(t, "decimals", 0, 6, 0) : null,
                 Mask = (byte)TomlReader.Integer(t, "mask", 1, byte.MaxValue, byte.MaxValue),
                 Vtec = TomlReader.OptionalBool(t, "vtec"),
@@ -143,6 +154,47 @@ public static class ParamDefinitions {
             });
         }
         return specs;
+    }
+
+    /// <summary><c>loaded_at</c> is one address or a list of them.</summary>
+    private static IReadOnlyList<int> ParseLoadedAt(TomlTable param) {
+        if (!param.TryGetValue("loaded_at", out var value)) return [];
+        object?[] items = value is TomlArray list ? [.. list] : [value];
+        if (items.Length == 0) throw new HreFormatException("`loaded_at` must name at least one address");
+        return [.. items.Select(item => (int)TomlReader.AsInteger(item ?? throw new HreFormatException("`loaded_at` holds an empty entry"), "loaded_at", 0, int.MaxValue - 1))];
+    }
+
+    private static CellFormat? ParseCell(string? cell) => cell switch {
+        null => null,
+        "u8" => CellFormat.U8,
+        "u16be" => CellFormat.U16BigEndian,
+        "u16le" => CellFormat.U16LittleEndian,
+        _ => throw new HreFormatException($"unknown cell `{cell}`; expected u8, u16be or u16le"),
+    };
+
+    private static Conversion ParseConversion(string? conversion) => conversion switch {
+        null or "linear" => Conversion.Linear,
+        "reciprocal" => Conversion.Reciprocal,
+        "log" => Conversion.Log,
+        "temperature" => Conversion.Temperature,
+        _ => throw new HreFormatException($"unknown conversion `{conversion}`; expected linear, reciprocal, log or temperature"),
+    };
+
+    /// <summary>
+    /// The breakpoints of a curve: <c>x = { label, cell, conversion, scale, bias }</c>. Only the
+    /// label is required; a breakpoint is one byte unless <c>cell</c> says <c>u16le</c>.
+    /// </summary>
+    private static CurveAxisSpec? ParseCurveAxis(TomlTable param) {
+        if (!param.TryGetValue("x", out var value)) return null;
+        if (value is not TomlTable x) throw new HreFormatException("`x` must be a table");
+        if (x.Keys.FirstOrDefault(k => k is not ("label" or "cell" or "conversion" or "scale" or "bias")) is { } unknown) {
+            throw new HreFormatException($"`x` has no key `{unknown}`; it takes label, cell, conversion, scale and bias");
+        }
+        var cell = ParseCell(TomlReader.OptionalString(x, "cell")) ?? CellFormat.U8;
+        if (cell == CellFormat.U16BigEndian) throw new HreFormatException("`x.cell` is u8 or u16le");
+        var scale = TomlReader.Number(x, "scale", 1f);
+        if (scale == 0f) throw new HreFormatException("`x.scale` must not be 0");
+        return new CurveAxisSpec(TomlReader.String(x, "label"), cell, ParseConversion(TomlReader.OptionalString(x, "conversion")), scale, TomlReader.Number(x, "bias", 0f));
     }
 
     /// <summary>
@@ -281,6 +333,22 @@ public static class ParamDefinitions {
             }
         }
 
+        // Whether the instructions of this image keep the parameter's address where the file says.
+        bool Loaded(int at) {
+            if (image is null) return true;
+            foreach (var operand in p.LoadedAt) {
+                if (operand + 1 < image.Length && image[operand] == (at & 0xFF) && image[operand + 1] == at >> 8) continue;
+                problems.Add($"{p.Id}: this ROM does not read it from 0x{at:x} (the instruction at 0x{operand:x} does not load that address)");
+                return false;
+            }
+            return true;
+        }
+
+        if (p.Kind == "curve") return Locate(p.Symbol, p.Address, "address") is { } first && Loaded(first) ? ResolveCurve(p, first, romSize, problems) : null;
+        if (p.X is not null || p.Count != 0) {
+            problems.Add($"{p.Id}: only a curve has `x` and `count`");
+            return null;
+        }
         ParamKind kind;
         switch (p.Kind) {
             case "table":
@@ -344,7 +412,7 @@ public static class ParamDefinitions {
             problems.Add($"{p.Id}: a switch has no conversion and no decimals");
             return null;
         }
-        if (Locate(p.Symbol, p.Address, "address") is not { } offset) return null;
+        if (Locate(p.Symbol, p.Address, "address") is not { } offset || !Loaded(offset)) return null;
         var cell = p.Cell ?? (kind is ParamKind.Word ? CellFormat.U16BigEndian : CellFormat.U8);
         Axis rowAxis = Axis.None, colAxis = Axis.None;
         ColumnMultiplier? multiplier = null;
@@ -388,6 +456,62 @@ public static class ParamDefinitions {
         };
         if (CheckSpans(def, romSize) is not { } reason) return def;
         problems.Add($"{p.Id}: {reason}");
+        return null;
+    }
+
+    /// <summary>The row of a curve: a single one, which is not in the ROM.</summary>
+    private static readonly Axis CurveRow = Axis.Fixed("Value", [0]);
+
+    /// <summary>
+    /// A curve is a list of records, each a breakpoint followed by its value. It becomes a table of
+    /// one row whose columns are the breakpoints. The firmware keeps the records with the stored
+    /// breakpoint falling; the columns are put in the order in which what they show rises, so
+    /// where a larger stored breakpoint shows as a larger value the first column is the last
+    /// record.
+    /// </summary>
+    private static ParamDef? ResolveCurve(ParamSpec p, int first, int romSize, List<string> problems) {
+        string? reason = p switch {
+            { X: null } => "a curve needs `x`, its breakpoints",
+            { Count: < 2 } => "a curve needs a `count` of 2 or more", { RowAxis: not null } or { ColAxis: not null } or { Multiplier: not null } => "a curve has `x`, not row_axis, col_axis or multiplier",
+            { Cell: CellFormat.U16BigEndian } => "the values of a curve are u8 or u16le",
+            { Scale: 0f } => "scale must not be 0",
+            _ => null,
+        };
+        if (reason is not null) {
+            problems.Add($"{p.Id}: {reason}");
+            return null;
+        }
+        var x = p.X!;
+        var cell = p.Cell ?? CellFormat.U8;
+        var (xBytes, valueBytes) = (x.Cell == CellFormat.U8 ? 1 : 2, cell == CellFormat.U8 ? 1 : 2);
+        var record = xBytes + valueBytes;
+        var reversed = Conversions.Rises(x.Conversion, x.Scale);
+        var start = reversed ? first + record * (p.Count - 1) : first;
+        var def = new ParamDef {
+            Category = p.Category,
+            Name = p.Name,
+            Doc = p.Doc,
+            Symbol = p.Symbol,
+            Offset = start + xBytes,
+            Kind = new ParamKind.Table(1, p.Count),
+            Cell = cell,
+            CellStride = reversed ? -record : record,
+            Unit = p.Unit,
+            Scale = p.Scale,
+            Bias = p.Bias,
+            Conversion = p.Conversion,
+            Decimals = p.Decimals,
+            RowAxis = CurveRow,
+            ColAxis = Axis.At(x.Label, start, null, x.Cell == CellFormat.U8 ? AxisEncoding.PlainBytes : AxisEncoding.WordsLittleEndian) with {
+                Stride = reversed ? -record : record,
+                Conversion = x.Conversion,
+                Scale = x.Scale,
+                Bias = x.Bias,
+            },
+            Vtec = p.Vtec,
+        };
+        if (def.Spans().All(span => span.Start >= 0 && span.End <= romSize)) return def;
+        problems.Add($"{p.Id}: data is outside the 0x{romSize:x}-byte ROM");
         return null;
     }
 

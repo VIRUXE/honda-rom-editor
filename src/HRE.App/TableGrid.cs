@@ -360,7 +360,7 @@ public sealed class TableGrid : DataGridView {
     private const TextFormatFlags Centred = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
 
     /// <summary>A step of the rows, as it is written down the left side.</summary>
-    internal string RowHeader(int row) => AxisText(Def.RowAxis, row);
+    internal string RowHeader(int row) => table.Rows == 1 && Def.RowAxis.IsFixed ? Def.RowAxis.Label : AxisText(Def.RowAxis, row);
 
     /// <summary>A step of the columns, as it is written along the top.</summary>
     internal string ColumnHeader(int col) => AxisText(Def.ColAxis, col);
