@@ -121,6 +121,7 @@ no engine, bench harness or emulator needed.
 | <img alt="Planned" src="https://img.shields.io/badge/-planned-30363d?style=flat-square"> | **M10** OBD0 | P04 and the dual-point ECUs first, then PR3 / PW0 and the 8051 family |
 | <img alt="Planned" src="https://img.shields.io/badge/-planned-30363d?style=flat-square"> | **M11** Feature bundle | Editor and firmware features, tier by tier |
 | <img alt="Planned" src="https://img.shields.io/badge/-planned-30363d?style=flat-square"> | **M12** Hardware verification | The emulator checks repeated on real devices |
+| <img alt="Planned" src="https://img.shields.io/badge/-planned-30363d?style=flat-square"> | **M13** Factory tables | Every table, curve, value and switch of the factory ROMs in the packs |
 
 Progress lives on the [project board](https://github.com/users/VIRUXE/projects/4).
 
