@@ -5,7 +5,7 @@
 | `HRE.Core` | Immutable ROM image, checksum, parameter and axis model, table math, undo/redo document |
 | `HRE.Definitions` | Project manifest, parameter definitions, feature flags, calibration overlay, symbol map; definition packs and patch recipes |
 | `HRE.Build` | Runs the assembler as an external tool and turns a source project into a ROM image |
-| `HRE.Comms` | Raw-byte links (serial, TCP, scripted), which are in; datalog protocol drivers and ROM emulator drivers, which are to come |
+| `HRE.Comms` | Raw-byte links (serial, TCP, scripted) and the eCtune-compatible datalog driver, which are in; the other datalog drivers and the ROM emulator drivers, which are to come |
 | `HRE.Datalog` | Channel maps, sample pipeline, cell accumulator, filters, log files |
 | `HRE.App` | WinForms application: main window, the list, pages built from standard controls, the table grid with its surface and graph, settings, the black theme |
 | `HRE.Tests` | xUnit tests |
@@ -41,3 +41,11 @@ The interface is four things: write bytes, read what has arrived, throw away wha
 - **One thread at a time.** The loop that drives a link looks between reads whether it has been told to stop.
 
 In a script time does not pass: a read with nothing to give returns at once, as a real read does when its time is up, so a test of a timeout takes no time. A driver that writes a byte the script does not expect fails its test with the step and the byte named.
+
+## Datalog drivers
+
+A driver speaks one protocol over a link. It hands on frames, not readings: a frame is the bytes the ECU sent, and a `DatalogLayout` says which value is where, each under a short name (`map`, `rpm_period`) that is the same in every protocol. Turning a stored value into degrees or kilopascals is done later, by the sensor definitions.
+
+- **Every request has one of four outcomes**: a good frame, no reply, a reply cut short, a reply whose check is wrong. None is an exception; only a lost link is.
+- **A bad frame is never handed on**, in whole or in part.
+- **After a bad reply the driver waits for the line to go quiet, empties it, and finds the ECU again** before it asks for anything. How it finds it is the protocol's business; see [[Datalog protocol]] for the eCtune-compatible one.

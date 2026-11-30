@@ -19,6 +19,33 @@ For an existing `.bin`, the definition pack says which protocol the ROM already 
 - Only a framed protocol with a header can resynchronise after a dropped byte.
 - None of them timestamps samples in the ECU, so sample timing is only as good as USB latency.
 
+## The eCtune-compatible protocol
+
+What ROMs made with eCtune speak, and what the `ectune` driver does. It was read from eCtune's base ROM and tried on the virtual ECU; the [research page](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/eCtune-datalog.md) has the addresses, the measurements and how to repeat them.
+
+- **The line**: 38400 baud on the PC (the ECU's own is 39062), eight data bits, no parity, one stop bit, receive and transmit on two wires.
+- **A request is one byte**, and nothing is sent to the ECU while it answers.
+
+| Request | Answer |
+|---|---|
+| `10` | `CD`: the handshake, which is how the ECU is found |
+| `20` | The full frame: 51 bytes and their sum |
+| `30` | The short frame, for a higher rate: 23 bytes and their sum |
+| `50` | `50`, and the stored fault codes are cleared |
+
+- **The check** is the last byte: the sum of the bytes before it, carries dropped. Two-byte values come low byte first.
+- **Speed**: a full frame takes 14 ms, so about 70 frames a second.
+- **Named so far** in the full frame: coolant and intake air temperature, oxygen sensor, manifold pressure, throttle, engine speed, road speed, injector time, ignition advance (final, and from the map), battery, and the row and column of the maps the engine is at. The other values are handed on under the address the ECU keeps them at, until each is identified.
+
+### When a reply goes wrong
+
+The ECU's serial routine has two weaknesses, and the driver is built around both:
+
+- A byte that reaches the ECU while it is answering stops the answer and can crash its program. So after a reply that came short the driver waits until the line has been silent for 50 ms before it sends anything.
+- A command the ECU takes for unfinished is never given up: it swallows the next bytes, up to five, as that command's. Asking for a frame again would get no answer. So after any bad reply the driver repeats the handshake, up to seven times, letting pass whatever each one sets off, and asks for a frame only once a handshake has been answered with `CD` and nothing else.
+
+A bad frame costs one frame and a handshake; the frames after it are good.
+
 ## HRE stream v1
 
 | Field | Size | Notes |
