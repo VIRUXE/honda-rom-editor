@@ -12,7 +12,33 @@ The protocol is a **per-ROM choice**. Dashes, Bluetooth loggers, display boxes a
 
 The choice is the [option](ROM-approach#options) `DATALOG_PROTOCOL` of the project. A project offers the protocols its source has a routine for, under the names of this table, and the ROM it builds is logged with the driver of that name.
 
-For an existing `.bin`, the definition pack says which protocol the ROM already speaks. On the PC side there is one driver per protocol; the logger defaults to the ROM's protocol, can detect it by handshake, and can be overridden.
+For an existing `.bin`, the definition pack says which protocol the ROM already speaks. On the PC side there is one driver per protocol.
+
+## Which protocol is logged with
+
+Settled in this order when a datalog is opened:
+
+1. **What the user chose**, when they chose one. Nothing else is tried: an ECU that does not answer it is not logged with another, and the message says which protocol it does speak.
+2. **What the ROM says.** The protocol its definition pack or source project names; when that names none with a driver, the logging routine found in the image itself (the HRE stream and both CROME routines are found that way).
+3. **What the ECU answers.** When the ROM does not say, or the ECU does not answer what it says, the ECU is asked, with no knowledge of its ROM needed.
+
+The result says which of the three it was. When there is no datalog it says why, in a sentence for the user: the ECU answers nothing, it speaks another protocol than the one chosen, or it speaks a protocol whose list of values the open ROM does not hold, which means the ROM in the ECU is not the one on the screen.
+
+### Asking the ECU
+
+The handshakes of the protocols are not safe to try one after the other: the handshake of the CROME routines is, to the eCtune routine, a command that waits for more bytes for ever. So the ECU is asked with two bytes that none of the routines waits after. What each answered on the virtual ECU is on the [research page](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/Protocol-detection.md).
+
+| Sent | HRE stream | eCtune-compatible | CROME QD2-compatible | CROME QD3-compatible |
+|---|---|---|---|---|
+| `E0` | The ID frame | One byte | One byte | One byte |
+| `40` | | `EE` | `55` | `3F` |
+| Then, to confirm | | `10`, answered `CD` | `AB`, answered `CD` | `AB`, answered `BC` |
+
+- `E0` goes first. It ends a stream, and the ID frame is looked for anywhere in what comes back.
+- `40` is repeated up to seven times: an ECU that took an earlier byte for the start of a command swallows the first of them.
+- A protocol is named only once its own handshake was answered. A line that hands every byte back, as the one wire of a factory ROM does, is not taken for an ECU.
+- An ECU that is off, not connected, or runs the factory routine answers none of it: after 1.6 s the answer is "none".
+- The ECU is left in step, so the driver's first request is answered.
 
 ## What the existing protocols get right and wrong
 

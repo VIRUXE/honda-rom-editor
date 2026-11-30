@@ -53,6 +53,9 @@ The drivers share one interface, `IDatalogDriver`: the layout of a frame, `Conne
 | `EctuneDriver` | eCtune-compatible | Two fixed layouts, the full frame and the short one |
 | `CromeQd2Driver` | CROME QD2-compatible | The list in the ROM image, read by `CromeLogging.Qd2` |
 | `CromeQd3Driver` | CROME QD3-compatible | The list in the ROM image, read by `CromeLogging.Qd3` |
+| `HreStreamDriver` | HRE stream | The list in the ROM image, read by `HreLogging.Plan` |
+
+`DatalogProtocols` knows the drivers by the names packs and projects use. `Open` settles which one a datalog uses (the user's choice, else what the ROM says, else what the ECU answers) and returns the driver in step with the ECU, or the reason there is none; `Detect` asks an ECU which protocol it speaks with no ROM at hand. See [[Datalog protocol]].
 
 - **Every request has one of four outcomes**: a good frame, no reply, a reply cut short, a reply whose check is wrong. None is an exception; only a lost link is.
 - **A bad frame is never handed on**, in whole or in part.

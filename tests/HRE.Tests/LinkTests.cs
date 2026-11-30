@@ -350,5 +350,9 @@ public class VirtualEcuLinkTests {
         Assert.Equal(0, reply.Sum(b => b) & 0xFF);
         // Nothing follows the reply.
         Assert.Equal(0, link.Read(new byte[1], TimeSpan.FromMilliseconds(100)));
+
+        // The factory routine is none of the logging protocols, and the one wire hands every
+        // byte written back: an echo is not taken for an answer.
+        Assert.Null(DatalogProtocols.Detect(link));
     }
 }

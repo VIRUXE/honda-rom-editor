@@ -17,6 +17,7 @@ What was found out while building the editor, written down so that it can be che
 | [The eCtune datalog protocol](eCtune-datalog.md) | What a ROM made with eCtune answers on its serial line: the requests, the two frames and what they hold, and the two ways its serial routine can be thrown off, tried on the emulator |
 | [The CROME datalog protocols](CROME-datalog.md) | What ROMs with CROME's logging routine answer: the single-byte and the framed routine, the seven lists of values in the corpus and what the values are, why requests cannot be sent all at once |
 | [The HRE stream routine](HRE-stream.md) | What had to be found in the P28-230 program to assemble a datalog routine of our own into it: where the factory serial routine sits, the interrupt it never enables, RAM nothing uses, a clock; what the routine does on the emulator, frame rates and the effect on the engine |
+| [Telling the datalog protocols apart](Protocol-detection.md) | What each logging routine answers to bytes that are not its requests, the one byte all three request-and-reply routines answer differently, and the order of asking that leaves none of them waiting |
 | [Windows on ARM](Windows-on-ARM.md) | Whether the editor, the serial port, the assembler and the device drivers can be native ARM64 on Windows: what was built, what could not be, what was not tried |
 
 ## Rules for these pages
