@@ -29,6 +29,7 @@ public sealed class PageView : Panel {
     private TableGraph? graph;
     private TableSurface? surface;
     private SettingBox? setting;
+    private SwitchBox? switchBox;
     private Label? note;
     private bool arranging;
 
@@ -70,6 +71,9 @@ public sealed class PageView : Panel {
 
     /// <summary>The field of the setting on the page; null when the page shows no setting that can be changed.</summary>
     public SettingBox? Setting => setting;
+
+    /// <summary>The check box of the switch on the page; null when the page shows no switch.</summary>
+    public SwitchBox? Switch => switchBox;
 
     /// <summary>
     /// Writes what an action did on the line under the table or the setting, for those who do not
@@ -125,15 +129,17 @@ public sealed class PageView : Panel {
         // The table or the setting of the page stays when the new page shows the same one: it has the selection and may have the focus.
         var keptGrid = Page?.Blocks.OfType<PageBlock.Grid>().FirstOrDefault() is { } table && this.grid is { } grid && ReferenceEquals(grid.Document, table.Document) && grid.Def == table.Def ? grid : null;
         var keptSetting = Page?.Blocks.OfType<PageBlock.Setting>().FirstOrDefault() is { } value && setting is { } box && ReferenceEquals(box.Document, value.Document) && box.Def == value.Def ? box : null;
+        var keptSwitch = Page?.Blocks.OfType<PageBlock.Switch>().FirstOrDefault() is { } flag && switchBox is { } check && ReferenceEquals(check.Document, flag.Document) && check.Def == flag.Def ? check : null;
         // What the line under it said last stays too.
-        var said = keptGrid is not null || keptSetting is not null ? note?.Text ?? "" : "";
+        var said = keptGrid is not null || keptSetting is not null || keptSwitch is not null ? note?.Text ?? "" : "";
         // The pictures of a table stay with its cells: the surface is as it was turned.
         if (keptGrid is null) (graph, surface) = (null, null);
         foreach (var old in Controls.Cast<Control>().ToArray()) {
-            if (old != keptGrid && old != keptSetting && old != graph && old != surface) old.Dispose();
+            if (old != keptGrid && old != keptSetting && old != keptSwitch && old != graph && old != surface) old.Dispose();
         }
         this.grid = keptGrid;
         setting = keptSetting;
+        switchBox = keptSwitch;
         note = null;
         parts.Clear();
         titleFont?.Dispose();
@@ -169,6 +175,9 @@ public sealed class PageView : Panel {
                         break;
                     case PageBlock.Setting setting:
                         AddSetting(setting);
+                        break;
+                    case PageBlock.Switch onOff:
+                        AddSwitch(onOff);
                         break;
                 }
             }
@@ -434,6 +443,28 @@ public sealed class PageView : Panel {
             return Em(0.8f) + box.Height + Em(0.4f) + noteHeight;
         });
         AddText(Details.SettingHelp, null, DarkTheme.TextDim, 0.2f);
+    }
+
+    private void AddSwitch(PageBlock.Switch block) {
+        if (switchBox is null) {
+            switchBox = new SwitchBox(block.Document, block.Def);
+            switchBox.Announced += text => {
+                Say(text);
+                Announced?.Invoke(text);
+            };
+            Controls.Add(switchBox);
+        }
+        switchBox.ApplyTheme();
+        Controls.SetChildIndex(switchBox, Controls.Count - 1);
+        var box = switchBox;
+        var note = this.note = NewLabel("", null, DarkTheme.Text);
+        parts.Add((x, y, width) => {
+            var size = box.GetPreferredSize(new Size(width, 0));
+            box.SetBounds(x, y + Em(0.8f), Math.Min(size.Width, width), size.Height);
+            var noteHeight = Math.Max(Fit(note, x, box.Bottom + Em(0.4f), width), Em(1f));
+            return Em(0.8f) + box.Height + Em(0.4f) + noteHeight;
+        });
+        AddText(Details.SwitchHelp, null, DarkTheme.TextDim, 0.2f);
     }
 
     /// <summary>Scrolls the page so that the cell the keyboard is on is in view.</summary>

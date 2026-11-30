@@ -45,6 +45,22 @@ public static class ParamAccess {
     /// <summary>The two byte writes that store a word parameter.</summary>
     public static (int Address, byte Value)[] WordWrites(ParamDef def, ushort value) => WordWrites(def.Offset, value, def.LittleEndian);
 
+    /// <summary>The raw value of a single value: a word or a byte.</summary>
+    public static int Value(RomImage image, ParamDef def) => def.Kind is ParamKind.ByteValue ? image[def.Offset] : Word(image, def);
+
+    /// <summary>The byte writes that store a single value: a word or a byte.</summary>
+    public static (int Address, byte Value)[] ValueWrites(ParamDef def, int value) =>
+        def.Kind is ParamKind.ByteValue ? [(def.Offset, (byte)value)] : WordWrites(def, (ushort)value);
+
+    /// <summary>Whether a switch is on.</summary>
+    public static bool IsOn(RomImage image, ParamDef def) => (image[def.Offset] & ((ParamKind.Switch)def.Kind).Mask) != 0;
+
+    /// <summary>The byte write that turns a switch on or off, leaving the other bits of its byte alone.</summary>
+    public static (int Address, byte Value)[] SwitchWrites(RomImage image, ParamDef def, bool on) {
+        var mask = ((ParamKind.Switch)def.Kind).Mask;
+        return [(def.Offset, (byte)(on ? image[def.Offset] | mask : image[def.Offset] & ~mask))];
+    }
+
     /// <summary>The largest value a single-byte breakpoint holds: a stored zero after the first breakpoint.</summary>
     private const int ByteAxisEnd = 256;
 

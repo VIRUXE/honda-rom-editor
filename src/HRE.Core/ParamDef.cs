@@ -66,6 +66,36 @@ public abstract record ParamKind {
 
     /// <summary>16-bit scalar. <c>Min == Max</c> makes it read-only.</summary>
     public sealed record Word(ushort Min, ushort Max) : ParamKind;
+
+    /// <summary>One-byte scalar. <c>Min == Max</c> makes it read-only.</summary>
+    public sealed record ByteValue(byte Min, byte Max) : ParamKind;
+
+    /// <summary>
+    /// Something that is on or off: on while any bit of <see cref="Mask"/> is set in its byte.
+    /// The other bits of the byte belong to something else and are left as they are.
+    /// </summary>
+    public sealed record Switch(byte Mask) : ParamKind;
+}
+
+/// <summary>How a stored number becomes the one that is shown.</summary>
+public enum Conversion {
+    /// <summary>stored x scale + bias.</summary>
+    Linear,
+
+    /// <summary>scale / stored + bias: a period shown as a speed. A stored zero has no meaning and shows as the bias.</summary>
+    Reciprocal,
+
+    /// <summary>
+    /// scale x 2^(stored / 64) x (1 + (stored % 64) / 64) + bias: the scale that doubles every 64
+    /// steps and is linear in between, as <see cref="AxisEncoding.LogBytes"/>.
+    /// </summary>
+    Log,
+
+    /// <summary>
+    /// The reading of a coolant or intake-air temperature sensor as degrees Celsius, x scale + bias.
+    /// A higher reading is a colder sensor.
+    /// </summary>
+    Temperature,
 }
 
 /// <summary>
@@ -143,6 +173,13 @@ public sealed record ParamDef {
     public float Scale { get; init; } = 1f;
 
     public float Bias { get; init; }
+
+    /// <summary>How <see cref="Scale"/> and <see cref="Bias"/> turn what is stored into what is shown.</summary>
+    public Conversion Conversion { get; init; } = Conversion.Linear;
+
+    /// <summary>Decimals a single value is written with; null leaves it to the size of its step.</summary>
+    public int? Decimals { get; init; }
+
     public Axis RowAxis { get; init; } = Axis.None;
     public Axis ColAxis { get; init; } = Axis.None;
 
@@ -157,13 +194,37 @@ public sealed record ParamDef {
 
     public bool LittleEndian => Cell == CellFormat.U16LittleEndian;
 
-    /// <summary>Bytes of data (cells, or the two bytes of a word).</summary>
+    /// <summary>Bytes of data (cells, the two bytes of a word, the one of a byte or a switch).</summary>
     public int Length => Kind switch {
         ParamKind.Table t => t.Rows * t.Cols * CellBytes,
+        ParamKind.ByteValue or ParamKind.Switch => 1,
         _ => 2,
     };
 
-    public float Display(float raw) => raw * Scale + Bias;
+    /// <summary>Steps of the <see cref="Conversion.Log"/> scale per doubling.</summary>
+    private const int StepsPerOctave = 64;
+
+    /// <summary>
+    /// The sensor curve of <see cref="Conversion.Temperature"/>: a polynomial in reading / 100,
+    /// highest power first, as published in the honda-obd1-rom-research repository.
+    /// </summary>
+    private static readonly double[] TemperatureCurve = [2.5474417, -23.508627, 91.6174199, -200.752967, 262.461268, -229.269735, 140.961092];
+
+    public float Display(float raw) {
+        switch (Conversion) {
+            case Conversion.Reciprocal:
+                return raw == 0f ? Bias : Scale / raw + Bias;
+            case Conversion.Log:
+                var octave = MathF.Floor(raw / StepsPerOctave);
+                return Scale * MathF.Pow(2f, octave) * (1f + (raw - octave * StepsPerOctave) / StepsPerOctave) + Bias;
+            case Conversion.Temperature:
+                var celsius = 0.0;
+                foreach (var c in TemperatureCurve) celsius = celsius * (raw / 100.0) + c;
+                return (float)celsius * Scale + Bias;
+            default:
+                return raw * Scale + Bias;
+        }
+    }
 
     /// <summary>
     /// Byte ranges this parameter occupies: its data and, for tables, the axes and column
