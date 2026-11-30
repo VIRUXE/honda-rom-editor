@@ -10,7 +10,7 @@ Each row is a tracking issue; its features are its sub-issues, and the [project 
 
 | Tracking issue | What it covers |
 |---|---|
-| [#51](https://github.com/VIRUXE/honda-rom-editor/issues/51) Factory tables | The about 300 tables, curves, values and switches of each factory ROM type (302 in P28, 285 in P30): what the pack format must learn first (single bytes, conversions that are not linear, switches, curves, small tables with named rows), then the items subject by subject, then the packs that can take them over and the P72 type, which needs research of its own. See [the research page](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/Factory-tables.md) |
+| [#51](https://github.com/VIRUXE/honda-rom-editor/issues/51) Factory tables | The about 300 tables, curves, values and switches of each factory program (302 in the later program, 285 in the early one): what the pack format must learn first (single bytes, conversions that are not linear, switches, curves, small tables with named rows), then the items subject by subject, then the packs that can take them over and the program with 15 high-cam rows, which needs research of its own. See [the research page](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/Factory-tables.md) |
 
 ## Editor
 

@@ -4,7 +4,7 @@ How the factory OBD1 firmware for the OKI MSM66207 keeps its main maps, worked o
 
 ## Three kinds of code
 
-Sorted by their code (see [Corpus](Corpus.md)), the factory images with two cam profiles fall into three types. Within a type the code is 98 % or more identical; the calibration differs. The types are named after the ECU each is best known from.
+Sorted by their code (see [Corpus](Corpus.md)), the factory images with two cam profiles fall into three types. Within a type the code is 98 % or more identical; the calibration differs. On this page the types are named after the ECU each is best known from. The program does not show these names, because they would call a P28 that runs the earlier firmware a P30: it shows "early program" (P30 type), "later program" (P28 type) and "program with 15 high-cam rows" (P72 type).
 
 | Type | ROM numbers seen | Notes |
 |---|---|---|

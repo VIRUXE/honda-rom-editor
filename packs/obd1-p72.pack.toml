@@ -2,8 +2,8 @@
 # Checked on ROM numbers 269, 270, 273, 274 and 332. The high-cam maps have 15 rows; ROMs for
 # engines without VTEC leave them and their axis empty.
 id = "obd1-p72"
-name = "Honda OBD1, P72 type"
-doc = "The type names the program inside the ROM, not the part number on the ECU: one part number can carry either type."
+name = "Honda OBD1, program with 15 high-cam rows"
+doc = "Honda's OBD1 program whose high-cam maps have 15 rows, known from the P72. This names the program inside the ROM, not the ECU."
 platform = "obd1-66207"
 rom_size = 0x8000
 

@@ -2,7 +2,7 @@
 # the maps and axes moved to free space, and the maps indexed by the raw MAP reading. The
 # high-cam maps have 15 rows.
 id = "crome-p72-boost"
-name = "Honda OBD1, P72 type, CROME Boost Tools+"
+name = "Honda OBD1, program with 15 high-cam rows, CROME Boost Tools+"
 platform = "obd1-66207"
 rom_size = 0x8000
 
