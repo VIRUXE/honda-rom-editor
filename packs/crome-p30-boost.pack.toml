@@ -1,7 +1,7 @@
 # ROMs of the P30 type whose maps CROME's Boost Tools+ enlarged: more MAP columns for boost,
 # the maps and axes moved to free space, and the maps indexed by the raw MAP reading.
 id = "crome-p30-boost"
-name = "Honda OBD1, P30 type, CROME Boost Tools+"
+name = "Honda OBD1, early program, CROME Boost Tools+"
 platform = "obd1-66207"
 rom_size = 0x8000
 

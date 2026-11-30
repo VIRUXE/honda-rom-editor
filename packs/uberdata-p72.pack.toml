@@ -1,7 +1,7 @@
 # The boost base ROMs that Uberdata ships: P72 type with 15 MAP columns at fixed addresses and
 # a MAP code that reaches twice as far as the factory one. The high-cam maps have 15 rows.
 id = "uberdata-p72"
-name = "Honda OBD1, P72 type, Uberdata 15 columns"
+name = "Honda OBD1, program with 15 high-cam rows, Uberdata 15 columns"
 platform = "obd1-66207"
 rom_size = 0x8000
 

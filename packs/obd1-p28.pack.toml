@@ -2,8 +2,8 @@
 # layout. Checked on ROM numbers 243, 244, 245, 248, 249, 251, 259, 301, 303, 304, 305, 311,
 # 314, 315, 317, 318, 321, 327 and 368. The P28 with ROM number 230 is of the P30 type.
 id = "obd1-p28"
-name = "Honda OBD1, P28 type"
-doc = "The type names the program inside the ROM, not the part number on the ECU: one part number can carry either type."
+name = "Honda OBD1, later program"
+doc = "The later of Honda's OBD1 VTEC programs, known from most P28 ROMs (such as 304). This names the program inside the ROM, not the ECU: one part number can carry either program."
 platform = "obd1-66207"
 rom_size = 0x8000
 

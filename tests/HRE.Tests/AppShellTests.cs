@@ -271,7 +271,11 @@ public class AppShellTests {
             Assert.True(p.Doc.Length > 40 && p.Doc.EndsWith('.'), $"{p.Name}: `{p.Doc}`");
             Assert.DoesNotContain("0x", p.Doc);
         });
-        Assert.All(packs.Where(p => p.Id.StartsWith("obd1-", StringComparison.Ordinal)), p => Assert.Contains("not the part number", p.Doc));
+        Assert.All(packs.Where(p => p.Id.StartsWith("obd1-", StringComparison.Ordinal)), p => {
+            // A program is named for itself, never as an ECU: a P28 that runs the early program is not "a P30".
+            Assert.Contains("names the program inside the ROM, not the ECU", p.Doc);
+            Assert.DoesNotMatch(@"\bP\d\d\b", p.Name);
+        });
 
         var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "packs", "mini.pack.toml")).Replace("name = \"Fuel Map\"", "name = \"Fuel Map\"\ndoc = \"What it is.\"");
         var (defs, _) = DefinitionPacks.Parse(text).Resolve(DefinitionPackTests.MiniRom());

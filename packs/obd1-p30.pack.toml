@@ -2,8 +2,8 @@
 # Checked on ROM numbers 202, 203, 205, 209, 215, 219, 224, 230 (P28), 231, 232, 233, 235, 237
 # and 240.
 id = "obd1-p30"
-name = "Honda OBD1, P30 type"
-doc = "The type names the program inside the ROM, not the part number on the ECU: one part number can carry either type."
+name = "Honda OBD1, early program"
+doc = "The earlier of Honda's OBD1 VTEC programs, known from the P30 and from the first P28 (ROM number 230). This names the program inside the ROM, not the ECU: one part number can carry either program."
 platform = "obd1-66207"
 rom_size = 0x8000
 
