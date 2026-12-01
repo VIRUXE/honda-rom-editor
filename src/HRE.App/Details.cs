@@ -8,7 +8,7 @@ namespace HRE.App;
 public enum Severity { Info, Good, Warning, Problem }
 
 /// <summary>What a button on a page does.</summary>
-public enum PageCommand { OpenFile, OpenRecent, OpenLink, SaveAs, Dismiss }
+public enum PageCommand { OpenFile, OpenRecent, OpenLink, SaveAs, Dismiss, StopSupportReminders }
 
 /// <summary>A button on a page. <see cref="Argument"/> is the file or the address the command works on.</summary>
 public sealed record PageAction(string Label, PageCommand Command, string? Argument = null, bool Primary = false);
@@ -59,6 +59,11 @@ public sealed record DetailPage(string Title, string Subtitle, IReadOnlyList<Pag
 /// </summary>
 public static class Details {
     public const string SupportedRomsUrl = "https://github.com/VIRUXE/honda-rom-editor/wiki/Supported-ROMs";
+
+    /// <summary>Where a tip can be left. The program is free; a tip buys nothing extra.</summary>
+    public const string SupportUrl = "https://ko-fi.com/viruxe";
+
+    public const string FreeToUse = "Honda ROM Editor is free, and it stays free: no paid version, no locked features. If it saves you time, you can leave a tip on Ko-fi. A tip buys nothing extra.";
 
     /// <summary>What can be done in the cells of a table, said under them: the keys are not to be guessed.</summary>
     public const string GridHelp = "Move with the arrow keys; hold Shift to select more cells. Type a number and press Enter to change the selected cells, or press + and - to raise and lower them a step, Page Up and Page Down for a larger step. Ctrl+E sets them, adds to them or changes them by a percentage. Ctrl+C copies, Ctrl+V pastes. The right mouse button shows all of these.";
@@ -111,6 +116,8 @@ public static class Details {
             blocks.Add(new PageBlock.Actions([.. recentFiles.Select(path => new PageAction(RecentLabel(path), PageCommand.OpenRecent, path))], "Recent files"));
         }
         blocks.Add(new PageBlock.Notice(Severity.Info, "Early version", EarlyVersion));
+        blocks.Add(new PageBlock.Section("Free to use", [new("", FreeToUse)]));
+        blocks.Add(new PageBlock.Actions([new PageAction("Support on Ko-fi", PageCommand.OpenLink, SupportUrl)]));
         blocks.Add(new PageBlock.Section("New here?", [
             new("", "A ROM is the program and the settings of an engine computer (ECU). It is read from the chip inside the ECU into a file, usually a .bin file of 32 KB."),
             new("", "Open such a file to see what it is and which fuel and ignition tables it holds."),
@@ -184,7 +191,24 @@ public static class Details {
         new PageBlock.Actions([new("Dismiss", PageCommand.Dismiss)]),
     ];
 
-    /// <summary>What saving did, in a sentence or two: for a screen reader and for the line under the cells.</summary>
+    /// <summary>
+    /// Whether a save is one after which the program reminds that it is free and can be tipped:
+    /// the 10th, then every 50th after it. Rarely enough not to be in the way of work.
+    /// </summary>
+    public static bool RemindsOfSupport(int saves) => saves >= 10 && (saves - 10) % 50 == 0;
+
+    /// <summary>The reminder above the page after a save: a tip is welcome, never needed, and it can be turned off.</summary>
+    public static IReadOnlyList<PageBlock> SupportReminder(int saves) => [
+        new PageBlock.Notice(Severity.Info, "Free to use",
+            $"That makes {saves.ToString("N0", Format)} saves with Honda ROM Editor. It is free, and it stays free. If it saves you time, you can leave a tip on Ko-fi. A tip buys nothing extra."),
+        new PageBlock.Actions([
+            new("Support on Ko-fi", PageCommand.OpenLink, SupportUrl, Primary: true),
+            new("Do not remind me again", PageCommand.StopSupportReminders),
+            new("Dismiss", PageCommand.Dismiss),
+        ]),
+    ];
+
+    /// <summary>What saving did), in a sentence or two: for a screen reader and for the line under the cells.</summary>
     public static string Said(SaveResult.Saved saved) {
         var said = $"Saved {Path.GetFileName(saved.Path)}.";
         if (saved.ChecksumCorrected) said += " The checksum was corrected.";

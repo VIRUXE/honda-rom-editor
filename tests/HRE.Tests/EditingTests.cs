@@ -408,4 +408,35 @@ public class EditingTests {
         Assert.Null(view.Setting);
         Assert.Contains(view.Controls.OfType<TextBox>(), v => v.AccessibleName == "Can be changed" && v.Text == "No: this value is fixed");
     });
+
+    [Fact]
+    public void TheReminderThatTheProgramIsFreeComesRarelyAndCanBeTurnedOff() {
+        Assert.Equal([10, 60, 110], Enumerable.Range(0, 120).Where(Details.RemindsOfSupport));
+        var reminder = Details.SupportReminder(1_010);
+        Assert.Equal((Severity.Info, "Free to use"), (((PageBlock.Notice)reminder[0]).Severity, ((PageBlock.Notice)reminder[0]).Heading));
+        Assert.Contains("1,010 saves", ((PageBlock.Notice)reminder[0]).Body);
+        Assert.Equal([PageCommand.OpenLink, PageCommand.StopSupportReminders, PageCommand.Dismiss], ((PageBlock.Actions)reminder[1]).Items.Select(i => i.Command));
+
+        OnUiThread(() => WithMiniFile((folder, path) => {
+            // The first save keeps a copy of the file and says so; that comes before any reminder.
+            var settings = new AppSettings { Saves = 8 };
+            using var form = new MainForm(Packs, [], settings);
+            form.OpenRom(path);
+            Assert.True(form.Save());
+            Assert.Equal("Saved mini.bin", Assert.IsType<PageBlock.Notice>(form.Page.Page!.Blocks[0]).Heading);
+
+            // The tenth save reminds, above the page; the work goes on under it.
+            Assert.True(form.Save());
+            Assert.Equal(10, settings.Saves);
+            Assert.Equal("Free to use", Assert.IsType<PageBlock.Notice>(form.Page.Page!.Blocks[0]).Heading);
+
+            form.RunPageAction(form.Page.Page!.Blocks.OfType<PageBlock.Actions>().SelectMany(a => a.Items).Single(i => i.Label == "Do not remind me again"));
+            Assert.False(settings.SupportReminders);
+            Assert.DoesNotContain(form.Page.Page!.Blocks.OfType<PageBlock.Notice>(), n => n.Heading == "Free to use");
+
+            settings.Saves = 59;
+            Assert.True(form.Save());
+            Assert.DoesNotContain(form.Page.Page!.Blocks.OfType<PageBlock.Notice>(), n => n.Heading == "Free to use");
+        }));
+    }
 }

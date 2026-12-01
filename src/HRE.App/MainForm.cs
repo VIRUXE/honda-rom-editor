@@ -15,7 +15,6 @@ public sealed partial class MainForm : ThemedForm {
     private const string AppName = "Honda ROM Editor";
     private const string GettingStartedUrl = "https://github.com/VIRUXE/honda-rom-editor/wiki/Application";
     private const string ReportUrl = "https://github.com/VIRUXE/honda-rom-editor/issues";
-    private const string SupportUrl = "https://ko-fi.com/viruxe";
     private const double ZoomStep = 0.1;
 
     /// <summary>Lets Windows remember the folder of this dialog apart from the other file dialogs to come.</summary>
@@ -173,7 +172,11 @@ public sealed partial class MainForm : ThemedForm {
         switch (session.Save(path, settings.NotesBesideRom)) {
             case SaveResult.Saved saved:
                 settings.Remember(saved.Path);
-                problem = saved.Backup is null ? null : Details.KeptCopy(saved);
+                settings.Saves++;
+                // The copy kept of the file comes first; the reminder waits for another save.
+                problem = saved.Backup is not null ? Details.KeptCopy(saved)
+                    : settings.SupportReminders && Details.RemindsOfSupport(settings.Saves) ? Details.SupportReminder(settings.Saves)
+                    : null;
                 ShowRecentFiles();
                 ShowEditState();
                 ShowStatus();
@@ -336,7 +339,7 @@ public sealed partial class MainForm : ThemedForm {
 
     private void ReportItem_Click(object? sender, EventArgs e) => OpenLink(ReportUrl);
 
-    private void SupportItem_Click(object? sender, EventArgs e) => OpenLink(SupportUrl);
+    private void SupportItem_Click(object? sender, EventArgs e) => OpenLink(Details.SupportUrl);
 
     private void AboutItem_Click(object? sender, EventArgs e) => ShowAbout();
 
@@ -371,7 +374,7 @@ public sealed partial class MainForm : ThemedForm {
         if (dialog.ShowDialog(this) == DialogResult.OK) OpenRom(dialog.FileName);
     }
 
-    private void RunPageAction(PageAction action) {
+    internal void RunPageAction(PageAction action) {
         switch (action.Command) {
             case PageCommand.OpenFile:
                 ChooseRom();
@@ -389,6 +392,13 @@ public sealed partial class MainForm : ThemedForm {
                 problem = null;
                 ShowPage();
                 if (!page.FocusFirst()) tree.Select();
+                break;
+            case PageCommand.StopSupportReminders:
+                settings.SupportReminders = false;
+                problem = null;
+                ShowPage();
+                if (!page.FocusFirst()) tree.Select();
+                Announce("No more reminders. Support on Ko-fi stays in the Help menu.");
                 break;
         }
     }
@@ -598,7 +608,7 @@ public sealed partial class MainForm : ThemedForm {
     }
 
     private void ShowAbout() {
-        using var about = new AboutForm(AppName, ReportUrl, SupportUrl);
+        using var about = new AboutForm(AppName, ReportUrl, Details.SupportUrl);
         about.ShowDialog(this);
     }
 }

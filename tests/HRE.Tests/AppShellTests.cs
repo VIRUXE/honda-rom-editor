@@ -250,6 +250,9 @@ public class AppShellTests {
         var page = Details.Start(Packs, [], []);
         Assert.Equal(new PageAction("Open a file...", PageCommand.OpenFile, Primary: true), Assert.IsType<PageBlock.Actions>(page.Blocks[0]).Items.Single());
         Assert.Contains(Notices(page), n => n.Severity == Severity.Info && n.Body == Details.EarlyVersion);
+        // The program is free; a tip is offered, never asked for.
+        Assert.Equal(Details.FreeToUse, Sections(page).Single(s => s.Heading == "Free to use").Rows.Single().Value);
+        Assert.Contains(page.Blocks.OfType<PageBlock.Actions>().SelectMany(a => a.Items), i => i == new PageAction("Support on Ko-fi", PageCommand.OpenLink, Details.SupportUrl));
         // The kinds of ROM by name; the identifiers of their descriptions are nobody's business here.
         Assert.Equal(["Mini test ROM"], Sections(page).Single(s => s.Heading == "ROMs this version can open").Rows.Select(r => r.Value));
         Assert.DoesNotContain(page.Blocks.OfType<PageBlock.Actions>(), a => a.Heading is not null);
