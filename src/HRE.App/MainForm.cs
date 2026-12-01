@@ -15,6 +15,7 @@ public sealed partial class MainForm : ThemedForm {
     private const string AppName = "Honda ROM Editor";
     private const string GettingStartedUrl = "https://github.com/VIRUXE/honda-rom-editor/wiki/Application";
     private const string ReportUrl = "https://github.com/VIRUXE/honda-rom-editor/issues";
+    private const string SupportUrl = "https://ko-fi.com/viruxe";
     private const double ZoomStep = 0.1;
 
     /// <summary>Lets Windows remember the folder of this dialog apart from the other file dialogs to come.</summary>
@@ -335,6 +336,8 @@ public sealed partial class MainForm : ThemedForm {
 
     private void ReportItem_Click(object? sender, EventArgs e) => OpenLink(ReportUrl);
 
+    private void SupportItem_Click(object? sender, EventArgs e) => OpenLink(SupportUrl);
+
     private void AboutItem_Click(object? sender, EventArgs e) => ShowAbout();
 
     private void Tree_AfterSelect(object? sender, TreeViewEventArgs e) {
@@ -595,7 +598,7 @@ public sealed partial class MainForm : ThemedForm {
     }
 
     private void ShowAbout() {
-        using var about = new AboutForm(AppName, ReportUrl);
+        using var about = new AboutForm(AppName, ReportUrl, SupportUrl);
         about.ShowDialog(this);
     }
 }

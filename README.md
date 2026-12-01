@@ -8,6 +8,7 @@
   <img alt="Windows" src="https://img.shields.io/badge/Windows-WinForms-0078D4?style=for-the-badge&logo=windows11&logoColor=white">
   <img alt="Theme: black" src="https://img.shields.io/badge/theme-black%20only-000000?style=for-the-badge">
   <a href="LICENSE"><img alt="Licence: Unlicense" src="https://img.shields.io/badge/licence-Unlicense-eb3c2d?style=for-the-badge"></a>
+  <a href="https://ko-fi.com/viruxe"><img alt="Support on Ko-fi" src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -169,6 +170,12 @@ skipped when those are missing.
 | [Feature bundle](https://github.com/VIRUXE/honda-rom-editor/wiki/Feature-bundle) | Every planned editor and firmware feature |
 | [Testing without hardware](https://github.com/VIRUXE/honda-rom-editor/wiki/Testing-without-hardware) | How each area is verified |
 | [Research notes](docs/research/README.md) | How we know: the ROM corpus, the firmware types, what tuning programs leave in a ROM, what the black theme takes, what the platform offers |
+
+## Free to use
+
+Honda ROM Editor is free, and it stays free: no paid version, no locked features, no licence keys.
+If it saves you time and you want to say thanks, you can leave a tip on
+[Ko-fi](https://ko-fi.com/viruxe). A tip buys nothing extra; everyone gets the same program.
 
 ## Licence
 

@@ -19,6 +19,7 @@ partial class AboutForm {
         this.purposeLabel = new System.Windows.Forms.Label();
         this.earlyLabel = new System.Windows.Forms.Label();
         this.reportLink = new System.Windows.Forms.LinkLabel();
+        this.supportLink = new System.Windows.Forms.LinkLabel();
         this.buttons = new System.Windows.Forms.FlowLayoutPanel();
         this.close = new HRE.App.ThemedButton();
         this.copy = new HRE.App.ThemedButton();
@@ -35,6 +36,7 @@ partial class AboutForm {
         this.column.Controls.Add(this.purposeLabel);
         this.column.Controls.Add(this.earlyLabel);
         this.column.Controls.Add(this.reportLink);
+        this.column.Controls.Add(this.supportLink);
         this.column.Controls.Add(this.buttons);
         this.column.Dock = System.Windows.Forms.DockStyle.Fill;
         this.column.FlowDirection = System.Windows.Forms.FlowDirection.TopDown;
@@ -86,6 +88,15 @@ partial class AboutForm {
         this.reportLink.Text = "Report a problem or ask a question";
         this.reportLink.LinkClicked += new System.Windows.Forms.LinkLabelLinkClickedEventHandler(this.ReportLink_LinkClicked);
         //
+        // supportLink
+        //
+        this.supportLink.AutoSize = true;
+        this.supportLink.Name = "supportLink";
+        this.supportLink.TabIndex = 5;
+        this.supportLink.TabStop = true;
+        this.supportLink.Text = "Free to use. Support it on Ko-fi";
+        this.supportLink.LinkClicked += new System.Windows.Forms.LinkLabelLinkClickedEventHandler(this.SupportLink_LinkClicked);
+        //
         // buttons
         //
         this.buttons.AutoSize = true;
@@ -95,7 +106,7 @@ partial class AboutForm {
         this.buttons.FlowDirection = System.Windows.Forms.FlowDirection.RightToLeft;
         this.buttons.Margin = new System.Windows.Forms.Padding(0, 16, 0, 0);
         this.buttons.Name = "buttons";
-        this.buttons.TabIndex = 5;
+        this.buttons.TabIndex = 6;
         //
         // close
         //
@@ -148,6 +159,7 @@ partial class AboutForm {
     private System.Windows.Forms.Label purposeLabel;
     private System.Windows.Forms.Label earlyLabel;
     private System.Windows.Forms.LinkLabel reportLink;
+    private System.Windows.Forms.LinkLabel supportLink;
     private System.Windows.Forms.FlowLayoutPanel buttons;
     private ThemedButton close;
     private ThemedButton copy;
