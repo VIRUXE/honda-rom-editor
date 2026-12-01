@@ -46,6 +46,7 @@ partial class MainForm {
         this.gettingStartedItem = new System.Windows.Forms.ToolStripMenuItem();
         this.supportedRomsItem = new System.Windows.Forms.ToolStripMenuItem();
         this.reportItem = new System.Windows.Forms.ToolStripMenuItem();
+        this.supportItem = new System.Windows.Forms.ToolStripMenuItem();
         this.helpSeparator = new System.Windows.Forms.ToolStripSeparator();
         this.aboutItem = new System.Windows.Forms.ToolStripMenuItem();
         this.status = new HRE.App.ThemedStatusStrip();
@@ -307,6 +308,7 @@ partial class MainForm {
             this.gettingStartedItem,
             this.supportedRomsItem,
             this.reportItem,
+            this.supportItem,
             this.helpSeparator,
             this.aboutItem});
         this.helpMenu.Name = "helpMenu";
@@ -333,6 +335,13 @@ partial class MainForm {
         this.reportItem.Name = "reportItem";
         this.reportItem.Text = "&Report a problem";
         this.reportItem.Click += new System.EventHandler(this.ReportItem_Click);
+        //
+        // supportItem
+        //
+        this.supportItem.AccessibleDescription = "Leave a tip for the makers on Ko-fi; the program stays free, in the browser";
+        this.supportItem.Name = "supportItem";
+        this.supportItem.Text = "&Support on Ko-fi";
+        this.supportItem.Click += new System.EventHandler(this.SupportItem_Click);
         //
         // helpSeparator
         //
@@ -495,6 +504,7 @@ partial class MainForm {
     private System.Windows.Forms.ToolStripMenuItem gettingStartedItem;
     private System.Windows.Forms.ToolStripMenuItem supportedRomsItem;
     private System.Windows.Forms.ToolStripMenuItem reportItem;
+    private System.Windows.Forms.ToolStripMenuItem supportItem;
     private System.Windows.Forms.ToolStripSeparator helpSeparator;
     private System.Windows.Forms.ToolStripMenuItem aboutItem;
     private ThemedStatusStrip status;
