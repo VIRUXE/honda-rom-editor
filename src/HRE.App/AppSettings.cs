@@ -31,6 +31,12 @@ public sealed class AppSettings {
     /// <summary>Files opened lately, the latest first.</summary>
     public List<string> RecentFiles { get; set; } = [];
 
+    /// <summary>How many times a ROM was saved, for the occasional reminder that the program is free.</summary>
+    public int Saves { get; set; }
+
+    /// <summary>Whether the program reminds, now and then after a save, that a tip on Ko-fi is welcome.</summary>
+    public bool SupportReminders { get; set; } = true;
+
     /// <summary>Puts a file at the head of the recent files.</summary>
     public void Remember(string path) {
         Forget(path);
@@ -44,6 +50,7 @@ public sealed class AppSettings {
     internal void Repair() {
         TextZoom = double.IsFinite(TextZoom) ? Math.Clamp(TextZoom, SmallestZoom, LargestZoom) : 1.0;
         ListWidth = Math.Clamp(ListWidth, 160, 2000);
+        Saves = Math.Max(0, Saves);
         RecentFiles = [.. (RecentFiles ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).Take(MostRecentFiles)];
         Smoothing ??= new SmoothingChoice();
         Smoothing.Repair();
