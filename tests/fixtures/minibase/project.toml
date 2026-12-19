@@ -1,0 +1,44 @@
+name = "minibase"
+entry = "main.asm"
+config = "config.inc"
+definitions = "definitions.toml"
+output = "minibase.bin"
+rom_size = 32768
+version = 2
+
+[[ecus]]
+id = "a"
+value = 0
+
+[[ecus]]
+id = "b"
+value = 1
+open = ["One input is not read yet."]
+
+[[features]]
+key = "FEATURE_X"
+label = "Feature X"
+default = true
+doc = "A four-byte routine that is gutted to RT + padding when off."
+
+[[options]]
+key = "DATALOG_PROTOCOL"
+label = "Datalog protocol"
+default = "stock"
+doc = "Which serial routine is assembled at serial_rx."
+
+[[options.choices]]
+name = "stock"
+value = 0
+label = "Factory"
+doc = "The routine the ROM came with."
+
+[[options.choices]]
+name = "second"
+value = 1
+label = "Second routine"
+
+[[options.choices]]
+name = "third"
+value = 2
+label = "Third routine"

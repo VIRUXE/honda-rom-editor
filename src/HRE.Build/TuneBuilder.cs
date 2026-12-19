@@ -1,0 +1,84 @@
+using HRE.Core;
+using HRE.Definitions;
+
+namespace HRE.Build;
+
+/// <summary>Turns a tune, the base it is made on and the ECU that was picked into a ROM image.</summary>
+public static class TuneBuilder {
+    /// <summary>
+    /// Assembles the base with the tune's features and options (the base's defaults where the tune
+    /// says nothing) and the number of the ECU, applies the tune's edits, fixes the checksum and
+    /// resolves the definitions against the symbol map. The image and the symbol map are written to
+    /// <paramref name="buildDirectory"/> as <c>&lt;base id&gt;.bin</c> and <c>&lt;base id&gt;.map.json</c>;
+    /// nothing is written into the base's own folder. A feature or option of the tune that the base
+    /// does not declare is left out and listed in <see cref="BuildResult.Problems"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The tune is for another base, or the base does not list the ECU.</exception>
+    /// <exception cref="HreFormatException">The tune sets an option to a choice the base does not offer.</exception>
+    public static async Task<BuildResult> BuildAsync(RomBase romBase, Tune tune, string ecuId, Rasm66kTool assembler, string buildDirectory, CancellationToken cancel = default) {
+        if (tune.Base != romBase.Id) throw new ArgumentException($"the tune is for the base {tune.Base}, not {romBase.Id}", nameof(tune));
+        var manifest = romBase.Manifest;
+        var ecu = manifest.Ecus.FirstOrDefault(e => e.Id == ecuId) ?? throw new ArgumentException($"the base {romBase.Id} has no ECU {ecuId}", nameof(ecuId));
+
+        var defines = new Dictionary<string, long>(StringComparer.Ordinal) { [ProjectManifest.EcuKey] = ecu.Value };
+        foreach (var feature in manifest.Features) {
+            defines[feature.Key] = tune.Features.GetValueOrDefault(feature.Key, feature.Default) ? 1 : 0;
+        }
+        foreach (var option in manifest.Options) {
+            var name = tune.Options.GetValueOrDefault(option.Key, option.Default);
+            var choice = option.Choice(name) ?? throw new HreFormatException($"{option.Key} is set to \"{name}\", which this program does not offer.");
+            defines[option.Key] = choice.Value;
+        }
+        var lacking = LackingSettings(manifest, tune);
+
+        Directory.CreateDirectory(buildDirectory);
+        var imagePath = Path.Combine(buildDirectory, romBase.Id + ".bin");
+        var assembledPath = imagePath + ".asm";
+        var mapPath = Path.Combine(buildDirectory, romBase.Id + ".map.json");
+
+        AssembleResult assembly;
+        try {
+            assembly = await assembler.AssembleAsync(romBase.EntryPath, assembledPath, mapPath, defines, manifest.RomSize, cancel);
+        } catch {
+            File.Delete(assembledPath);
+            throw;
+        }
+        if (!assembly.Succeeded) {
+            File.Delete(assembledPath);
+            return new BuildResult { Diagnostics = assembly.Diagnostics, Problems = lacking };
+        }
+
+        RomImage assembled;
+        try {
+            assembled = RomImage.Load(assembledPath);
+        } finally {
+            File.Delete(assembledPath);
+        }
+        var map = SymbolMap.FromJson(await File.ReadAllTextAsync(mapPath, cancel));
+        var (defs, resolveProblems) = ParamDefinitions.Resolve(romBase.Definitions, map);
+        var problems = new List<string>(lacking);
+        problems.AddRange(resolveProblems);
+        var result = new BuildResult { Assembled = assembled, Map = map, Defs = defs, Problems = problems, Diagnostics = assembly.Diagnostics };
+
+        RomImage image;
+        try {
+            image = Checksum.Fix(OverlayOps.Apply(tune.Overlay, assembled, map));
+        } catch (OverlayException e) {
+            return result with { Problems = [.. problems, e.Message] };
+        }
+        image.Save(imagePath);
+        return result with { Image = image };
+    }
+
+    /// <summary>What the tune sets that the base has no feature or option for: features first, then options, each in key order.</summary>
+    private static List<string> LackingSettings(ProjectManifest manifest, Tune tune) {
+        var problems = new List<string>();
+        foreach (var (key, on) in tune.Features.OrderBy(p => p.Key, StringComparer.Ordinal)) {
+            if (manifest.Features.All(f => f.Key != key)) problems.Add($"This tune switches {(on ? "on" : "off")} {key}, which this program does not have.");
+        }
+        foreach (var key in tune.Options.Keys.Order(StringComparer.Ordinal)) {
+            if (manifest.Options.All(o => o.Key != key)) problems.Add($"This tune sets {key}, which this program does not have.");
+        }
+        return problems;
+    }
+}
