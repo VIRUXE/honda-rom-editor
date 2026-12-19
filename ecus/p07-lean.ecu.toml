@@ -3,7 +3,7 @@ name = "P07 / P1G (lean burn, two processors)"
 doc = "Board 02D01560. It has a second processor (M66201) next to the main one, for the factory wideband sensor. A P07 without the second processor is a P28 for this purpose, so pick P28 for it."
 tested = false
 notices = [
-    "An external wideband goes on pin D12. Pin D14 belongs to the second processor and cannot be read.",
+    "Another project's board notes put an external wideband input on pin D12, not D14; that was not checked here, and this build reads no wideband.",
     "The factory lean-burn mode is not part of this program.",
 ]
 differs = [

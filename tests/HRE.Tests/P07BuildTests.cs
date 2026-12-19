@@ -80,6 +80,20 @@ public sealed partial class P07BuildTests {
         return result;
     }
 
+    /// <summary>Builds <paramref name="tune"/> for <c>p28</c> and for <c>p07-lean</c>, and requires both builds to have no problems.</summary>
+    private static async Task<(RomImage P28, RomImage P07)> BuildBothOf(RomBase romBase, Tune tune, string what) {
+        var folder = Directory.CreateTempSubdirectory("hre_p07_");
+        try {
+            var p28 = await BuildFor(romBase, tune, "p28", Path.Combine(folder.FullName, "p28"));
+            var p07 = await BuildFor(romBase, tune, "p07-lean", Path.Combine(folder.FullName, "p07"));
+            Assert.True(p28.Problems.Count == 0, $"the p28 build {what} has problems: {string.Join("; ", p28.Problems)}");
+            Assert.True(p07.Problems.Count == 0, $"the p07-lean build {what} has problems: {string.Join("; ", p07.Problems)}");
+            return (p28.Image!, p07.Image!);
+        } finally {
+            TempFolders.Delete(folder.FullName);
+        }
+    }
+
     /// <summary>A disassembled image: the instruction at each address where one starts, and the ranges shown as data.</summary>
     private sealed record Listing(IReadOnlyDictionary<int, string> Code, IReadOnlyList<(int First, int Last)> Data);
 
@@ -184,9 +198,9 @@ public sealed partial class P07BuildTests {
     public void TheOpenPointsAreListed() {
         var p28 = RomBase.Open(Workspace.P28Base);
         var points = p28.Manifest.Ecus.Single(e => e.Id == "p07-lean").Open;
-        Assert.True(points.Count >= 8, $"the p07-lean entry lists {points.Count} open points");
+        Assert.True(points.Count == 11, $"the p07-lean entry lists {points.Count} open points, not 11");
         Assert.DoesNotContain(points, p => p.Contains("does not change anything for this board yet", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(points, p => System.Text.RegularExpressions.Regex.IsMatch(p, @"\byet\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        Assert.DoesNotContain(points, p => Regex.IsMatch(p, @"\byet\b", RegexOptions.IgnoreCase));
         Assert.All(points, p => Assert.False(string.IsNullOrWhiteSpace(p)));
     }
 
@@ -205,13 +219,33 @@ public sealed partial class P07BuildTests {
         }
     }
 
-    [AssemblerFact]
-    public async Task TheP07BuildDiffersFromTheP28BuildOnlyAtTheListedPlaces() {
-        var (p28, p07, _) = await BuildBoth();
+    /// <summary>Requires the two images to differ only in the checksum byte and inside the listed places.</summary>
+    private static void DiffersOnlyAtTheListedPlaces(RomImage p28, RomImage p07, string what) {
         Assert.Equal(p28.Length, p07.Length);
         for (var at = 0; at < p28.Length; at++) {
             if (at == ChecksumByte(p28) || InAPlace(at) || p28.Bytes[at] == p07.Bytes[at]) continue;
-            Assert.Fail($"the P07 build differs from the P28 build at 0x{at:X4} ({p28.Bytes[at]:X2} against {p07.Bytes[at]:X2}), which is in none of the listed places");
+            Assert.Fail($"the P07 build {what} differs from the P28 build at 0x{at:X4} ({p28.Bytes[at]:X2} against {p07.Bytes[at]:X2}), which is in none of the listed places");
+        }
+    }
+
+    [AssemblerFact]
+    public async Task TheP07BuildDiffersFromTheP28BuildOnlyAtTheListedPlaces() {
+        var (p28, p07, _) = await BuildBoth();
+        DiffersOnlyAtTheListedPlaces(p28, p07, "of an unchanged tune");
+    }
+
+    [AssemblerFact]
+    public async Task TheP07BuildStillAssemblesWithEveryOptionAndWithEveryFeatureOff() {
+        var romBase = RomBase.Open(Workspace.P28Base);
+        var untouched = new Tune { Base = romBase.Id, BaseVersion = romBase.Manifest.Version };
+        Assert.NotEmpty(romBase.Manifest.Features);
+        (string What, Tune Tune)[] tunes = [
+            ("with the HRE stream", untouched with { Options = new Dictionary<string, string> { ["DATALOG_PROTOCOL"] = "hre-stream" } }),
+            ("with every feature off", untouched with { Features = romBase.Manifest.Features.ToDictionary(f => f.Key, _ => false) }),
+        ];
+        foreach (var (what, tune) in tunes) {
+            var (p28, p07) = await BuildBothOf(romBase, tune, what);
+            DiffersOnlyAtTheListedPlaces(p28, p07, what);
         }
     }
 
@@ -490,9 +524,70 @@ public sealed partial class P07BuildTests {
             Assert.Equal(next, Instruction(p07, site + length), ignoreCase: true);
             Assert.Equal(inP28, Instruction(p28, site), ignoreCase: true);
         }
-        // Port B bit 4 and port C bit 6 are open points: still written as on the P28.
+        // Port B bit 4 (automatic gearbox only) and port C bit 6 (1 with the stock calibration) are still written as on the P28.
         Assert.Equal("MB P0.4, C", Instruction(p07, 0x3387), ignoreCase: true);
         Assert.Equal("MB P1.6, C", Instruction(p07, 0x44F3), ignoreCase: true);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="instruction"/> writes bit <paramref name="bit"/> of the port image
+    /// <paramref name="port"/>: a bit instruction (<c>SB P4.0</c>, <c>RB P4.0</c>, <c>MB P4.0, C</c>), or an
+    /// instruction on the whole byte that can change that bit (<c>ANDB P1, #0fch</c> changes only bits 0
+    /// and 1). The port may also be written as <c>off(P4)</c>.
+    /// </summary>
+    private static bool WritesTheBit(string instruction, string port, int bit) {
+        var at = $@"(?:off\()?{port}\)?";
+        if (Regex.IsMatch(instruction, $@"^(?:(?:SB|RB) {at}\.{bit}|MB {at}\.{bit}, C)$", RegexOptions.IgnoreCase)) return true;
+        if (Regex.Match(instruction, $@"^(?<op>ANDB?|ORB?|XORB?) {at}, #(?<mask>[0-9a-f]+)h$", RegexOptions.IgnoreCase) is { Success: true } masked) {
+            var set = (int.Parse(masked.Groups["mask"].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture) >> bit & 1) == 1;
+            return masked.Groups["op"].Value.StartsWith("AND", StringComparison.OrdinalIgnoreCase) ? !set : set;
+        }
+        return Regex.IsMatch(instruction, $@"^(?:(?:MOVB?|ORB?|ANDB?|XORB?|CLRB?|INCB?|DECB?|SLLB?|SRLB?|SRAB?|ROLB?|RORB?) {at}(?:,|$)|STB? A, {at}$)", RegexOptions.IgnoreCase);
+    }
+
+    /// <summary>Requires the addresses of the instructions of <paramref name="listing"/> that match to be exactly <paramref name="allowed"/>.</summary>
+    private static void OnlyAt(IReadOnlyList<KeyValuePair<int, string>> listing, Func<string, bool> matches, IReadOnlyCollection<int> allowed, string what) {
+        var found = listing.Where(i => matches(i.Value)).ToList();
+        foreach (var (at, text) in found) {
+            Assert.True(allowed.Contains(at), $"the P07 image has a {what} at 0x{at:X4} ({text})");
+        }
+        foreach (var at in allowed) {
+            Assert.True(found.Any(i => i.Key == at), $"the P07 image has no {what} at 0x{at:X4}");
+        }
+    }
+
+    [AssemblerFact]
+    public async Task TheP07ImageDoesNotTouchWhatTheBoardDoesNotHave() {
+        var (p28, p07, map) = await BuildBoth();
+        var listing = Instructions(p07, 0, p07.Length - 1);
+        // The checks below run on the P07 image only; on the P28 image they find what they look for.
+        var inP28 = Instructions(p28, 0, p28.Length - 1);
+        Assert.Contains(inP28, i => WritesTheBit(i.Value, "P4", 0));
+        Assert.Contains(inP28, i => i.Key == 0x2744 && WritesTheBit(i.Value, "P0", 6));
+        Assert.DoesNotContain(inP28, i => i.Key == 0x5F92 && WritesTheBit(i.Value, "P1", 7));
+        var inInt1 = Address(map, "p07_crank_phase_int1");
+        var inTooth = Address(map, "p07_crank_phase_tooth");
+        var inScan = Address(map, "p07_load_scan");
+        var end = Address(map, "p07_code_end");
+
+        // The start values at restart write every bit of P0, P1 and P4; ThePortsStartAsOnTheP07 pins them.
+        int[] startValues = [0x2297, 0x229D, 0x22E5];
+        listing = [.. listing.Where(i => !startValues.Contains(i.Key))];
+
+        OnlyAt(listing, i => WritesTheBit(i, "P4", 0), [], "write of P4.0, an input on this board");
+        OnlyAt(listing, i => WritesTheBit(i, "P4", 3), [], "write of P4.3");
+        OnlyAt(listing, i => WritesTheBit(i, "P0", 6), [], "write of P0.6");
+        OnlyAt(listing, i => WritesTheBit(i, "P1", 3), [], "write of P1.3, the knock board's data line on a P28");
+        OnlyAt(listing, i => WritesTheBit(i, "P1", 7), [0x39AF, inInt1, inTooth], "write of P1.7");
+
+        // ADCR1H goes into the multiplexer table only from the scan piece, which stores ADCR5H for index 0.
+        foreach (var (at, text) in listing.Where(i => Regex.IsMatch(i.Value, @"^STB A, 003c6h\[X1\]$", RegexOptions.IgnoreCase))) {
+            Assert.True(at >= inScan && at < end, $"the P07 image stores into 003c6h[X1] at 0x{at:X4} ({text}), outside the scan piece");
+        }
+        Assert.Contains(listing, i => i.Key >= inScan && i.Key < end && Regex.IsMatch(i.Value, @"^STB A, 003c6h\[X1\]$", RegexOptions.IgnoreCase));
+
+        // The switch buffer is addressed only at the automatic gearbox's own read.
+        OnlyAt(listing, i => i.Contains("04700h", StringComparison.OrdinalIgnoreCase), [0x3CBB], "use of the address 04700h");
     }
 
     [AssemblerFact]
