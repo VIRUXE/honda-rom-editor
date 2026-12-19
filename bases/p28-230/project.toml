@@ -15,7 +15,15 @@ value = 0
 [[ecus]]
 id = "p07-lean"
 value = 1
-open = ["This build does not change anything for this board yet."]
+open = [
+    "This build has never been run on a real engine computer. It was checked only by reading the program, so try it on a bench before a car.",
+    "The factory program pulses one more output of the main processor, and what that output drives on this board is not known. This build does not pulse it.",
+    "The oxygen sensor heater is switched the way a P28 does it, which is not the way the factory P07 program does it.",
+    "One input on the board decides whether the program behaves as for an automatic gearbox. Its level on this board is not known, so if the car behaves as an automatic, this is why.",
+    "Do not switch knock control on. On this board the program would read the power steering switch as the signal of the knock board.",
+    "The factory wideband oxygen sensor and lean burn are not used. An external wideband goes on pin D12, not on pin D14.",
+    "Some board configuration inputs are used differently by the factory program, so options that a P28 reads from the board may read differently here.",
+]
 
 [[features]]
 key = "FEATURE_DTC_FREEZE_FRAME"

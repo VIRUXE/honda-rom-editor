@@ -1,0 +1,283 @@
+# The P07 / P1G board and the P28-230 program
+
+What differs between the two-processor P07 / P1G board (board 02D01560, lean burn) and the board the P28-230 program was written for, how that was found out, and what the P28-230 source project changes to build for the P07 board. The wiki page [Tunes, bases and ECUs](https://github.com/VIRUXE/honda-rom-editor/wiki/Tunes) says how a tune is built for an ECU.
+
+**Nothing in this note was run on a real engine computer or in an emulator.** The build was checked by assembling it, comparing the two images byte by byte, and reading the instructions back from the image with the disassembler. Where the code does not show what a pin drives on the board, this note says so and the question is listed as open.
+
+## Credit
+
+The list of differences between this board and a P28 was first published in the documentation of the [hts2p07](https://github.com/miro-builds/hts2p07) project, which was the lead for this work. Every item was then read in Honda's own P07 program, several more were found there, and none of that project's code is used.
+
+## The images
+
+All are 32768-byte images of the public archive `hondabase/files-archive`, folder `ecu-roms`. Listings were made with the `rasm66k` disassembler.
+
+| Image | What it is |
+|---|---|
+| `37820-P28-L50.bin` | The P28 program the base assembles to. The base's `base_sha256` equals the hash of this file. A P28 address is therefore both a source address and an address in this image. |
+| `p07-g01-252.bin` | Honda's P07 program, used as the reference. A 66207 program for the main processor of the two-processor board: same code base as the P28-230, the same break and restart handler, register self-tests equal. It never addresses `4700h`. It sets `P4IO` to `0Ch` and uses the 82C55 at the same four addresses as the P28 (`0F00h`, `1F00h`, `2F00h`, `3F00h`). |
+| `P07-225--.bin` | Another revision of the same main program. 682 bytes differ from `p07-g01-252.bin`. Every input and output instruction used below sits at the same address with the same bytes. Used only as a cross-check. |
+| `p07-g01-218.bin` | Only `0000h` to `0F10h` holds code. It uses neither the 82C55 nor `4700h`, reads the A/D converter heavily and uses the serial port. This fits the second processor's program, not a main-processor program. That the chip is an M66201 cannot be confirmed from the image, and `rasm66k` decodes it with the 66207 register names, which may be wrong for that chip. Not used. |
+| `P07-900-262MCU.bin` | A 66207 program wired like `p07-g01-252.bin` for every row below, but with other start values for `P0` and `P4`, and it does read `4700h` (at `27C2h`, `2B47h` and `4188h`). So it is for a board variant with something at `4700h`. Which board was not established. Not used. |
+| `303stock-P07-D15Z1.bin` | A single-processor program wired like a P28 (`P4IO = 0Dh`, crank phase on `P4.0`, `4700h` read, knock-board exchange on `P1.7`). Not the two-processor board. Not used. |
+
+RAM addresses differ between the P28-230 and the P07 program (the P07 RAM map is shifted: the P28 restart code `0EBh` is `0F6h` on the P07, the multiplexer arrays `3BEh` and `3C6h` are `3EBh` and `3F3h`). A signal is therefore matched by the structure and use of the routine it sits in, not by RAM address. Where an automatic alignment of the two listings was used, each pairing quoted here was then read by hand in both listings.
+
+## The board as the two programs use it
+
+| Item | P28-230 | P07, `p07-g01-252.bin` |
+|---|---|---|
+| 82C55 control word | `3F00h`, `90h` written at `51E4h` to `51E9h` | `3F00h`, `90h` at `4512h` to `4517h` |
+| Port B (out, shadow `P0`) | `1F00h` | `1F00h` |
+| Port C (out, shadow `P1`) | `2F00h` | `2F00h` |
+| Port A (in) | `0F00h`, read at `51F6h`, `290Ah`, `2094h`, `27FDh`, `3C98h`, `4DFCh` | `0F00h`, read at `4524h` and `2578h` only |
+| Port A image | `210h` = port A XOR `38h`, copy at `110h` | `22Fh` = port A XOR `37h`, copy at `133h` |
+| Switch buffer | `4700h`, read at `220Eh`, `2581h`, `2940h`, `3CBBh` | never read |
+| Switch image | `211h` = `4700h` XOR `1Ah`, copy at `111h` | none: the bits live in `22Fh` and on pin `P4.0` |
+| `P4IO` | `0Dh` (`22FCh`); self-test at `3868h` | `0Ch` (`2028h`); self-test at `3125h` |
+| `P4` at start | `F7h` | `FEh` |
+| `P0` / `P1` at start | `EBh` / `44h` | `FBh` / `C8h` |
+| A/D scan set-up | `CLRB ADSEL`, `ADSCAN = 10h` | the same |
+| Multiplexer scan (`P2.5` to `P2.7` select) | `52DEh` to `52F7h`: `ADCR1H` to `3C6h[X1]`, `ADCR0H` to `3BEh[X1]` | `460Ch` to `4625h`: `ADCR1H` to `3F3h[X1]`, `ADCR0H` to `3EBh[X1]` |
+| Once a revolution | `072Ch` to `073Fh` forces the multiplexer to input 0; `0B0Bh` to `0B18h` stores `ADCR0H` to `3BEh` and `0C2h`, `ADCR1H` to `3C6h` | no forcing, no such capture; `ADCR5H` to `0D9h` at `096Eh` |
+
+The 82C55 start-up routine is the same in both programs line for line (`51E4h` to `5200h` against `4512h` to `452Eh`). Only the XOR mask after the port A read differs, and the RAM it lands in.
+
+## One section per signal
+
+"Inverted" means the RAM bit is the opposite of the pin as read. Names such as "VTEC pressure switch" are those of the P28 board documentation; this note establishes only that the same signal is on the same pin and has the same use.
+
+### Starter
+
+| | P28-230 | P07 |
+|---|---|---|
+| Where | `4700h` bit 0, read at `220Eh` (restart), `2581h` and `2940h` (image `211h`) | pin `P4.0`, read at each use, never stored in a switch byte |
+| Polarity | not inverted | not inverted |
+| Readers | `211h.0` at `3A0Ch`, `3A21h`, `3BDCh`, `4278h`, `42A0h`, `483Ch`; `111h.0` at `12E3h` | `MB C,P4.0` at `1F3Ch`, `0D8Eh`, `34A2h`, `3CD7h`, and four more at `32D9h`, `32F0h`, `3880h`, `38A3h` |
+
+The restart handlers are identical around `220Eh` and `1F3Ch`. `P4.0` is an input on the P07 (`P4IO` bit 0 clear) and an output on the P28 (set). The four further P07 reads were counted, but each pairing with a P28 reader was not checked line by line.
+
+Verdict: confirmed. Pin `P4.0`, bit 0, not inverted.
+
+### VTEC pressure switch
+
+| | P28-230 | P07 |
+|---|---|---|
+| Where | `4700h` bit 1 | port A bit 4 |
+| Polarity | inverted (`1Ah` has bit 1 set) | inverted (`37h` has bit 4 set) |
+| Readers | `211h.1` at `3D34h`, `5EABh`; `111h.1` at `120Ch`, `1226h`; `0AB8h` (no P07 counterpart found) | `22Fh.4` at `357Fh`, `5BC6h`; `133h.4` at `1DA2h`, `1DBCh` |
+
+The routines pair up: `3D09h` to `3D40h` against `3557h` to `358Bh`, and the solenoid routines around `1206h` and `1DA2h`. The bit before it is the VTEC solenoid feedback in both. On the P28, port A bit 4 is also the automatic gearbox lock-up A feedback, read at `3C98h` only behind the automatic flag `216h.3`.
+
+Verdict: confirmed. Port A bit 4, inverted.
+
+### A/C request
+
+| | P28-230 | P07 |
+|---|---|---|
+| Where | `4700h` bit 2 | port A bit 3 |
+| Polarity | not inverted | not inverted (`37h` has bit 3 clear) |
+| Readers | `4306h`, `4431h`, `4838h`, `2A93h`, `2C47h`, `5D1Eh`; `111h.2` at `155Ah` | `390Bh`, `3A3Ah`, `3CD3h`, `26FBh` to `2703h`; `133h.3` at `1045h` |
+
+The clutch relay routines have the same frame (`42F9h` to `432Fh` against `38FEh` to `3941h`). The pairing of `2A93h` with `26FBh` was misaligned by the automatic alignment and was read by hand.
+
+Verdict: confirmed. Port A bit 3, not inverted.
+
+### The input ending in `211h.4`
+
+| | P28-230 | P07 |
+|---|---|---|
+| Where | `4700h` bit 4 | port A bit 1 |
+| Polarity | inverted | inverted (`37h` has bit 1 set) |
+| Readers | `2946h` and `295Ch` (a debounce in the main loop), `4830h`, `47DEh`; also `43F6h`, `4479h`, `0D61h` | `257Eh` and `25B9h` (the same debounce), `3CCBh`, `3C88h` |
+
+The three P28 readers without a P07 counterpart are on automatic-gearbox paths or absent on the P07.
+
+Verdict: confirmed. Port A bit 1, inverted.
+
+### The input ending in `210h.3` (power steering pressure switch)
+
+| | P28-230 | P07 |
+|---|---|---|
+| Where | port A bit 3, inverted (`38h` has bit 3 set) | port A bit 2, inverted (`37h` has bit 2 set) |
+| Readers | `2A8Fh`, `2D60h`, `2D73h`, `5EB4h` | `26FFh`, `2978h`, `298Bh`, `5BCFh` |
+
+P28-230 tests only bits 3, 5 and 7 of `210h`. The P07 also reads `22Fh.2` at `59C3h`; no P28 counterpart was traced.
+
+Verdict: confirmed. Port A bit 2, inverted.
+
+### Service check
+
+Port A bit 7, not inverted, in both programs. All seven pairs of readers align as identical code: `0952h` and `087Fh`, `0B98h` and `0A0Eh`, `25E3h` and `22D3h`, `36B1h` and `2F80h`, `3B89h` and `3456h`, `4281h` and `388Fh`, `4850h` and `3CE5h`.
+
+Verdict: confirmed, the same on both.
+
+### Crank phase output
+
+The P28-230 puts the crank phase on pin `P4.0` (output). Honda's P07 program puts it on 82C55 port C bit 7, through the shadow `P1.7`, at the same program points:
+
+| P28-230 | P07 | Place |
+|---|---|---|
+| `03C9h` `SB P4.0` | `03ADh` `SB P1.7`, then `LB A,P1`, `MOV DP,#02F00h`, `STB A,[DP]` | INT1 handler |
+| `06DBh` `MB P4.0,C` | `0657h` `MB P1.7,C` and the same three instructions | tooth interrupt path |
+| `0F54h` `MB C,P4.0` | `0C5Ah` `MB C,P1.7` | read-back, `JLT` follows |
+| `1809h` `MB C,P4.0` | `113Bh` `MB C,P1.7` | read-back, `JLT` follows |
+| `39AFh` `SB P4.0` | `328Ah` to `5D0Eh` `SB P1.7` | start-up block; shadow only |
+| `P4 = F7h` | `P1 = C8h` | both start the line high |
+
+The P07 has one more `SB P1.7`, at `5D48h` with an immediate port C write, reached from `5D30h` in a path that has no P28 counterpart. It is not reproduced.
+
+Verdict: confirmed as "the P07 puts on port C bit 7 what the P28 puts on `P4.0`, at the same points, with the same level at reset". What the line drives on the board is not shown by the code. "Crank phase" is hts2p07's name for it.
+
+### Port B and port C start values
+
+P28-230 `P0 = EBh` (`2297h`) and `P1 = 44h` (`229Dh`). P07 `P0 = FBh` (`1FC3h`) and `P1 = C8h` (`1FC9h`), in the same place of the identical restart handler.
+
+| Bit | P28 | P07 | What the P28 does with it |
+|---|---|---|---|
+| port B bit 4 | 0 | 1 | automatic gearbox lock-up A, written at `3387h` |
+| port C bit 7 | 0 | 1 | the crank phase of the P07 |
+| port C bit 3 | 0 | 1 | knock-board data out, `4E23h`; the P07 never writes it |
+| port C bit 2 | 1 | 0 | oxygen sensor heater, written at `102Ah`, `20A1h`, `44CAh`; the P07 writes `P1.2` only at `3221h` |
+
+Verdict: confirmed. Port B `FBh`, port C `C8h`.
+
+### D10, the electrical load detector
+
+On the P28-230 it is multiplexer 1, input 0, in RAM `3C6h`. It is stored once a revolution at `0B13h` to `0B18h` and by the scan at `52E6h` to `52E8h`, and read by the routine at `3CF1h` (range `0Eh` to `DCh`, fault flag `99h.7`), at `3C17h`, `5390h`, `53BBh` and `5694h`.
+
+On the P07 it comes from A/D channel 5. The routine at `3531h` to `354Fh` is the same routine (same default `25h`, same window `0Eh` to `DCh`, same fault bit), fed from RAM `0D9h`, which is written from `ADCR5H` at `096Eh` and `3552h` and set to `25h` at start-up (`21B8h` to `21BCh`). The P07's multiplexer 1 input 0 (`3F3h`) is written by the scan and read nowhere.
+
+The other multiplexer cells map one to one (P07 address = P28 address + `2Dh`): `3C4h`/`3F1h`, `3C5h`/`3F2h`, `3C8h`/`3F5h`, `3C9h`/`3F6h`, `3C0h`/`3EDh`, `3C1h`/`3EEh`, `3C2h`/`3EFh`, `3CAh`/`3F7h`, `3CBh`/`3F8h`, `3CCh`/`3F9h`, `3CDh`/`3FAh`.
+
+Verdict: confirmed. The electrical load is on A/D channel 5 (`ADCR5H`) in Honda's P07 program, and multiplexer 1 input 0 is unused there. The P28-230 already converts channel 5 (it reads `ADCR5H` at `1052h`, `3D64h`, `53CAh`) with the same scan set-up as the P07.
+
+### Other differences found
+
+**Knock-board exchange.** On every crank tooth P28-230 shifts a word out on port C bits 7 and 3 and writes port C (`4DFCh` to `4E2Dh`); nothing between `4DFAh` and `4E2Eh` tests a flag. The block is absent from the P07 program (the P28's `4DFAh` and `4E2Eh` pair with the P07's `41F7h` and `41F9h`). On the P07 board port C bit 7 is the crank phase, so a P07 build must leave the block out.
+
+**`P4` start value and `P4.3`.** P28 `P4 = F7h`, P07 `FEh`: `P4.3` is 0 on the P28 and 1 on the P07. After the power-on check both clear `P4SF.3`. The P28-230 then writes `P4.3` from its PWM interrupt (`0338h`, duty kept 0, so it stays low). The P07 never writes `P4.3` after reset. What `P4.3` drives on the P07 board: not confirmed.
+
+**`PWM0` (`P4.2`).** The P07 PWM interrupt (`0325h` to `0357h`) alternates `PWMR0` between `0001h` and `FFFFh` on a 49-step count. The P28-230 writes `PWMR0 = FFFFh` once (`234Dh`) and never again. What `P4.2` drives on the P07 board: not confirmed.
+
+**The oxygen sensor heater check.** P28-230 compares port A bit 6 with its heater command (`2094h` to `20CBh`) and sets `9Bh.2` on a mismatch. The P07 has no such read. On the P07, port A bit 6 is a different input, so the check would compare the heater command with an unrelated switch.
+
+**Automatic-gearbox reads.** `3C98h` (port A bit 4, the P07's VTEC pressure switch) and `3CBBh` (raw `4700h` bit 3) run only with `216h.3` set. `216h.3` comes from multiplexer 1 input 1, bit 7 (read at `76E0h`, copied at `55C5h` to `55CFh`), because ROM byte `6011h` is `00h`. On the P07, multiplexer 1 input 1 (`3F4h`) is read at `466Eh` and its bit 7 goes to `39Eh.1`, the bit the serial receive interrupt tests at `0211h`: the P07 uses that input for the job the P28 gives to multiplexer 0 input 5. Its level on a P07 board is not known. If it reads `80h` or more, the P28-230 program runs as an automatic on that board.
+
+**Multiplexer inputs used differently.** P07 multiplexer 0 input 1 (`3ECh`) becomes a five-way selector into `214h.0` to `214h.4` (`4674h` to `4697h`), unless ROM byte `48E5h` is non-zero (it is `00h` in `p07-g01-252.bin`). The P28-230 reads its multiplexer 0 input 1 (`3BFh`) at `55B6h` and `5943h` for its own configuration. The P07 reads multiplexer 0 input 0 (`3EBh`) only at `3866h` and multiplexer 0 input 5 (`3F0h`) at `3859h`. The documentation of hts2p07 reports that multiplexer 0 input 0 reads a constant `FFh` on a bench P07; this was not checked here.
+
+**Port A bit 6 is a switch on the P07.** `22Fh.6` is read at `3A6Fh`, `3C53h` and `3CEAh`, where the P28-230 reads `211h.5` (`45CEh`, `47ABh`, `4858h`). Eighteen places in the P28-230 read `211h.5`. Every one is behind the automatic gearbox flag, behind `227h.3` (which is 0 with this calibration: ROM byte `600Ch` is `00h`), or masked. Port A bit 0 (inverted into `22Fh.0`) is not tested by the P07.
+
+**Outputs the P07 never drives.** Port B bit 4 (`P0.4`, P28 `3387h`), port B bit 6 (`P0.6`, P28 `2744h`, `274Ah`, `2752h`) and port C bit 6 (`P1.6`, P28 `44F3h`). The P07 sets port B bits 4 and 6 to 1 at reset and never writes them; port C bit 6 is 1 at reset in both programs and the P07 never writes it. Where these lines go on the P07 board: not confirmed. The documentation of hts2p07 removes the port B bit 6 toggle in its own patch.
+
+**No handshake with the second processor was found.** The only external addresses `p07-g01-252.bin` uses are `0F00h`, `1F00h`, `2F00h` and `3F00h`. Its restart path differs from the P28-230 only at `1F3Ch` (starter), `1FC3h` and `1FC9h` (`P0`, `P1`), `2011h` (`P4`), `2028h` (`P4IO`), the RAM initialisation and the shifted RAM map. How the main processor gets the wideband value is not shown by any external-bus access. hts2p07 reports the wideband input `D12` on A/D channel 3; the P07 reads `ADCR3H` at `2605h`, aligned with the P28's `29A1h`. This is not established here.
+
+## What the P07 build changes
+
+The source is `bases/p28-230/`. The assembler is given `ECU = 1` for the P07 board and `ECU = 0` for the P28, and the source tests `ECU_P07`. Every changed place has the form `IF ECU_P07`, the P07 instructions, `ELSE`, the stock instructions verbatim, `ENDIF`, and an assertion on the address after it, so no code moves. The P28 build is byte for byte the factory image. Bytes below are as read back from the built images.
+
+### Inputs
+
+| Address | Stock instruction | P07 build | Bytes |
+|---|---|---|---|
+| `220Eh` to `2212h` (starter at restart) | `MOV DP,#04700h` / `LB A,[DP]` / `SRLB A` | `MB C,P4.0` / `NOP` / `NOP` | `62 00 47 F2 63` to `C5 2C 28 00 00` |
+| `22FCh` to `22FFh` (`P4IO`) | `MOVB P4IO,#00Dh` | `MOVB P4IO,#00Ch` | last byte `0D` to `0C` |
+| `3868h` to `386Bh` (`P4IO` self-test) | `CMPB P4IO,#00Dh` | `CMPB P4IO,#00Ch` | last byte `0D` to `0C` |
+| `2581h` to `2584h`, `2940h` to `2943h` (switch byte) | `MOV DP,#04700h` / `LB A,[DP]` | `CAL p07_switch_byte` / `NOP` | `62 00 47 F2` to `32 9A 78 00` |
+| `290Ah` to `290Dh`, `51F6h` to `51F9h` (port A) | `MOV DP,#00F00h` / `LB A,[DP]` | `CAL p07_port_a` / `NOP` | `62 00 0F F2` to `32 B0 78 00` |
+
+The two routines sit in free ROM at `789Ah` (see below).
+
+`p07_switch_byte` (22 bytes) builds the byte the stock code would have read from `4700h`, so that the `XORB A,#01Ah` that follows and every reader of `211h` and `111h` stay as they are. It reads port A and the pin `P4.0`:
+
+| Bit returned | Taken from | Reaches `211h` as |
+|---|---|---|
+| 0 | pin `P4.0` | `P4.0`, raw |
+| 1 | port A bit 4 | not port A bit 4 (VTEC pressure switch) |
+| 2 | port A bit 3 | port A bit 3 (A/C request) |
+| 3 | 0 | 1 (`211h.3` is tested nowhere) |
+| 4 | port A bit 1 | not port A bit 1 |
+| 5 | port A bit 6 | port A bit 6 |
+| 6, 7 | 0 | 0 (no automatic gearbox position switch, which is what a manual P28 reads at rest) |
+
+`p07_port_a` (14 bytes) reads port A and copies bit 2 into bit 3, so that after the `XORB A,#038h` the power steering switch sits in `210h.3` as the P28 expects. Bits 5 and 7 pass through. Port A is read once.
+
+Both routines use no RAM of their own. Each adds two bytes of return address to the stack at its call depth; the stack depth of the P28-230 was not measured. The call sites were checked for what is live in A, DP, the carry and the zero flag at each: none is read before it is loaded again.
+
+### Outputs
+
+| Address | Stock instruction | P07 build |
+|---|---|---|
+| `2297h` to `229Ah` (port B start) | `MOVB P0,#0EBh` | `MOVB P0,#0FBh` |
+| `229Dh` to `22A0h` (port C start) | `MOVB P1,#044h` | `MOVB P1,#0C8h` |
+| `22E5h` to `22E8h` (`P4` start) | `MOVB P4,#0F7h` | `MOVB P4,#0FEh` |
+| `0F54h`, `1809h` (read-back) | `MB C,P4.0` | `MB C,P1.7` |
+| `39AFh` (start-up) | `SB P4.0` | `SB P1.7` |
+| `03C9h` to `03CEh` (INT1) | `SB P4.0` / `J 5F74h` | `J p07_crank_phase_int1` / `NOP` x 3 |
+| `06DBh` to `06DFh` (tooth interrupt path) | `MB P4.0,C` / `SJ 067Ah` | `J p07_crank_phase_tooth` / `NOP` x 2 |
+| `4DFCh` to `4E2Dh` (knock-board exchange, 50 bytes) | read port A, shift out `1CEh`, write port C | `SJ 4E2Eh` and 48 `NOP` bytes |
+| `0338h` to `033Ah` | `MB P4.3,C` | `NOP` x 3 |
+| `2744h` to `2747h`, `274Ah` to `274Ch`, `2752h` to `2754h` | `XORB P0,#040h`, `SB P0.6`, `RB P0.6` | `NOP` |
+
+The two pieces at `78BEh` (`p07_crank_phase_int1`) and `78CAh` (`p07_crank_phase_tooth`) are 24 bytes together. Each does the instructions Honda's P07 program uses at the same point (set or move the bit in `P1`, `LB A,P1`, `MOV DP,#02F00h`, `STB A,[DP]`) and then jumps to where the stock code went. They are not called, so they use no stack.
+
+The registers at the two sites: A and DP are dead at both (every path from there was traced to a load before a read), carry and the interrupt state are untouched, and the stored port C value is the image of that moment. The INT1 handler runs with interrupts enabled; `IE = 00A0h` lets in only timer 0 and timer 1, and neither of their handlers writes `P1` or port C. Register pointer set 2, whose DP the pieces change, has three users: the INT1 handler, the handler at vector `000Eh` and the serial receive handler. The serial receive handler cannot be interrupted by INT1 or the `000Eh` handler, so the pieces cannot catch it between two instructions. The pieces add no protection of their own against a stale port C write, as Honda's code adds none. Every other writer of port C in the main program has interrupts masked around the load and the store; the start-up call of `51E4h` from `4B13h` also runs with interrupts masked.
+
+The knock-board skip: `4D81h` is entered only from `766Eh`, and every path of its caller `4CE5h` runs the exchange, so the P07 build now returns from `4E2Eh` right after `4DFAh`, the shape of Honda's P07 program. What the callers get back in A, DP, carry and zero was traced; none uses it before loading it again, and A is now a word where it was a byte (data-width flag 1 instead of 0), which every caller reloads before it matters. The skipped side effects (the port A read into `1D0h`, the frame into `0F0h`, the loads of `1CEh`) are used nowhere else, and `0F0h` is read only behind `233h.6`, which with ROM byte `6002h` equal to `00h` is never set.
+
+The three NOPs at `0338h` remove only the write to `P4.3`: the PWM interrupt still computes the carry. The NOPs for port B bit 6 change only the zero flag, which is rewritten before it is read.
+
+### The electrical load and the heater check
+
+| Address | Stock instruction | P07 build |
+|---|---|---|
+| `0B16h` to `0B17h` (once a revolution) | `LB A,ADCR1H` | `LB A,ADCR5H` |
+| `52E6h` to `52EAh` (scan) | `LB A,ADCR1H` / `STB A,003C6h[X1]` | `J p07_load_scan` / `NOP` x 2 |
+| `209Fh` to `20A0h` | `JNE label_20ca` | `NOP` x 2 |
+| `20B9h` to `20BAh` | `JEQ label_20ca` | `NOP` x 2 |
+
+`p07_load_scan` (15 bytes, `78D6h` to `78E4h`) stores `ADCR5H` into `3C6h` for scan index 0 and `ADCR1H` into `3C6h[X1]` for every other index, then jumps back to `52EBh`. For index 1 to 7 the state afterwards is exactly the stock state. The load detector therefore stays in the P28's cell `3C6h`, and its five readers are unchanged.
+
+The multiplexer forcing at `072Ch` to `073Fh` is left alone: it is still needed for the `ADCR0H` capture at `0B0Bh` to `0B11h`.
+
+The heater check keeps everything but its two branches to the fault. Nothing branches to `20CAh` any more, so every pass writes `9Bh.2 = 0`. The other writers of `9Bh.2` (`44ADh`, `3A33h`, `261Dh`, `499Ch`, the RAM clear) only clear it or keep its value, so nothing in the P07 build can set it.
+
+### Where the P07 code is
+
+`bases/p28-230/src/788f_serial_comm_subroutine_788f.asm` has a run of `FFh` bytes after its routine, `789Ah` to `7A3Dh`. No label or immediate in the P28-230 source points into it. The P07 build puts its code there, from `789Ah` to `78E4h` (75 bytes); the label `p07_code_end` is `78E5h`, and the rest stays `FFh`. The P28 build leaves the whole run `FFh`. `7A4Dh` is a ROM option byte read at `7A41h` and must not be used.
+
+The other long runs of `FFh` in the image were not used: `584Dh` to `58BEh`, `656Eh` to `6636h` and `69A8h` to `69E6h` are inside tables that are read, and `6D32h` to `6FFFh` lies in the calibration area.
+
+### Checked how
+
+- The P28 build has the SHA-256 recorded as `base_sha256` in `project.toml`; a test builds it and compares.
+- A test builds both images and requires that every differing byte lies in a listed place, that each listed place really differs, and that the places do not overlap and do not contain the checksum byte.
+- For each changed place a test reads the instructions back from the image with the disassembler and compares them with what is meant, including the exact instructions of the two input routines.
+- The built P07 routines were not run on anything.
+
+## What was left alone, and why
+
+| Left as on a P28 | Why |
+|---|---|
+| The third `SB P1.7` at `5D48h` of the P07 program | Its purpose is not known and the P28-230 has no such path. |
+| The `PWM0` routine of the P07 | A whole routine of unknown purpose. Listed as open. |
+| The output of port B bit 4 at `3387h` | Reached only behind the automatic flag `216h.3`. On a manual board it does not run, and the start value is already `1` as on the P07. If the board's multiplexer 1 input 1 reads `80h` or more, it does run. |
+| The output of port C bit 6 at `44F3h` | It runs on every pass but always writes `1` with this calibration (it writes `0` only if bit 7 of ROM byte `600Ah` is set), which is the P07's level. A calibration with that bit set would drive it. |
+| The oxygen sensor heater output on port C bit 2 | The whole P28 heater control stays: `102Ah`, `20A1h` and `44CAh` with its timed cycle and its off conditions. Honda's P07 program writes `P1.2` only at `3221h`, from a level comparison on RAM `0D7h`, with no timed cycle and no feedback check. Whether port C bit 2 is the heater on the P07 board, and with which polarity, is not confirmed. |
+| The other readers of `ADCR5H` (`1052h`, `3D64h` into `0BFh`, `53CAh` in the display of fault codes) | They now see the electrical load. Their meaning on the P28 is not identified. The uses of `0BFh` found were inert with this calibration. |
+| The once-a-revolution capture of `ADCR0H` | Honda's P07 program has no such capture. What multiplexer 0 input 0 carries on a P07 board is open. |
+| Readers of `211h.5` | Eighteen readers, all behind the automatic flag, `227h.3`, or masked (see above). |
+| The knock decode | It runs only if a tune switches knock control on (`227h.6`, from bit 7 of ROM byte `6002h`). Then the read of port A bit 2 at `2800h` would read the power steering switch as the knock board's signal. |
+
+## Open questions
+
+1. **What `P4.2`, `P4.3` and port C bit 7 drive on the board, and what the second processor needs from the main processor.** The code shows that port C bit 7 carries what the P28 puts on `P4.0`, but not where it goes. If the second processor depends on it or on the `PWM0` output, the P07 build must reproduce them exactly; the build reproduces the first and not the second. A schematic trace of 82C55 pin `PC7` and of main processor pins `P4.2` and `P4.3` on a 02D01560 board, or a scope on `PC7` with the factory program running, would settle it.
+2. **The level of multiplexer 1 input 1 on the P07 board.** It decides whether the program runs as a manual or as an automatic gearbox there (and so whether the reads at `3C98h` and `3CBBh` and the write at `3387h` run). It could be settled by measuring the input, or by choosing the ROM option path (`6011h` non-zero), which was not checked bit by bit.
+3. **What is on multiplexer 1 input 0 and multiplexer 0 input 0 on the board.** The build no longer reads the electrical load there.
+4. **Port A bits 0 and 6 on the P07**: which connector pins, and whether the heater check, were it still active, would set a fault.
+5. **What the heater output on port C bit 2 does on the P07 board**, and whether the P28 timed cycle is right for it.
+6. **What the P07-only paths do** (`5D1Dh` to `5D51h` with the third `SB P1.7`, `59C3h` on `22Fh.2`, the `PWM0` routine).
+7. **Which board `P07-900-262MCU.bin` is for** (it reads `4700h` with `XOR C0h`), and whether a P07 build should cover it.
+8. **The stack.** Each new call adds two bytes at its depth; the stack of the P28-230 was not measured against its limit.
+
+Everything in the build waits for question 1 above all: until the program has run on a bench engine computer, treat every item here as read, not as proven.

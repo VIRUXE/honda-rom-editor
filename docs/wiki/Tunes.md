@@ -10,7 +10,7 @@ This page describes how a tune is kept, apart from the engine computer (ECU) it 
 | Base | A program in source form that a tune is made on. Bases ship with the editor, one folder each in `bases/`, and hold text only: no ROM image is kept in this repository. `p28-230` is the first one. |
 | ECU | One engine computer board, described by a file in `ecus/`. The ECU is chosen when the ROM is built, not stored in the tune. |
 
-The aim: a tune belongs to no ECU and can be used with any of them, so a tune made on a P07 can later go into a P28, a P30 or another board. The tune itself never changes; the editor builds the ROM for the ECU. What works today: the library builds a tune for `p28` only, because only `p28` has a build in the base. The other ECUs are described in files but cannot be built yet, and nothing can be picked in the window yet.
+The aim: a tune belongs to no ECU and can be used with any of them, so a tune made on a P07 can later go into a P28, a P30 or another board. The tune itself never changes; the editor builds the ROM for the ECU. What works today: the library builds a tune for `p28`, and for `p07-lean` (the P07 / P1G two-processor board) with open points. That build has never been run on a real engine computer; how it differs and what is still open is in the [research note](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/P07-P1G-board.md). The other ECUs are described in files but cannot be built yet, and nothing can be picked in the window yet.
 
 ## The `.hre` file
 
@@ -66,7 +66,7 @@ Each file in `ecus/` is named `<id>.ecu.toml` and says:
 
 The ECU files that ship are `p28`, `p07-lean`, `p30` and `p72`. None is marked as run on a real engine computer.
 
-A base lists in its `project.toml` which ECUs it builds for, one `[[ecus]]` entry each: the ECU's `id`, the `value` the source uses for it, and the points still `open`. The first entry is the ECU the base was written for. `p28-230` lists only `p28` today.
+A base lists in its `project.toml` which ECUs it builds for, one `[[ecus]]` entry each: the ECU's `id`, the `value` the source uses for it, and the points still `open`. The first entry is the ECU the base was written for. `p28-230` lists `p28` and `p07-lean`.
 
 ## Does a tune fit an ECU
 
@@ -78,7 +78,7 @@ For every pair of a base and an ECU the library gives one of three answers:
 | Fits, with open points | The base builds for it, but some difference of the board is not covered yet. Each point is listed in plain words. Later this will also list a feature or option the tune has switched on that this ECU's build lacks; the library does not work that out yet. |
 | Cannot be built yet | The base has no build for this ECU. What is known to differ on that board is listed from the ECU file. |
 
-The editor does not guess. If it does not know how to fit a tune to an ECU, it says so instead of building something that looks right. Today `p28-230` fits `p28`; the others are "cannot be built yet".
+The editor does not guess. If it does not know how to fit a tune to an ECU, it says so instead of building something that looks right. Today `p28-230` fits `p28`, fits `p07-lean` with open points, and the others are "cannot be built yet".
 
 ## Building a tune for an ECU
 
@@ -87,7 +87,7 @@ The library can build a tune into a ROM image for a chosen ECU. It assembles the
 ## Not in yet
 
 - The window: opening, creating, editing, saving and exporting a tune, and the ECU selector.
-- The P07 / P1G build of the base. Until it exists, `p07-lean` is "cannot be built yet".
+- A run of the P07 / P1G build on a real engine computer. Until then its open points stay open.
 - Importing an existing `.bin` into a tune.
 
 ## Credit
