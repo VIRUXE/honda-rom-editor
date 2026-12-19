@@ -1,4 +1,4 @@
-# Tunes, bases and ECUs
+# Tunes, programs and ECUs
 
 This page describes how a tune is kept, apart from the engine computer (ECU) it will run in, and how to work on one in the window. Nothing here was run on a real engine computer.
 
@@ -9,7 +9,7 @@ This page describes how a tune is kept, apart from the engine computer (ECU) it 
 | Word | What it is |
 |---|---|
 | Tune | Everything you decided about one engine: which features are on, which options are chosen, and the values you changed. It is one `.hre` file. It does not say which ECU it will go into. |
-| Base | A program in source form that a tune is made on. Bases ship with the editor, one folder each in `bases/`, and hold text only: no ROM image is kept in this repository. `p28-230` is the first one. |
+| Program | The program of the engine computer that a tune is made on, kept as its source text. Programs ship with the editor, one folder each in `bases/`, and hold text only: no ROM image is kept in this repository. `p28-230` is the first one. The files call a program a base. |
 | ECU | One engine computer board, described by a file in `ecus/`. The ECU is chosen when the ROM is built, not stored in the tune. |
 
 The aim: a tune belongs to no ECU and can be used with any of them, so a tune made on a P07 can later go into a P28, a P30 or another board. The tune itself never changes; the editor builds the ROM for the ECU. What works today: the editor builds a tune for `p28`, and for `p07-lean` (the P07 / P1G two-processor board) with open points. That build has never been run on a real engine computer; how it differs and what is still open is in the [research note](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/P07-P1G-board.md). The other ECUs are described in files but cannot be built yet.
@@ -64,27 +64,27 @@ Each file in `ecus/` is named `<id>.ecu.toml` and says:
 | `doc` | In plain words, what the label on the case says and what is on the board. |
 | `tested`, `tested_by` | Whether a build for it was run on real hardware, and by whom. If `tested` is true, `tested_by` is required. |
 | `notices` | Statements about the board that a tuner must know. |
-| `differs` | What is known to differ on the board from the one the base was written for. |
+| `differs` | What is known to differ on the board from the one the program was written for. |
 
 The ECU files that ship are `p28`, `p07-lean`, `p30` and `p72`. None is marked as run on a real engine computer.
 
-A base lists in its `project.toml` which ECUs it builds for, one `[[ecus]]` entry each: the ECU's `id`, the `value` the source uses for it, and the points still `open`. The first entry is the ECU the base was written for. `p28-230` lists `p28` and `p07-lean`.
+A program lists in the `project.toml` of its folder in `bases/` which ECUs its ROM can be built for, one `[[ecus]]` entry each: the ECU's `id`, the `value` the source uses for it, and the points still `open`. The first entry is the ECU the program was written for. `p28-230` lists `p28` and `p07-lean`.
 
 ## Does a tune fit an ECU
 
-For every pair of a base and an ECU the library gives one of three answers:
+For every pair of a program and an ECU the library gives one of three answers:
 
 | State | Meaning |
 |---|---|
-| Fits | The base builds for this ECU and nothing is open. |
-| Fits, with open points | The base builds for it, but some difference of the board is not covered yet. Each point is listed in plain words. Later this will also list a feature or option the tune has switched on that this ECU's build lacks; the library does not work that out yet. |
-| Cannot be built yet | The base has no build for this ECU. What is known to differ on that board is listed from the ECU file. |
+| Fits | The ROM can be built for this ECU and nothing is open. |
+| Fits, with open points | The ROM can be built for it, but some difference of the board is not covered yet. Each point is listed in plain words. Later this will also list a feature or option the tune has switched on that this ECU's build lacks; the library does not work that out yet. |
+| Cannot be built yet | The program has no build for this ECU. What is known to differ on that board is listed from the ECU file. |
 
 The editor does not guess. If it does not know how to fit a tune to an ECU, it says so instead of building something that looks right. Today `p28-230` fits `p28`, fits `p07-lean` with open points, and the others are "cannot be built yet".
 
 ## Building a tune for an ECU
 
-The editor builds a tune into a ROM for a chosen ECU. It assembles the base with the tune's features and options (the base's defaults where the tune says nothing) and the number of the ECU, applies the edits, and fixes the checksum. A feature or option in the tune that the base does not have is left out and reported. Nothing is written into the base's own folder. The building is done by the program `rasm66k`, which comes with Honda ROM Editor and stands beside it as `rasm66k.exe`.
+The editor builds the ROM of a tune for a chosen ECU. It builds the ROM from the program's source with the tune's features and options (the program's defaults where the tune says nothing) and the number of the ECU, writes the changed values into it, and fixes the checksum. A feature or option in the tune that the program does not have is left out and reported. Nothing is written into the program's own folder. The building is done by the program `rasm66k`, which comes with Honda ROM Editor and stands beside it as `rasm66k.exe`.
 
 ## Working on a tune in the window
 
@@ -98,7 +98,7 @@ The editor builds a tune into a ROM for a chosen ECU. It assembles the base with
 
 While a tune is open, a bar under the menu shows the file name; **ECU** with the list of ECUs (reached with Alt+U); the state of the tune on the ECU picked, in words with a symbol and a colour; and, for an ECU that was never run on a real engine computer, "Not run on a real engine computer yet". In the open list each ECU has its state after its name, and that sentence on a second line. The keyboard moves to the list with Alt+U, and F6 goes round the list of the window, the page and the ECU list.
 
-![The ECU list open under the menu: P28 (Fits), P07 / P1G (Fits, with open points), P30 and P72 (Cannot be built yet), each with "Not run on a real engine computer yet" under it](https://raw.githubusercontent.com/VIRUXE/honda-rom-editor/main/docs/assets/tune-ecu-list.png)
+![The ECU list open under the menu, over the cells of a fuel table: P28 (Fits), P07 / P1G (Fits, with open points), P30 and P72 (Cannot be built yet), each with "Not run on a real engine computer yet" under it](https://raw.githubusercontent.com/VIRUXE/honda-rom-editor/main/docs/assets/tune-ecu-list.png)
 
 | State | Meaning for the ROM |
 |---|---|
@@ -106,11 +106,11 @@ While a tune is open, a bar under the menu shows the file name; **ECU** with the
 | Fits, with open points | The ROM is built, but some difference of the board is not covered yet. The first page of the tune lists each point. It can be exported; read the points first. |
 | Cannot be built yet | The editor has no build for this ECU. Nothing is exported for it. The tune is shown as built for the ECU the program was written for, read only, until an ECU that fits is picked. |
 
-Picking an ECU is not a change to the tune: the tune names no ECU, the title does not say "changes not saved", and nothing is added to the undo list. The ECU is remembered for each tune file, and the one picked last is used for a tune that has none remembered. The first time, a note on the first page asks "Which ECU will this tune go into?" and says which one it is built for for now.
+Picking an ECU is not a change to the tune: the tune names no ECU, the title does not say "changes not saved", and nothing is added to the undo list. The ROM on screen is then the one built for that ECU, and like any ROM built again it starts with an empty undo list (see [Editing](#editing)). The ECU is remembered for each tune file, and the one picked last is used for a tune that has none remembered. The first time, a note on the first page asks "Which ECU will this tune go into?" and says which one it is built for for now.
 
 ### Editing
 
-The tables and settings of a tune are the ones of a ROM (see [[Application]]); a change of a cell is a changed value of the tune. Under **Features** in the list are the features and options of the program, each with what it does, and **Notes** is the tune's own notes. Switching a feature or an option builds the ROM again, and is a change to the tune that is saved with it. While the ROM is being built, the tables stay as they were until it is ready. A ROM that is built again starts with an empty undo list, so a change made before a feature was switched cannot be undone after it.
+The tables and settings of a tune are the ones of a ROM (see [[Application]]); a change of a cell is a changed value of the tune. Under **Features** in the list are the features and options of the program, each with what it does, and **Notes** is the tune's own notes. Switching a feature or an option builds the ROM again, and is a change to the tune that is saved with it. While the ROM is being built, the tables stay as they were until it is ready; a value changed in them meanwhile is kept in the tune and built into the next ROM. A ROM that is built again, after a feature, an option or the ECU is changed, starts with an empty undo list: a change made before cannot be undone with **Edit > Undo** after it. It stays in the tune, and can be changed back by hand.
 
 Until a ROM is built, the first page says "Fits" in neutral words, with a plain symbol instead of the green one of a ROM that really was built.
 
@@ -122,7 +122,7 @@ Until a ROM is built, the first page says "Fits" in neutral words, with a plain 
 
 ### When rasm66k is missing
 
-`rasm66k.exe` is put beside the application when the editor is built. In the rare case that it is missing, the tune opens, but its ROM cannot be built: the first page says so and where the editor looked (in the technical details), the tune is shown as it is written, and it cannot be changed or exported. Put `rasm66k.exe` back in the folder of Honda ROM Editor and open the tune again. A copy elsewhere can be named in the environment variable `HRE_RASM66K`.
+`rasm66k.exe` is put beside the application when the editor is built. The editor looks for it first where the environment variable `HRE_RASM66K` says, then in the folder of Honda ROM Editor, then in each folder of the `PATH`. In the rare case that it is found in none of them, a tune opens, but its ROM cannot be built: the first page says so and where the editor looked (in the technical details), the tune is shown as it is written, and it cannot be changed or exported. **File > New tune** is not offered then, and its description says why. Put `rasm66k.exe` back in the folder of Honda ROM Editor and open the tune again.
 
 
 ## Not in yet

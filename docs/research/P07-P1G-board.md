@@ -1,6 +1,6 @@
 # The P07 / P1G board and the P28-230 program
 
-What differs between the two-processor P07 / P1G board (board 02D01560, lean burn) and the board the P28-230 program was written for, how that was found out, and what the P28-230 source project changes to build for the P07 board. The wiki page [Tunes, bases and ECUs](https://github.com/VIRUXE/honda-rom-editor/wiki/Tunes) says how a tune is built for an ECU.
+What differs between the two-processor P07 / P1G board (board 02D01560, lean burn) and the board the P28-230 program was written for, how that was found out, and what the P28-230 source project changes to build for the P07 board. The wiki page [Tunes, programs and ECUs](https://github.com/VIRUXE/honda-rom-editor/wiki/Tunes) says how a tune is built for an ECU.
 
 **Nothing in this note was run on a real engine computer or in an emulator.** The build was checked by assembling it, comparing the two images byte by byte, and reading the instructions back from the image with the disassembler. Where the code does not show what a pin drives on the board, this note says so and the question is listed as open.
 

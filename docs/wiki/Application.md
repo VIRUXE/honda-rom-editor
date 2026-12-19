@@ -10,7 +10,7 @@ Run it with `dotnet run --project src/HRE.App`, or start `HondaRomEditor.exe`. A
 
 ## Starting
 
-![The start page: a button to open a file, the note about this early version, what a ROM is, which ROMs can be opened](https://raw.githubusercontent.com/VIRUXE/honda-rom-editor/main/docs/assets/start.png)
+![The start page: a button to open a file and one to start a new tune, the note about this early version, what a ROM is, which ROMs can be opened](https://raw.githubusercontent.com/VIRUXE/honda-rom-editor/main/docs/assets/start.png)
 
 With no file open the page has the whole window. It offers, top to bottom: the button **Open a file...**, which has the keyboard focus, and beside it **Start a new tune**; the files opened lately; what this version cannot do yet; what a ROM is; and the kinds of ROM this version can open.
 
@@ -167,7 +167,7 @@ Closing the file, opening another one and closing the window ask first when ther
 
 ## Tunes
 
-A tune is the changes you made, kept apart from the ECU it will run in, in a `.hre` file. **File > New tune** (Ctrl+N), or **Start a new tune** on the start page, starts one; **File > Open...** opens one. While a tune is open, a bar under the menu shows the file name and the ECU list (Alt+U), with whether the tune fits the ECU picked, in words, a symbol and a colour. The list has **Features** and **Notes** besides the tables, and **File > Export ROM...** (Ctrl+Shift+E) writes the ROM built for the ECU picked. How a tune is kept, what each state means and what is not in yet is on the page [[Tunes]].
+A tune is the changes you made, kept apart from the ECU it will run in, in a `.hre` file. **File > New tune** (Ctrl+N), or **Start a new tune** on the start page, starts one; **File > Open...** opens one. While a tune is open, a bar under the menu shows the file name and the ECU list (Alt+U), with whether the tune fits the ECU picked, in words, a symbol and a colour. The list has **Features** besides the tables, and **Notes** once the ROM is built, and **File > Export ROM...** (Ctrl+Shift+E) writes the ROM built for the ECU picked. How a tune is kept, what each state means and what is not in yet is on the page [[Tunes]].
 
 ## Technical details
 

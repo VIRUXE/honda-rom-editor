@@ -39,7 +39,7 @@ doc = "On, as the factory program has it: when the first trouble code (DTC) is s
 key = "FEATURE_EVAP_PURGE"
 label = "Fuel vapour purge valve control"
 default = true
-doc = "On, as the factory program has it: once the engine is warm, the engine computer works the valve that lets fuel vapour from the tank into the engine. Off: the valve is handled as it is when the engine is cold or cranking. Which output drives the valve, and how, was worked out from the program and has not been checked on real hardware."
+doc = "On, as the factory program has it: once the engine is warm, the engine computer works the valve that lets stored fuel vapour into the engine. Off: the valve is handled as it is when the engine is cold or cranking. Which output drives the valve, and how, was worked out from the program and has not been checked on real hardware."
 
 [[options]]
 key = "DATALOG_PROTOCOL"
