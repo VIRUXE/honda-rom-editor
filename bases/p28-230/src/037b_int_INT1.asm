@@ -36,5 +36,13 @@ label_03aa:     L       A, ADCR6               ; 03AA 1 108 280 E56C
                                                ; 03C7 from 03BB (DD0,108,280)
                                                ; 03C7 from 03C3 (DD0,108,280)
 label_03c7:     STB     A, off(0012ah)         ; 03C7 0 108 280 D42A
+                IF ECU_P07
+                J       p07_crank_phase_int1   ; the P07 / P1G board has the crank phase on port C bit 7
+                NOP
+                NOP
+                NOP
+                ELSE
                 SB      P4.0                   ; 03C9 0 108 280 C52C18
                 J       sys_config_routine_5f74 ; 03CC 0 108 280 03745F
+                ENDIF
+                ASSERT  $ == 003CFh, "crank phase in INT1 patch size changed"

@@ -80,19 +80,43 @@ label_2714:     MOVB    r0, #00ah              ; 2714 0 208 180 980A
                 CMPB    A, #0ffh               ; 273D 0 208 180 C6FF
                 JGE     label_2752             ; 273F 0 208 180 CD11
                 RB      off(00223h).6          ; 2741 0 208 180 C4230E
+                IF ECU_P07
+                NOP                            ; the P07 / P1G program never writes port B bit 6 after reset
+                NOP
+                NOP
+                NOP
+                ELSE
                 XORB    P0, #040h              ; 2744 0 208 180 C520F040
+                ENDIF
+                ASSERT  $ == 02748h, "port B bit 6 toggle patch size changed"
                 SJ      label_2758             ; 2748 0 208 180 CB0E
                                                ; 274A from 271E (DD0,208,180)
                                                ; 274A from 2728 (DD1,208,180)
                                                ; 274A from 272F (DD1,208,180)
                                                ; 274A from 2731 (DD1,208,180)
                                                ; 274A from 2734 (DD1,208,180)
-label_274a:     SB      P0.6                   ; 274A 0 208 180 C5201E
+label_274a:
+                IF ECU_P07
+                NOP                            ; the P07 / P1G program never writes port B bit 6 after reset
+                NOP
+                NOP
+                ELSE
+                SB      P0.6                   ; 274A 0 208 180 C5201E
+                ENDIF
+                ASSERT  $ == 0274Dh, "port B bit 6 set patch size changed"
                 SB      off(00223h).6          ; 274D 0 208 180 C4231E
                 SJ      label_2758             ; 2750 0 208 180 CB06
                                                ; 2752 from 273B (DD0,208,180)
                                                ; 2752 from 273F (DD0,208,180)
-label_2752:     RB      P0.6                   ; 2752 0 208 180 C5200E
+label_2752:
+                IF ECU_P07
+                NOP                            ; the P07 / P1G program never writes port B bit 6 after reset
+                NOP
+                NOP
+                ELSE
+                RB      P0.6                   ; 2752 0 208 180 C5200E
+                ENDIF
+                ASSERT  $ == 02755h, "port B bit 6 clear patch size changed"
                 RB      off(00223h).6          ; 2755 0 208 180 C4230E
                                                ; 2758 from 2719 (DD0,208,180)
                                                ; 2758 from 2748 (DD0,208,180)

@@ -101,9 +101,19 @@ label_228d:     MOVB    0ebh, #041h            ; 228D 0 080 ??? C5EB9841
                                                ; 2292 from 228B (DD0,080,???)
 label_2292:     CLRB    off(PRPHF)             ; 2292 0 080 ??? C41215
                 LB      A, #0ffh               ; 2295 0 080 ??? 77FF
+                IF ECU_P07
+                MOVB    off(P0), #0fbh         ; the port B image the P07 / P1G program starts with
+                ELSE
                 MOVB    off(P0), #0ebh         ; 2297 0 080 ??? C42098EB
+                ENDIF
+                ASSERT  $ == 0229Bh, "port B start patch size changed"
                 STB     A, off(P0IO)           ; 229B 0 080 ??? D421
+                IF ECU_P07
+                MOVB    off(P1), #0c8h         ; the port C image the P07 / P1G program starts with (bit 7, the crank phase, high)
+                ELSE
                 MOVB    off(P1), #044h         ; 229D 0 080 ??? C4229844
+                ENDIF
+                ASSERT  $ == 022A1h, "port C start patch size changed"
                 STB     A, off(P1IO)           ; 22A1 0 080 ??? D423
                 MOVB    off(P2), #01fh         ; 22A3 0 080 ??? C424981F
                 STB     A, off(P2IO)           ; 22A7 0 080 ??? D425
@@ -127,7 +137,12 @@ label_2292:     CLRB    off(PRPHF)             ; 2292 0 080 ??? C41215
                 CLRB    off(EXION)             ; 22DC 1 080 ??? C41C15
                 SB      off(TCON0).2           ; 22DF 1 080 ??? C4401A
                 RB      off(TCON0).2           ; 22E2 1 080 ??? C4400A
+                IF ECU_P07
+                MOVB    off(P4), #0feh         ; the P4 the P07 / P1G program starts with (P4.3 high, P4.0 is the starter input)
+                ELSE
                 MOVB    off(P4), #0f7h         ; 22E5 1 080 ??? C42C98F7
+                ENDIF
+                ASSERT  $ == 022E9h, "P4 start patch size changed"
                 L       A, #0ff00h             ; 22E9 1 080 ??? 6700FF
                 MOVB    off(PWCON0), #03eh     ; 22EC 1 080 ??? C478983E
                 ST      A, off(PWMC0)          ; 22F0 1 080 ??? D470

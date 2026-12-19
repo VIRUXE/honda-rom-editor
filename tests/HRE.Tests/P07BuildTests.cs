@@ -11,8 +11,11 @@ namespace HRE.Tests;
 /// <summary>The P28-230 base built for the P07 / P1G board against the same base built for the P28.</summary>
 [Trait("Category", "Tools")]
 public sealed partial class P07BuildTests {
-    /// <summary>The checksum byte, the only byte every build is allowed to differ in.</summary>
-    private const int ChecksumByte = 0x7FFF;
+    /// <summary>The checksum byte, the last of the image and the only byte every build is allowed to differ in.</summary>
+    private static int ChecksumByte(RomImage image) => image.Length - 1;
+
+    /// <summary>How long the disassembler may take on one image.</summary>
+    private static readonly TimeSpan DisassemblerTimeout = TimeSpan.FromSeconds(60);
 
     /// <summary>The start of the free run that holds the P07 code, and its end (the first byte after it).</summary>
     private const int BlockStart = 0x789A;
@@ -30,7 +33,20 @@ public sealed partial class P07BuildTests {
         new(0x2940, 0x2943, "switch byte in the loop"),
         new(0x51F6, 0x51F9, "port A at start"),
         new(0x290A, 0x290D, "port A in the loop"),
-        new(0x789A, 0x78BD, "P07 routines"),
+        new(0x789A, 0x78D5, "P07 routines"),
+        new(0x2297, 0x229A, "port B start"),
+        new(0x229D, 0x22A0, "port C start"),
+        new(0x22E5, 0x22E8, "P4 start"),
+        new(0x0F54, 0x0F56, "crank phase read-back 1"),
+        new(0x1809, 0x180B, "crank phase read-back 2"),
+        new(0x39AF, 0x39B1, "crank phase at start"),
+        new(0x03C9, 0x03CE, "crank phase in INT1"),
+        new(0x06DB, 0x06DF, "crank phase in the tooth handler"),
+        new(0x4DFC, 0x4E2D, "knock-board exchange"),
+        new(0x0338, 0x033A, "P4.3"),
+        new(0x2744, 0x2747, "port B bit 6 (toggle)"),
+        new(0x274A, 0x274C, "port B bit 6 (set)"),
+        new(0x2752, 0x2754, "port B bit 6 (clear)"),
     ];
 
     /// <summary>Both images of an unchanged tune, and the symbol map of the P07 build.</summary>
@@ -60,21 +76,33 @@ public sealed partial class P07BuildTests {
         return result;
     }
 
-    private static readonly ConcurrentDictionary<string, Lazy<IReadOnlyDictionary<int, string>>> Listings = new();
+    /// <summary>A disassembled image: the instruction at each address where one starts, and the ranges shown as data.</summary>
+    private sealed record Listing(IReadOnlyDictionary<int, string> Code, IReadOnlyList<(int First, int Last)> Data);
+
+    private static readonly ConcurrentDictionary<string, Lazy<Listing>> Listings = new();
+
+    /// <summary>The listing of <paramref name="image"/>; each image is disassembled once per test run.</summary>
+    private static Listing ListingOf(RomImage image) =>
+        Listings.GetOrAdd(image.Sha256(), _ => new Lazy<Listing>(() => Disassemble(image))).Value;
 
     /// <summary>
     /// The instruction the disassembler puts at <paramref name="address"/> of <paramref name="image"/>
-    /// (for example <c>MOVB    off(P4IO), #00dh</c>). Each image is disassembled once per test run.
-    /// Throws when no line of the listing starts at that address.
+    /// (for example <c>MOVB    off(P4IO), #00dh</c>). Throws when the address is in a line the
+    /// disassembler shows as data (<c>DB</c>, <c>DW</c>, <c>DS</c>), or when no instruction starts there.
     /// </summary>
     internal static string Instruction(RomImage image, int address) {
-        var listing = Listings.GetOrAdd(image.Sha256(), _ => new Lazy<IReadOnlyDictionary<int, string>>(() => Disassemble(image))).Value;
-        return listing.TryGetValue(address, out var text)
+        var listing = ListingOf(image);
+        if (listing.Data.Any(d => address >= d.First && address <= d.Last)) throw new InvalidOperationException($"0x{address:X4} is data in the disassembly, not code");
+        return listing.Code.TryGetValue(address, out var text)
             ? text
             : throw new InvalidOperationException($"the disassembly has no instruction starting at 0x{address:X4}");
     }
 
-    private static Dictionary<int, string> Disassemble(RomImage image) {
+    /// <summary>Every instruction the disassembler shows starting from <paramref name="first"/> to <paramref name="last"/>, by address.</summary>
+    internal static IReadOnlyList<KeyValuePair<int, string>> Instructions(RomImage image, int first, int last) =>
+        [.. ListingOf(image).Code.Where(c => c.Key >= first && c.Key <= last).OrderBy(c => c.Key)];
+
+    private static Listing Disassemble(RomImage image) {
         var folder = Directory.CreateTempSubdirectory("hre_dasm_");
         try {
             var bin = Path.Combine(folder.FullName, "image.bin");
@@ -90,38 +118,85 @@ public sealed partial class P07BuildTests {
             using var process = Process.Start(start) ?? throw new InvalidOperationException("could not start the disassembler");
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
-            process.WaitForExit();
+            if (!process.WaitForExit(DisassemblerTimeout)) {
+                process.Kill(entireProcessTree: true);
+                throw new TimeoutException($"the disassembler did not finish within {DisassemblerTimeout.TotalSeconds:0} seconds on {bin}");
+            }
             if (process.ExitCode != 0) throw new InvalidOperationException($"the disassembler failed (exit code {process.ExitCode}): {error.Result.Trim()}{output.Result.Trim()}");
 
-            var lines = new Dictionary<int, string>();
+            var code = new Dictionary<int, string>();
+            var data = new List<(int First, int Last)>();
             foreach (var line in File.ReadLines(asm)) {
                 if (ListingLine().Match(line) is not { Success: true } match) continue;
                 // A line that only carries a comment (a "from" note) holds no instruction.
                 var text = line[..match.Groups["comment"].Index].TrimEnd(';', ' ', '\t');
                 var colon = text.IndexOf(':');
                 if (colon >= 0 && !text[..colon].Any(char.IsWhiteSpace)) text = text[(colon + 1)..];
-                text = text.Trim();
-                if (text.Length == 0) continue;
-                lines[int.Parse(match.Groups["address"].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture)] = Regex.Replace(text, @"\s+", " ");
+                text = Regex.Replace(text.Trim(), @"\s+", " ");
+                // An EQU line names an address; it holds neither code nor data.
+                if (text.Length == 0 || EquLine().IsMatch(text)) continue;
+                var address = int.Parse(match.Groups["address"].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                if (DataLine().Match(text) is { Success: true } dataLine) {
+                    data.Add((address, address + DataLength(dataLine.Groups["kind"].Value, dataLine.Groups["items"].Value) - 1));
+                    continue;
+                }
+                code[address] = text;
             }
-            return lines;
+            return new Listing(code, data);
         } finally {
             TempFolders.Delete(folder.FullName);
         }
     }
 
+    /// <summary>The number of bytes a data line of the listing covers.</summary>
+    private static int DataLength(string kind, string items) {
+        var parts = items.Split(',');
+        return kind.ToUpperInvariant() switch {
+            "DB" => parts.Length,
+            "DW" => 2 * parts.Length,
+            _ => Number(parts[0].Trim()),
+        };
+    }
+
+    /// <summary>A number as the listing writes it: hexadecimal with a trailing <c>h</c>, otherwise decimal.</summary>
+    private static int Number(string text) => text.EndsWith('h') || text.EndsWith('H')
+        ? int.Parse(text[..^1], NumberStyles.HexNumber, CultureInfo.InvariantCulture)
+        : int.Parse(text, CultureInfo.InvariantCulture);
+
     /// <summary>The comment the disassembler puts after each line: the address, then the rest.</summary>
     [GeneratedRegex(@"(?<comment>;\s*(?<address>[0-9A-Fa-f]{4})(?:\s.*)?)$")]
     private static partial Regex ListingLine();
 
+    /// <summary>A data line of the listing, once its label is taken off.</summary>
+    [GeneratedRegex(@"^(?<kind>DB|DW|DS)\s+(?<items>.+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex DataLine();
+
+    [GeneratedRegex(@"^\S+\s+EQU\b", RegexOptions.IgnoreCase)]
+    private static partial Regex EquLine();
+
     private static bool InAPlace(int address) => Places.Any(p => address >= p.First && address <= p.Last);
+
+    [AssemblerFact]
+    public async Task ThePlacesAreSane() {
+        var (p28, _, _) = await BuildBoth();
+        var checksum = ChecksumByte(p28);
+        foreach (var place in Places) {
+            Assert.True(place.First <= place.Last, $"the place {place.Name} starts at 0x{place.First:X4}, after its end 0x{place.Last:X4}");
+            Assert.True(place.First >= 0 && place.Last < p28.Length, $"the place {place.Name} (0x{place.First:X4}-0x{place.Last:X4}) is not inside the image");
+            Assert.False(place.First <= checksum && checksum <= place.Last, $"the place {place.Name} (0x{place.First:X4}-0x{place.Last:X4}) contains the checksum byte");
+        }
+        var sorted = Places.OrderBy(p => p.First).ToList();
+        for (var i = 1; i < sorted.Count; i++) {
+            Assert.True(sorted[i - 1].Last < sorted[i].First, $"the places {sorted[i - 1].Name} and {sorted[i].Name} overlap");
+        }
+    }
 
     [AssemblerFact]
     public async Task TheP07BuildDiffersFromTheP28BuildOnlyAtTheListedPlaces() {
         var (p28, p07, _) = await BuildBoth();
         Assert.Equal(p28.Length, p07.Length);
         for (var at = 0; at < p28.Length; at++) {
-            if (at == ChecksumByte || InAPlace(at) || p28.Bytes[at] == p07.Bytes[at]) continue;
+            if (at == ChecksumByte(p28) || InAPlace(at) || p28.Bytes[at] == p07.Bytes[at]) continue;
             Assert.Fail($"the P07 build differs from the P28 build at 0x{at:X4} ({p28.Bytes[at]:X2} against {p07.Bytes[at]:X2}), which is in none of the listed places");
         }
     }
@@ -199,16 +274,113 @@ public sealed partial class P07BuildTests {
     }
 
     [AssemblerFact]
-    public async Task TheP07RoutinesEndInAReturn() {
+    public async Task TheP07RoutinesEndInAReturnAndThePiecesInAJumpBack() {
         var (_, p07, map) = await BuildBoth();
         var switchByte = Address(map, "p07_switch_byte");
         var portA = Address(map, "p07_port_a");
+        var inInt1 = Address(map, "p07_crank_phase_int1");
+        var inTooth = Address(map, "p07_crank_phase_tooth");
         var end = Address(map, "p07_code_end");
         Assert.Equal(BlockStart, switchByte);
-        Assert.True(switchByte < portA && portA < end, "the routines are not in the order p07_switch_byte, p07_port_a, p07_code_end");
+        Assert.True(switchByte < portA && portA < inInt1 && inInt1 < inTooth && inTooth < end,
+            "the P07 block is not in the order p07_switch_byte, p07_port_a, p07_crank_phase_int1, p07_crank_phase_tooth, p07_code_end");
         Assert.Equal("RT", Instruction(p07, portA - 1), ignoreCase: true);
-        Assert.Equal("RT", Instruction(p07, end - 1), ignoreCase: true);
+        Assert.Equal("RT", Instruction(p07, inInt1 - 1), ignoreCase: true);
+        Assert.StartsWith("J ", Instruction(p07, inTooth - 3), StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("J ", Instruction(p07, end - 3), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(Places.Single(p => p.Name == "P07 routines").Last, end - 1);
+    }
+
+    [AssemblerFact]
+    public async Task ThePortsStartAsOnTheP07() {
+        var (p28, p07, _) = await BuildBoth();
+        Assert.Equal("MOVB off(P0), #0fbh", Instruction(p07, 0x2297), ignoreCase: true);
+        Assert.Equal("MOVB off(P1), #0c8h", Instruction(p07, 0x229D), ignoreCase: true);
+        Assert.Equal("MOVB off(P4), #0feh", Instruction(p07, 0x22E5), ignoreCase: true);
+        Assert.Equal("MOVB off(P0), #0ebh", Instruction(p28, 0x2297), ignoreCase: true);
+        Assert.Equal("MOVB off(P1), #044h", Instruction(p28, 0x229D), ignoreCase: true);
+        Assert.Equal("MOVB off(P4), #0f7h", Instruction(p28, 0x22E5), ignoreCase: true);
+    }
+
+    [AssemblerFact]
+    public async Task TheCrankPhaseGoesOutOnPortCBit7() {
+        var (p28, p07, _) = await BuildBoth();
+        (int Site, string P07, string P28, string Next)[] sites = [
+            (0x0F54, "MB C, P1.7", "MB C, P4.0", "JLT label_0f70"),
+            (0x1809, "MB C, P1.7", "MB C, P4.0", "JLT label_1816"),
+            (0x39AF, "SB P1.7", "SB P4.0", "SB (0011eh-00180h)[USP].0"),
+        ];
+        foreach (var (site, inP07, inP28, next) in sites) {
+            Assert.Equal(inP07, Instruction(p07, site), ignoreCase: true);
+            Assert.Equal(next, Instruction(p07, site + 3), ignoreCase: true);
+            Assert.Equal(inP28, Instruction(p28, site), ignoreCase: true);
+        }
+    }
+
+    /// <summary>
+    /// Asserts that <paramref name="site"/> jumps to <paramref name="piece"/>, that the rest of the
+    /// <paramref name="length"/> stock bytes is NOP (00h) padding, and that the piece sets port C bit 7
+    /// with <paramref name="setBit"/>, writes the port C image to the 82C55 and jumps to <paramref name="back"/>.
+    /// </summary>
+    private static void JumpsToThePiece(RomImage p07, int site, int length, int piece, string setBit, int back) {
+        Assert.Equal($"J label_{piece:x4}", Instruction(p07, site), ignoreCase: true);
+        // The padding after the jump is never executed; the disassembler shows it as data, so its bytes are read.
+        Assert.All(p07.Bytes[(site + 3)..(site + length)].ToArray(), b => Assert.Equal(0x00, b));
+        Assert.Equal(setBit, Instruction(p07, piece), ignoreCase: true);
+        Assert.Equal("LB A, P1", Instruction(p07, piece + 3), ignoreCase: true);
+        Assert.Equal("MOV DP, #02f00h", Instruction(p07, piece + 5), ignoreCase: true);
+        Assert.Equal("STB A, [DP]", Instruction(p07, piece + 8), ignoreCase: true);
+        Assert.Equal($"J label_{back:x4}", Instruction(p07, piece + 9), ignoreCase: true);
+    }
+
+    [AssemblerFact]
+    public async Task TheCrankPhaseIsWrittenToThePortAtOnceInTheInterrupts() {
+        var (p28, p07, map) = await BuildBoth();
+        JumpsToThePiece(p07, 0x03C9, 6, Address(map, "p07_crank_phase_int1"), "SB P1.7", 0x5F74);
+        Assert.Equal("JBS off(00120h).2, label_03d9", Instruction(p07, 0x03CF), ignoreCase: true);
+        Assert.Equal("SB P4.0", Instruction(p28, 0x03C9), ignoreCase: true);
+        Assert.Equal("J label_5f74", Instruction(p28, 0x03CC), ignoreCase: true);
+
+        JumpsToThePiece(p07, 0x06DB, 5, Address(map, "p07_crank_phase_tooth"), "MB P1.7, C", 0x067A);
+        Assert.Equal("CMPB A, #004h", Instruction(p07, 0x06E0), ignoreCase: true);
+        Assert.Equal("MB P4.0, C", Instruction(p28, 0x06DB), ignoreCase: true);
+        Assert.Equal("SJ label_067a", Instruction(p28, 0x06DE), ignoreCase: true);
+    }
+
+    /// <summary>Whether an instruction writes the port C image P1 or addresses the 82C55 port C at 2F00h.</summary>
+    private static bool TalksToPortC(string instruction) =>
+        Regex.IsMatch(instruction, @"\bP1\b|02f00h", RegexOptions.IgnoreCase);
+
+    [AssemblerFact]
+    public async Task TheKnockBoardIsNotTalkedTo() {
+        const int First = 0x4DFC, Last = 0x4E2D;
+        var (p28, p07, _) = await BuildBoth();
+        Assert.Contains(Instructions(p28, First, Last), i => TalksToPortC(i.Value));
+        Assert.DoesNotContain(Instructions(p07, First, Last), i => TalksToPortC(i.Value));
+        // The exchange is jumped over to the routine's RT, which stays where it is.
+        Assert.Equal("SJ label_4e2e", Instruction(p07, First), ignoreCase: true);
+        Assert.All(p07.Bytes[(First + 2)..(Last + 1)].ToArray(), b => Assert.Equal(0x00, b));
+        Assert.Equal("ST A, 0e0h", Instruction(p07, 0x4DFA), ignoreCase: true);
+        Assert.Equal("RT", Instruction(p07, 0x4E2E), ignoreCase: true);
+    }
+
+    [AssemblerFact]
+    public async Task OutputsTheP07LeavesAloneAreLeftAlone() {
+        var (p28, p07, _) = await BuildBoth();
+        (int Site, int Length, string P28, string Next)[] removed = [
+            (0x0338, 3, "MB P4.3, C", "CMPB A, #000h"),
+            (0x2744, 4, "XORB P0, #040h", "SJ label_2758"),
+            (0x274A, 3, "SB P0.6", "SB off(00223h).6"),
+            (0x2752, 3, "RB P0.6", "RB off(00223h).6"),
+        ];
+        foreach (var (site, length, inP28, next) in removed) {
+            for (var at = site; at < site + length; at++) Assert.Equal("NOP", Instruction(p07, at), ignoreCase: true);
+            Assert.Equal(next, Instruction(p07, site + length), ignoreCase: true);
+            Assert.Equal(inP28, Instruction(p28, site), ignoreCase: true);
+        }
+        // Port B bit 4 and port C bit 6 are open points: still written as on the P28.
+        Assert.Equal("MB P0.4, C", Instruction(p07, 0x3387), ignoreCase: true);
+        Assert.Equal("MB P1.6, C", Instruction(p07, 0x44F3), ignoreCase: true);
     }
 
     [AssemblerFact]
@@ -218,5 +390,16 @@ public sealed partial class P07BuildTests {
         Assert.Contains("P4IO", text, StringComparison.Ordinal);
         Assert.Contains("0Dh", text, StringComparison.OrdinalIgnoreCase);
         Assert.Throws<InvalidOperationException>(() => Instruction(p28, 0x22FD));
+    }
+
+    [AssemblerFact]
+    public async Task DataIsNotReadBackAsAnInstruction() {
+        var (p28, _, _) = await BuildBoth();
+        // 0000h is the first word of the vector table; 4C61h-4C65h is a DB line inside the code.
+        Assert.Equal("0x0000 is data in the disassembly, not code", Assert.Throws<InvalidOperationException>(() => Instruction(p28, 0x0000)).Message);
+        Assert.Equal("0x0001 is data in the disassembly, not code", Assert.Throws<InvalidOperationException>(() => Instruction(p28, 0x0001)).Message);
+        Assert.Equal("0x4C61 is data in the disassembly, not code", Assert.Throws<InvalidOperationException>(() => Instruction(p28, 0x4C61)).Message);
+        Assert.Equal("0x4C65 is data in the disassembly, not code", Assert.Throws<InvalidOperationException>(() => Instruction(p28, 0x4C65)).Message);
+        Assert.Equal("J label_764a", Instruction(p28, 0x4C66), ignoreCase: true);
     }
 }

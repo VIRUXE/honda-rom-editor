@@ -16,7 +16,14 @@ int_PWM_timer:  L       A, 0f4h                ; 031E 1 ??? ??? E5F4
                                                ; 0336 from 0330 (DD0,380,???)
 label_0336:     STB     A, r0                  ; 0336 0 380 ??? 88
                 CMPB    A, r1                  ; 0337 0 380 ??? 49
+                IF ECU_P07
+                NOP                            ; the P07 / P1G program never writes P4.3 after reset
+                NOP
+                NOP
+                ELSE
                 MB      P4.3, C                ; 0338 0 380 ??? C52C3B
+                ENDIF
+                ASSERT  $ == 0033Bh, "P4.3 patch size changed"
                 CMPB    A, #000h               ; 033B 0 380 ??? C600
                 JNE     label_0343             ; 033D 0 380 ??? CE04
                 ORB     09eh, #008h            ; 033F 0 380 ??? C59EE008

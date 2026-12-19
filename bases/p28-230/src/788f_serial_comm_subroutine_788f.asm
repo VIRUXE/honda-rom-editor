@@ -46,6 +46,28 @@ p07_port_a:
                 ORB     A, #008h
 p07_port_a_done:
                 RT
+
+; The crank phase in the INT1 handler (jumped to from 03C9h, where the P28 sets P4.0): the P07 / P1G
+; board has that line on 82C55 port C bit 7, so the bit is set in the port C image and the image is
+; written to the port at once, as Honda's P07 program does in the same handler. Then on to 5F74h, where
+; the stock code went. Interrupt context (PSW SCB 2): A is reloaded at 03D2h or 0569h before any read,
+; and DP is written before any read on every path to the RTI or to 070Bh (where SCB becomes 1).
+p07_crank_phase_int1:
+                SB      P1.7
+                LB      A, P1
+                MOV     DP, #02f00h            ; 82C55 port C
+                STB     A, [DP]
+                J       sys_config_routine_5f74
+
+; The crank phase in the tooth handler (jumped to from 06DBh, where the P28 copies the carry to P4.0):
+; the carry goes to port C bit 7 and the image to the port at once, as Honda's P07 program does there.
+; Then on to 067Ah, where the stock code went: it reloads A, and DP is not read before the RTI at 0684h.
+p07_crank_phase_tooth:
+                MB      P1.7, C
+                LB      A, P1
+                MOV     DP, #02f00h            ; 82C55 port C
+                STB     A, [DP]
+                J       label_067a
 p07_code_end:
                 DS      P07_BLOCK_END - $, 0FFh
                 ELSE

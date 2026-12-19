@@ -77,6 +77,12 @@ label_4df2:     CMP     A, #0001fh             ; 4DF2 1 108 280 C61F00
 label_4df7:     L       A, #0001fh             ; 4DF7 1 108 280 671F00
                                                ; 4DFA from 4DF5 (DD1,108,280)
 label_4dfa:     ST      A, 0e0h                ; 4DFA 1 108 280 D5E0
+                IF ECU_P07
+                ; The P07 / P1G board has no knock board: its program has no exchange here, and port C bit 7
+                ; carries the crank phase. The exchange is jumped over to the RT; the rest is NOP fill.
+                SJ      label_4e2e
+                DS      04E2Eh - $, 000h
+                ELSE
                 MOV     DP, #00f00h            ; 4DFC 1 108 280 62000F
                 LB      A, [DP]                ; 4DFF 0 108 280 F2
                 SRLB    A                      ; 4E00 0 108 280 63
@@ -104,4 +110,7 @@ label_4e1c:     L       A, off(001ceh)         ; 4E1C 1 108 280 E4CE
                 MOV     DP, #02f00h            ; 4E28 1 108 280 62002F
                 LB      A, P1                  ; 4E2B 0 108 280 F522
                 STB     A, [DP]                ; 4E2D 0 108 280 D2
+                ENDIF
+                ASSERT  $ == 04E2Eh, "knock-board exchange patch size changed"
+label_4e2e:
                 RT                             ; 4E2E 0 108 280 01

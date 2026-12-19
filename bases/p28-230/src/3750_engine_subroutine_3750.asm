@@ -341,7 +341,12 @@ label_3974:     SB      off(00217h).4          ; 3974 1 208 180 C4171C
                 STB     A, off(00236h)         ; 39A9 0 208 180 D436
                 STB     A, (0012dh-00180h)[USP] ; 39AB 0 208 180 D3AD
                 STB     A, 0abh                ; 39AD 0 208 180 D5AB
+                IF ECU_P07
+                SB      P1.7                   ; the crank phase on port C bit 7; the port C refresh of the main loop writes it out
+                ELSE
                 SB      P4.0                   ; 39AF 0 208 180 C52C18
+                ENDIF
+                ASSERT  $ == 039B2h, "crank phase at start patch size changed"
                 SB      (0011eh-00180h)[USP].0 ; 39B2 0 208 180 C39E18
                 MOVB    0d0h, #004h            ; 39B5 0 208 180 C5D09804
                 SB      (00122h-00180h)[USP].5 ; 39B9 0 208 180 C3A21D

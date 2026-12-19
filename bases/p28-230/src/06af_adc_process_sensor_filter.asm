@@ -28,8 +28,15 @@ label_06d3:     SB      off(00120h).4          ; 06D3 0 108 280 C4201C
 label_06d6:     SRLB    A                      ; 06D6 0 108 280 63
                 MB      off(0011eh).0, C       ; 06D7 0 108 280 C41E38
                 SRLB    A                      ; 06DA 0 108 280 63
+                IF ECU_P07
+                J       p07_crank_phase_tooth  ; the P07 / P1G board has the crank phase on port C bit 7
+                NOP
+                NOP
+                ELSE
                 MB      P4.0, C                ; 06DB 0 108 280 C52C38
                 SJ      label_067a             ; 06DE 0 108 280 CB9A
+                ENDIF
+                ASSERT  $ == 006E0h, "crank phase in the tooth handler patch size changed"
                                                ; 06E0 from 0685 (DD0,108,280)
 label_06e0:     CMPB    A, #004h               ; 06E0 0 108 280 C604
                 JNE     label_067a             ; 06E2 0 108 280 CE96

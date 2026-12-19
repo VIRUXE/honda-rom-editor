@@ -61,7 +61,12 @@ label_17fd:     CMPB    A, off(0012dh)         ; 17FD 0 100 280 C72D
                                                ; 1803 from 17F1 (DD0,100,280)
 label_1803:     MOV     DP, #00228h            ; 1803 0 100 280 622802
                 L       A, #00218h             ; 1806 1 100 280 671802
+                IF ECU_P07
+                MB      C, P1.7                ; the P07 / P1G board has the crank phase on port C bit 7
+                ELSE
                 MB      C, P4.0                ; 1809 1 100 280 C52C28
+                ENDIF
+                ASSERT  $ == 0180Ch, "crank phase read-back 2 patch size changed"
                 JLT     label_1816             ; 180C 1 100 280 CA08
                 JBS     off(00113h).7, label_1816 ; 180E 1 100 280 EF1305
                 MOV     DP, off(00182h)        ; 1811 1 100 280 B4827A

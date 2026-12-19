@@ -66,7 +66,12 @@ label_0f44:     STB     A, r5                  ; 0F44 0 200 180 8D
                 CMPB    0c1h, #0d0h            ; 0F4B 0 200 180 C5C1C0D0
                 JLT     label_0f75             ; 0F4F 0 200 180 CA24
                 JBS     off(00221h).7, label_0f78 ; 0F51 0 200 180 EF2124
+                IF ECU_P07
+                MB      C, P1.7                ; the P07 / P1G board has the crank phase on port C bit 7
+                ELSE
                 MB      C, P4.0                ; 0F54 0 200 180 C52C28
+                ENDIF
+                ASSERT  $ == 00F57h, "crank phase read-back 1 patch size changed"
                 JLT     label_0f70             ; 0F57 0 200 180 CA17
                 LB      A, #000h               ; 0F59 0 200 180 7700
                 MB      C, off(0021eh).0       ; 0F5B 0 200 180 C41E28
