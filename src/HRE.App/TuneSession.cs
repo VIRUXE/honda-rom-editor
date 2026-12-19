@@ -273,23 +273,40 @@ public sealed class TuneSession : IDisposable {
     /// <summary>
     /// Picks the ECU the tune is shown and exported for, and builds for it. Not a change of the
     /// tune: it does not make it unsaved. The ECU already picked again does nothing, unless no ECU
-    /// had been picked yet: then the pick is remembered, as it was the user's.
+    /// had been picked yet: then the pick is remembered, as it was the user's. When the build is
+    /// for the same ECU as before (an ECU the program cannot be built for falls back to the one it
+    /// was written for) and the image on screen is that of the tune, nothing is built: the image is
+    /// shown again at once, read only or not as the new ECU wants. After <see cref="Dispose"/>, does nothing.
     /// </summary>
     /// <exception cref="ArgumentException">The id is not one of <see cref="Choices"/>.</exception>
     public void PickEcu(string ecuId) {
+        if (disposed) return;
         if (Known(ecuId) is null) throw new ArgumentException($"the ECU {ecuId} is not one of the choices", nameof(ecuId));
         if (ecuId == EcuId && !FirstEcuChoice) return;
         var changed = ecuId != EcuId;
+        var builtFor = BuildEcuFor(EcuId).Id;
         EcuId = ecuId;
         FirstEcuChoice = false;
         settings.RememberEcu(Path, ecuId);
         EcuChanged?.Invoke();
-        if (changed && CanBuild) RequestBuild();
+        if (!changed) return;
+        if (BuildEcuFor(ecuId).Id == builtFor && Shown is { Document: { } document } shown && shown.EcuId == builtFor && SameProgram(shown.Job.Tune, Current)) {
+            // The same image, so that a board the program cannot be built for is read only from now,
+            // not only once a build that would give the same bytes has ended.
+            Show(new TuneView {
+                Job = shown.Job,
+                Result = shown.Result,
+                Document = new RomDocument(document.Image, Current.Notes) { IsReadOnly = Fit.State == FitState.CannotBuild },
+            });
+            return;
+        }
+        if (CanBuild) RequestBuild();
     }
 
-    /// <summary>Switches a feature of the program on or off for this tune, and builds again.</summary>
+    /// <summary>Switches a feature of the program on or off for this tune, and builds again. After <see cref="Dispose"/>, does nothing.</summary>
     /// <exception cref="ArgumentException">The program has no such feature.</exception>
     public void SetFeature(string key, bool on) {
+        if (disposed) return;
         var feature = Base.Manifest.Features.FirstOrDefault(f => f.Key == key) ?? throw new ArgumentException($"the program has no feature {key}", nameof(key));
         var features = new SortedDictionary<string, bool>(Current.Features.ToDictionary(), StringComparer.Ordinal);
         if (Saved.Features.ContainsKey(key) || on != feature.Default) {
@@ -300,9 +317,10 @@ public sealed class TuneSession : IDisposable {
         Change(Current with { Features = features });
     }
 
-    /// <summary>Sets an option of the program to one of its choices for this tune, and builds again.</summary>
+    /// <summary>Sets an option of the program to one of its choices for this tune, and builds again. After <see cref="Dispose"/>, does nothing.</summary>
     /// <exception cref="ArgumentException">The program has no such option, or the option no such choice.</exception>
     public void SetOption(string key, string choice) {
+        if (disposed) return;
         var option = Base.Manifest.Options.FirstOrDefault(o => o.Key == key) ?? throw new ArgumentException($"the program has no option {key}", nameof(key));
         if (option.Choice(choice) is null) throw new ArgumentException($"the option {key} has no choice \"{choice}\"", nameof(choice));
         var options = new SortedDictionary<string, string>(Current.Options.ToDictionary(), StringComparer.Ordinal);
@@ -320,9 +338,11 @@ public sealed class TuneSession : IDisposable {
     /// replaced, it is kept beside it with <see cref="RomSession.BackupSuffix"/> added; a copy already
     /// there is never overwritten. The tune takes the version number of its program, and its notes
     /// are written with plain line endings. Never throws for a file that cannot be written: the
-    /// result says why, and the changes stay.
+    /// result says why, and the changes stay. After <see cref="Dispose"/>, writes nothing and raises
+    /// nothing: the result is a refusal.
     /// </summary>
     public SaveResult Save(string path) {
+        if (disposed) return new SaveResult.Refused(SaveProblem.Unwritable, path);
         string full;
         try {
             full = System.IO.Path.GetFullPath(path);
@@ -488,6 +508,13 @@ public sealed class TuneSession : IDisposable {
 
     /// <summary>Whether two tunes build the same ROM: the notes and the version number of the program do not go into it.</summary>
     private static bool SameRom(Tune a, Tune b) => (a with { Notes = "", BaseVersion = 0 }).Equals(b with { Notes = "", BaseVersion = 0 });
+
+    /// <summary>
+    /// Whether the image built from <paramref name="built"/>, as changed on screen since, is the ROM of
+    /// <paramref name="now"/>: the program, its features and its options are the same. The changed
+    /// values need not be: every change of them came from that image.
+    /// </summary>
+    private static bool SameProgram(Tune built, Tune now) => SameRom(built with { Overlay = now.Overlay }, now);
 
     /// <summary>The id when it is one of <see cref="Choices"/>; null otherwise.</summary>
     private string? Known(string? ecuId) => ecuId is not null && Choices.Any(c => c.Ecu.Id == ecuId) ? ecuId : null;

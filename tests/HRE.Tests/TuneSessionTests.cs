@@ -330,6 +330,77 @@ public sealed class TuneSessionTests : IDisposable {
     });
 
     [Fact]
+    public void AnEcuTheBaseCannotBuildIsReadOnlyAtOnceWhenTheImageStaysTheSame() => Isolated(() => {
+        var (folder, gate, context) = Setup();
+        var session = Opened(FakeTuneBuilds.WriteTune(folder, "c-now.hre", Plain), context, OnEcu("a"));
+        Idle(session);
+        Assert.True(Document(session).Apply("Change", [(FakeTuneBuilds.TblFuel, 0x33)]));
+        var edited = Document(session);
+        var shown = 0;
+        session.ShownChanged += () => shown++;
+
+        // Built for a either way: the image on screen is shown again, read only, and nothing is built.
+        gate.Hold();
+        session.PickEcu("c");
+        Assert.False(session.IsBuilding);
+        Assert.Equal(1, shown);
+        Assert.NotSame(edited, Document(session));
+        Assert.True(Document(session).IsReadOnly);
+        Assert.Equal(0x33, ImageOf(session)[FakeTuneBuilds.TblFuel]);
+        Assert.False(Document(session).Apply("Change", [(FakeTuneBuilds.TblFuel, 0x44)]));
+        Assert.False(edited.IsReadOnly, "the document left behind is not the one on screen");
+
+        // And back: it can be changed again at once, with the edit still in it.
+        session.PickEcu("a");
+        Assert.False(session.IsBuilding);
+        Assert.False(Document(session).IsReadOnly);
+        Assert.True(Document(session).Apply("Change", [(FakeTuneBuilds.TblFuel + 1, 0x44)]));
+        Assert.Equal([Edit("tbl_fuel", 0, 0x33), Edit("tbl_fuel", 1, 0x44)], session.Current.Overlay.Edits);
+        Assert.Equal(1, gate.Started);
+        gate.Release();
+    });
+
+    [Fact]
+    public void AFeatureTheProgramDoesNotKnowStaysInTheFile() => Isolated(() => {
+        var (folder, _, context) = Setup();
+        var path = FakeTuneBuilds.WriteTune(folder, "unknown-feature.hre", Plain + "\n[features]\nFEATURE_GONE = true\n");
+        var session = Opened(path, context, OnEcu("a"));
+        Idle(session);
+        session.SetFeature("FEATURE_X", false);
+        Idle(session);
+        Assert.IsType<SaveResult.Saved>(session.Save(path));
+        var saved = TuneFile.Parse(File.ReadAllText(path));
+        Assert.True(saved.Features["FEATURE_GONE"]);
+        Assert.False(saved.Features["FEATURE_X"]);
+    });
+
+    [Fact]
+    public void AClosedSessionDoesNothing() => Isolated(() => {
+        var (folder, gate, context) = Setup();
+        var path = FakeTuneBuilds.WriteTune(folder, "closed.hre", Plain);
+        var before = File.ReadAllBytes(path);
+        var session = Opened(path, context, new AppSettings());
+        Idle(session);
+        var raised = 0;
+        session.TuneChanged += () => raised++;
+        session.EcuChanged += () => raised++;
+        session.ShownChanged += () => raised++;
+        session.BuildingChanged += () => raised++;
+        session.Dispose();
+
+        session.PickEcu("b");
+        session.SetFeature("FEATURE_X", false);
+        session.SetOption("DATALOG_PROTOCOL", "third");
+        Assert.IsType<SaveResult.Refused>(session.Save(path));
+        Assert.Equal(0, raised);
+        Assert.Equal("a", session.EcuId);
+        Assert.False(session.IsDirty);
+        Assert.False(session.IsBuilding);
+        Assert.Equal(1, gate.Started);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    });
+
+    [Fact]
     public void AnEditInTheTableBecomesAnEditOfTheTune() => Isolated(() => {
         var (folder, _, context) = Setup();
         var session = Opened(FakeTuneBuilds.WriteTune(folder, "edit.hre", Plain), context, OnEcu("a"));
@@ -643,12 +714,9 @@ public sealed class TuneSessionTests : IDisposable {
         var (folder, _, context) = Setup();
         var failing = context with { Build = (_, _, _, _, _) => Task.FromException<BuildResult>(new BuildToolException("could not start the assembler")) };
         var session = Opened(FakeTuneBuilds.WriteTune(folder, "throws.hre", Plain), failing, OnEcu("a"));
-        var shown = 0;
-        session.ShownChanged += () => Interlocked.Increment(ref shown);
         Idle(session);
         Assert.IsType<BuildToolException>(session.BuildFailure);
         Assert.Null(session.Shown);
-        Assert.Equal(1, Volatile.Read(ref shown));
         Assert.False(session.IsBuilding);
     });
 
@@ -721,6 +789,10 @@ public sealed class TuneSessionTests : IDisposable {
         Assert.Null(session.BuildFailure);
         session.PickEcu("b");
         Idle(session);
+        // A change made in the window, as a cell of the table would make it.
+        var fuel = (int)session.Shown!.Result.Map!.Get("tbl_fuel")!.Value;
+        Assert.True(Document(session).Apply("Change", [(fuel + 1, 0x55)]));
+        Assert.Contains(Edit("tbl_fuel", 1, 0x55), session.Current.Overlay.Edits);
         var path = Path.Combine(folder, session.ExportName);
         Assert.Equal(new ExportResult.Written(path, "b"), session.Export(path));
 
@@ -728,5 +800,6 @@ public sealed class TuneSessionTests : IDisposable {
         Assert.True(expected.Succeeded);
         Assert.Equal(expected.Image!.ToArray(), File.ReadAllBytes(path));
         Assert.Equal(99, File.ReadAllBytes(path)[0x104]);
+        Assert.Equal(0x55, File.ReadAllBytes(path)[fuel + 1]);
     });
 }

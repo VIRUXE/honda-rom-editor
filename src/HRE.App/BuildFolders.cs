@@ -29,8 +29,9 @@ public static class BuildFolders {
         }
     }
 
-    /// <summary>Deletes the folders of <paramref name="root"/> last written before <paramref name="olderThanUtc"/>; returns how many went.</summary>
-    public static int CleanUp(string root, DateTime olderThanUtc) {
+    /// <summary>Deletes the folders of <paramref name="root"/> last written before <paramref name="olderThanUtc"/>; returns how many went. A blank root has none.</summary>
+    public static int CleanUp(string? root, DateTime olderThanUtc) {
+        if (string.IsNullOrWhiteSpace(root)) return 0;
         var gone = 0;
         try {
             foreach (var folder in Directory.EnumerateDirectories(root)) {

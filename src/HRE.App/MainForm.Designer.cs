@@ -15,12 +15,14 @@ partial class MainForm {
     private void InitializeComponent() {
         this.menu = new HRE.App.ThemedMenuStrip();
         this.fileMenu = new System.Windows.Forms.ToolStripMenuItem();
+        this.newTuneItem = new System.Windows.Forms.ToolStripMenuItem();
         this.openItem = new System.Windows.Forms.ToolStripMenuItem();
         this.recentMenu = new System.Windows.Forms.ToolStripMenuItem();
         this.closeItem = new System.Windows.Forms.ToolStripMenuItem();
         this.fileSeparator1 = new System.Windows.Forms.ToolStripSeparator();
         this.saveItem = new System.Windows.Forms.ToolStripMenuItem();
         this.saveAsItem = new System.Windows.Forms.ToolStripMenuItem();
+        this.exportItem = new System.Windows.Forms.ToolStripMenuItem();
         this.fileSeparator2 = new System.Windows.Forms.ToolStripSeparator();
         this.exitItem = new System.Windows.Forms.ToolStripMenuItem();
         this.editMenu = new System.Windows.Forms.ToolStripMenuItem();
@@ -83,20 +85,30 @@ partial class MainForm {
         // fileMenu
         //
         this.fileMenu.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
+            this.newTuneItem,
             this.openItem,
             this.recentMenu,
             this.closeItem,
             this.fileSeparator1,
             this.saveItem,
             this.saveAsItem,
+            this.exportItem,
             this.fileSeparator2,
             this.exitItem});
         this.fileMenu.Name = "fileMenu";
         this.fileMenu.Text = "&File";
         //
+        // newTuneItem
+        //
+        this.newTuneItem.AccessibleDescription = "Start a tune on the program that comes with Honda ROM Editor, with nothing changed";
+        this.newTuneItem.Name = "newTuneItem";
+        this.newTuneItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.N)));
+        this.newTuneItem.Text = "&New tune";
+        this.newTuneItem.Click += new System.EventHandler(this.NewTuneItem_Click);
+        //
         // openItem
         //
-        this.openItem.AccessibleDescription = "Choose a ROM file to open";
+        this.openItem.AccessibleDescription = "Choose a tune or a ROM file to open";
         this.openItem.Name = "openItem";
         this.openItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.O)));
         this.openItem.Text = "&Open...";
@@ -122,7 +134,7 @@ partial class MainForm {
         //
         // saveItem
         //
-        this.saveItem.AccessibleDescription = "Save the changes to the file, with the checksum corrected";
+        this.saveItem.AccessibleDescription = "Save the changes to the file that is open";
         this.saveItem.Name = "saveItem";
         this.saveItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.S)));
         this.saveItem.Text = "&Save";
@@ -130,11 +142,19 @@ partial class MainForm {
         //
         // saveAsItem
         //
-        this.saveAsItem.AccessibleDescription = "Save the ROM as another file, and go on working in that one";
+        this.saveAsItem.AccessibleDescription = "Save as another file, and go on working in that one";
         this.saveAsItem.Name = "saveAsItem";
         this.saveAsItem.ShortcutKeys = ((System.Windows.Forms.Keys)(((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Shift) | System.Windows.Forms.Keys.S)));
         this.saveAsItem.Text = "Save &as...";
         this.saveAsItem.Click += new System.EventHandler(this.SaveAsItem_Click);
+        //
+        // exportItem
+        //
+        this.exportItem.AccessibleDescription = "Write the ROM of this tune for the ECU that is picked, to put on a chip";
+        this.exportItem.Name = "exportItem";
+        this.exportItem.ShortcutKeys = ((System.Windows.Forms.Keys)(((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Shift) | System.Windows.Forms.Keys.E)));
+        this.exportItem.Text = "&Export ROM...";
+        this.exportItem.Click += new System.EventHandler(this.ExportItem_Click);
         //
         // fileSeparator2
         //
@@ -473,12 +493,14 @@ partial class MainForm {
 
     private ThemedMenuStrip menu;
     private System.Windows.Forms.ToolStripMenuItem fileMenu;
+    private System.Windows.Forms.ToolStripMenuItem newTuneItem;
     private System.Windows.Forms.ToolStripMenuItem openItem;
     private System.Windows.Forms.ToolStripMenuItem recentMenu;
     private System.Windows.Forms.ToolStripMenuItem closeItem;
     private System.Windows.Forms.ToolStripSeparator fileSeparator1;
     private System.Windows.Forms.ToolStripMenuItem saveItem;
     private System.Windows.Forms.ToolStripMenuItem saveAsItem;
+    private System.Windows.Forms.ToolStripMenuItem exportItem;
     private System.Windows.Forms.ToolStripSeparator fileSeparator2;
     private System.Windows.Forms.ToolStripMenuItem exitItem;
     private System.Windows.Forms.ToolStripMenuItem editMenu;

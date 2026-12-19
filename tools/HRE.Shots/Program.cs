@@ -6,7 +6,8 @@ namespace HRE.Shots;
 
 /// <summary>
 /// Saves a picture of the main window, for the documentation and for checking the theme:
-/// <c>HRE.Shots [options] out.png [rom.bin [parameter name]]</c>. The window is shown without
+/// <c>HRE.Shots [options] out.png [rom.bin|tune.hre [parameter name]]</c>. A tune is built first, with
+/// the programs, the ECUs and the assembler the program itself finds. The window is shown without
 /// taking the keyboard focus and is read back from the window manager, so it need not be on top.
 /// It starts from default settings and saves none. Options: <c>--technical</c> shows the
 /// technical details; <c>--zoom=1.5</c> sets the text size; <c>--cell=row,col</c> moves to a cell
@@ -23,7 +24,11 @@ namespace HRE.Shots;
 /// <c>--menu=edit|cells</c> takes the picture of the Edit menu, or of the menu of the right button on the cells;
 /// <c>--smooth</c> takes the picture of the window that smooths the selection, in place of the main window;
 /// <c>--fuel=stored|time|duty</c> shows a fuel table as stored value, injector time or duty cycle;
-/// <c>--notes=text</c> shows the notes page with that text written in it, a <c>|</c> for each new line.
+/// <c>--notes=text</c> shows the notes page with that text written in it, a <c>|</c> for each new line;
+/// <c>--ecu=id</c> starts a tune on that ECU, as if it had been picked last, without the first-time question;
+/// <c>--page=name</c> selects the entry of the list with that text, <c>Features</c> for example;
+/// <c>--export=path</c> exports the ROM of the tune there once it is built, and prints what came of it;
+/// <c>--no-assembler</c> opens a tune as if the assembler had not been found.
 /// </summary>
 internal static partial class Program {
     private const int ShowNoActivate = 4;
@@ -47,6 +52,9 @@ internal static partial class Program {
         string? menu = null;
         string? fuel = null;
         string? notes = null;
+        string? pageName = null;
+        string? export = null;
+        var noAssembler = false;
         static float[] Pair(string arg) => [.. arg[(arg.IndexOf('=') + 1)..].Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture))];
         foreach (var arg in all) {
             if (arg == "--technical") settings.ShowTechnical = true;
@@ -64,21 +72,49 @@ internal static partial class Program {
             else if (arg.StartsWith("--menu=", StringComparison.Ordinal)) menu = arg["--menu=".Length..];
             else if (arg.StartsWith("--fuel=", StringComparison.Ordinal)) fuel = arg["--fuel=".Length..];
             else if (arg.StartsWith("--notes=", StringComparison.Ordinal)) notes = arg["--notes=".Length..];
+            else if (arg.StartsWith("--ecu=", StringComparison.Ordinal)) settings.LastEcu = arg["--ecu=".Length..];
+            else if (arg.StartsWith("--page=", StringComparison.Ordinal)) pageName = arg["--page=".Length..];
+            else if (arg.StartsWith("--export=", StringComparison.Ordinal)) export = arg["--export=".Length..];
+            else if (arg == "--no-assembler") noAssembler = true;
             else if (arg.StartsWith("--size=", StringComparison.Ordinal)) size = new Size((int)Pair(arg.Replace('x', ','))[0], (int)Pair(arg.Replace('x', ','))[1]);
             else args.Add(arg);
         }
         if (args.Count is < 1 or > 3) {
-            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] [--select=top,left,bottom,right] [--interpolate=rows|columns|both] [--menu=edit|cells] [--smooth] [--fuel=stored|time|duty] [--notes=text] out.png [rom.bin [parameter name]]");
+            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] [--select=top,left,bottom,right] [--interpolate=rows|columns|both] [--menu=edit|cells] [--smooth] [--fuel=stored|time|duty] [--notes=text] [--ecu=id] [--page=name] [--export=path] [--no-assembler] out.png [rom.bin|tune.hre [parameter name]]");
             return 2;
         }
         AppStartup.Configure();
         var (packs, errors) = AppStartup.LoadPacks();
-        using var form = new MainForm(packs, errors, settings) { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40) };
+        var tunes = AppStartup.LoadTunes();
+        if (noAssembler) tunes = tunes with { Build = null };
+        using var form = new MainForm(packs, errors, settings, tunes) { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40) };
         if (size is { } wanted) {
             form.MaximumSize = wanted;
             form.Size = wanted;
         }
-        if (args.Count > 1) form.OpenRom(args[1]);
+        if (args.Count > 1) {
+            form.OpenFile(args[1]);
+            // The tables of a tune are listed once its ROM is built.
+            for (var until = DateTime.UtcNow.AddSeconds(60); form.IsBuilding; Settle()) {
+                if (DateTime.UtcNow > until) {
+                    Console.Error.WriteLine("the build did not end");
+                    return 1;
+                }
+            }
+        }
+        if (export is not null) {
+            Console.WriteLine(form.ExportTo(export) ? $"exported {export}" : form.Page.Page?.Blocks is [PageBlock.Notice refused, ..] ? refused.Heading : "not exported");
+        }
+        if (pageName is not null) {
+            // The list tells what is chosen in it only once it is a window.
+            _ = form.Tree.Handle;
+            var entry = form.Tree.Nodes.Cast<TreeNode>().FirstOrDefault(n => n.Text == pageName);
+            if (entry is null) {
+                Console.Error.WriteLine($"no entry named `{pageName}` in the list");
+                return 1;
+            }
+            form.Tree.SelectedNode = entry;
+        }
         if (args.Count > 2 && !form.SelectParam(args[2])) {
             Console.Error.WriteLine($"no parameter named `{args[2]}`");
             return 1;

@@ -207,10 +207,10 @@ public sealed class TuneBuildQueueTests : IDisposable {
         queue.Request(Job("last"));
         Within(queue.WhenIdle(), "the queue to be idle");
 
+        // Without a context the endings are handled on the threads the builds ended on, so neither the
+        // order of what was raised nor the count of the turns to idle says anything here: only one at a time does.
         Assert.Equal(1, mostInside);
         Assert.False(queue.IsBuilding);
-        Assert.Equal("last", raised.Finished.Last().Job.PickedEcuId);
-        Assert.Equal(raised.Busy.Count(b => b.Building), raised.Busy.Count(b => !b.Building));
     });
 
     [Fact]
@@ -315,6 +315,66 @@ public sealed class TuneBuildQueueTests : IDisposable {
     });
 
     [Fact]
+    public void ACancelTheQueueDidNotAskForIsAFailure() => OnOwnThread(() => {
+        var builds = new FakeBuilds();
+        using var queue = new TuneBuildQueue(builds.Run, null);
+        var raised = new Raised(queue);
+
+        queue.Request(Job("a"));
+        builds.NextStart();
+        builds.Fail("a", new OperationCanceledException("The assembler was stopped by someone else."));
+        var done = Take(raised.Finished, "the build to finish");
+        Assert.Null(done.Result);
+        Assert.Equal("The assembler was stopped by someone else.", Assert.IsType<OperationCanceledException>(done.Failure).Message);
+        Within(queue.WhenIdle(), "the queue to be idle");
+        Assert.False(queue.IsBuilding);
+    });
+
+    [Fact]
+    public void WhoWaitsForIdleIsLetGoBeforeTheTurnToIdleIsRaised() => OnOwnThread(() => {
+        var builds = new FakeBuilds();
+        using var queue = new TuneBuildQueue(builds.Run, null);
+        Task? idle = null;
+        bool? letGoFirst = null;
+        queue.BusyChanged += () => {
+            if (queue.IsBuilding || letGoFirst is not null) return;
+            letGoFirst = idle!.IsCompleted;
+            // A handler that asks for another build at once.
+            queue.Request(Job("b"));
+        };
+
+        queue.Request(Job("a"));
+        builds.NextStart();
+        idle = queue.WhenIdle();
+        builds.Release("a");
+        Assert.Equal("b", builds.NextStart().Name);
+        Assert.True(letGoFirst, "the waiter was let go after the handler had asked for another build");
+        builds.Release("b");
+        Within(queue.WhenIdle(), "the queue to be idle");
+    });
+
+    [Fact]
+    public void AContextThatRefusesTheEndEndsTheQueue() => OnOwnThread(() => {
+        var builds = new FakeBuilds();
+        using var queue = new TuneBuildQueue(builds.Run, new GoneContext());
+        var raised = new Raised(queue);
+
+        queue.Request(Job("a"));
+        builds.NextStart();
+        var idle = queue.WhenIdle();
+        builds.Release("a");
+        Within(idle, "the queue to let its waiters go");
+        Assert.False(queue.IsBuilding);
+        Assert.Empty(raised.Finished);
+        Assert.Throws<ObjectDisposedException>(() => queue.Request(Job("b")));
+    });
+
+    /// <summary>A window whose handle is gone: whatever is posted to it is refused.</summary>
+    private sealed class GoneContext : SynchronizationContext {
+        public override void Post(SendOrPostCallback d, object? state) => throw new InvalidOperationException("The window handle is gone.");
+    }
+
+    [Fact]
     public void IsBuildingIsTrueFromTheRequestUntilTheLastJobEnds() => OnOwnThread(() => {
         var builds = new FakeBuilds();
         using var queue = new TuneBuildQueue(builds.Run, null);
@@ -351,6 +411,7 @@ public sealed class TuneBuildQueueTests : IDisposable {
         queue.Request(Job("b"));
         queue.Dispose();
         Assert.True(started.Cancel.IsCancellationRequested);
+        Assert.False(queue.IsBuilding);
         Within(queue.WhenIdle(), "the cancelled build to end");
         Assert.Throws<ObjectDisposedException>(() => queue.Request(Job("c")));
         queue.Dispose();

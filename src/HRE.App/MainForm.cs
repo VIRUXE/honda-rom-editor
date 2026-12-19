@@ -14,7 +14,6 @@ namespace HRE.App;
 public sealed partial class MainForm : ThemedForm {
     private const string AppName = "Honda ROM Editor";
     private const string GettingStartedUrl = "https://github.com/VIRUXE/honda-rom-editor/wiki/Application";
-    private const string ReportUrl = "https://github.com/VIRUXE/honda-rom-editor/issues";
     private const double ZoomStep = 0.1;
 
     /// <summary>Lets Windows remember the folder of this dialog apart from the other file dialogs to come.</summary>
@@ -22,21 +21,32 @@ public sealed partial class MainForm : ThemedForm {
 
     private static readonly Guid SaveRomDialog = new("6f6f2a55-7c0b-4a5e-9a57-1d2f7f1c8e02");
 
+    private static readonly Guid SaveTuneDialog = new("6f6f2a55-7c0b-4a5e-9a57-1d2f7f1c8e03");
+
+    private static readonly Guid ExportRomDialog = new("6f6f2a55-7c0b-4a5e-9a57-1d2f7f1c8e04");
+
     private readonly IReadOnlyList<DefinitionPack> packs;
     private readonly IReadOnlyList<ProjectException> packErrors;
     private readonly AppSettings settings;
+    private readonly TuneContext tunes;
+
+    /// <summary>What the kind of ROM in the status bar says when pointed at; the designer holds it, a tune says something else there.</summary>
+    private readonly string? romKindTip;
 
     private IReadOnlyList<PageBlock>? problem;
     private Font? bodyFont;
     private Font? barFont;
 
-    public MainForm(IReadOnlyList<DefinitionPack> packs, IReadOnlyList<ProjectException> packErrors, AppSettings settings) {
+    /// <param name="tunes">The programs and ECUs tunes are made on, and how to build them; null for none.</param>
+    public MainForm(IReadOnlyList<DefinitionPack> packs, IReadOnlyList<ProjectException> packErrors, AppSettings settings, TuneContext? tunes = null) {
         this.packs = packs;
         this.packErrors = packErrors;
         this.settings = settings;
+        this.tunes = tunes ?? TuneContext.None;
 
         AskAboutChanges = AskInDialog;
         InitializeComponent();
+        romKindTip = statusKind.ToolTipText;
         // The name is the program's: the designer holds it too, in the title and the About command.
         Text = AppName;
         aboutItem.Text = $"&About {AppName}";
@@ -52,6 +62,8 @@ public sealed partial class MainForm : ThemedForm {
         page.TechnicalToggled += ToggleTechnical;
         page.Announced += Announce;
         page.NotesPlaceChanged += beside => this.settings.NotesBesideRom = beside;
+        page.FeatureSwitched += SwitchFeature;
+        page.OptionChosen += ChooseOption;
         page.ShowTechnical = this.settings.ShowTechnical;
         page.Smoothing = this.settings.Smoothing;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -64,6 +76,12 @@ public sealed partial class MainForm : ThemedForm {
     /// <summary>The ROM that is open; null when none is.</summary>
     public RomSession? Session { get; private set; }
 
+    /// <summary>The tune that is open; null when none is. At most one of it and <see cref="Session"/> is set.</summary>
+    public TuneSession? CurrentTune { get; private set; }
+
+    /// <summary>Whether the ROM of the open tune is being built.</summary>
+    internal bool IsBuilding => CurrentTune?.IsBuilding == true;
+
     internal TreeView Tree => tree;
     internal PageView Page => page;
     internal IEnumerable<string> StatusTexts => new[] { statusFile, statusChanges, statusKind, statusChecksum }.Where(l => l.Available).Select(l => l.Text ?? "");
@@ -75,6 +93,12 @@ public sealed partial class MainForm : ThemedForm {
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal Func<string, ChangesAnswer> AskAboutChanges { get; set; }
 
+    /// <summary>Opens a tune (a file ending in .hre) or a ROM file (any other), replacing what is open.</summary>
+    public void OpenFile(string path) {
+        if (path.EndsWith(".hre", StringComparison.OrdinalIgnoreCase)) OpenTune(path);
+        else OpenRom(path);
+    }
+
     /// <summary>
     /// Opens a ROM file, replacing the one that is open. A file that is missing, unreadable or
     /// not a ROM this version knows is explained at the top of the page, and what was open stays
@@ -84,6 +108,7 @@ public sealed partial class MainForm : ThemedForm {
         switch (RomSession.Open(path, packs)) {
             case OpenResult.Opened opened:
                 if (!LeaveRom()) break;
+                DropTune();
                 Session = opened.Session;
                 // What a page says of a table follows the table as it is changed; so do the commands that undo and save.
                 Session.Document.Changed += () => {
@@ -109,20 +134,74 @@ public sealed partial class MainForm : ThemedForm {
         }
     }
 
-    /// <summary>Closes the open ROM. Returns false when it has changes and the user chose to go back to them.</summary>
+    /// <summary>
+    /// Opens a tune file, replacing what is open, and starts building its ROM. A file that is
+    /// missing, unreadable or not a tune this version can open is explained at the top of the page,
+    /// and what was open stays open. So it does when what is open has changes and the user chooses
+    /// to go back to them.
+    /// </summary>
+    public void OpenTune(string path) {
+        switch (TuneSession.Open(path, tunes, settings)) {
+            case TuneOpenResult.Opened opened:
+                if (!LeaveRom()) {
+                    opened.Session.Dispose();
+                    break;
+                }
+                var tune = opened.Session;
+                DropTune();
+                Session = null;
+                UseTune(tune);
+                problem = null;
+                settings.Remember(tune.Path!);
+                ShowSession();
+                Announce(tune.CanBuild ? $"Opened {tune.FileName}. Building the ROM for the {tune.BuildEcu.Name}." : $"Opened {tune.FileName}. The ROM cannot be built on this computer.");
+                break;
+            case TuneOpenResult.Refused refused:
+                if (refused.Problem == TuneOpenProblem.NotFound) settings.Forget(refused.Path);
+                problem = Details.Problem(refused, offerOpen: Session is not null || CurrentTune is not null);
+                ShowRecentFiles();
+                ShowPage();
+                page.FocusFirst();
+                if (problem[0] is PageBlock.Notice notice) Announce($"{notice.Heading}. {notice.Body}");
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Starts a tune on the program that comes with Honda ROM Editor, with nothing changed, in
+    /// place of what is open. Does nothing when no program came with it, or when what is open has
+    /// changes and the user chooses to go back to them.
+    /// </summary>
+    public void NewTune() {
+        if (tunes.Bases.Count == 0 || !LeaveRom()) return;
+        DropTune();
+        Session = null;
+        var tune = TuneSession.New(tunes.Bases[0], tunes, settings);
+        UseTune(tune);
+        problem = null;
+        ShowSession();
+        Announce($"New tune on the {tune.Base.Manifest.Name} program. Building the ROM for the {tune.BuildEcu.Name}.");
+    }
+
+    /// <summary>Closes the open ROM or tune. Returns false when it has changes and the user chose to go back to them.</summary>
     public bool CloseRom() {
         if (!LeaveRom()) return false;
+        DropTune();
         Session = null;
         problem = null;
         ShowSession();
         return true;
     }
 
-    /// <summary>Saves the open ROM to its file. Returns false when nothing was saved; the page then says why.</summary>
-    public bool Save() => Session is { } session && SaveTo(session.Path);
+    /// <summary>
+    /// Saves the open ROM or tune to its file; a new tune, which has none yet, asks for one. Returns
+    /// false when nothing was saved; the page then says why.
+    /// </summary>
+    public bool Save() => CurrentTune is { } tune ? (tune.Path is { } path ? SaveTo(path) : SaveAs()) : Session is { } session && SaveTo(session.Path);
 
-    /// <summary>Asks for a file name and saves the open ROM there. Returns false when nothing was saved.</summary>
+    /// <summary>Asks for a file name and saves the open ROM or tune there. Returns false when nothing was saved.</summary>
     public bool SaveAs() {
+        if (CurrentTune is { } tune) return SaveTuneAs(tune);
         if (Session is not { } session) return false;
         using var dialog = new SaveFileDialog {
             Title = "Save the ROM as",
@@ -137,6 +216,49 @@ public sealed partial class MainForm : ThemedForm {
         return dialog.ShowDialog(this) == DialogResult.OK && SaveTo(dialog.FileName);
     }
 
+    /// <summary>
+    /// Asks for a file name and writes there the ROM of the open tune, built for the ECU picked.
+    /// Returns false when nothing was written. For an ECU the program cannot be built for, no file
+    /// is asked for: the page says why at once.
+    /// </summary>
+    public bool ExportRom() {
+        if (CurrentTune is not { } tune) return false;
+        if (tune.Fit.State == FitState.CannotBuild) {
+            ShowProblem(Details.Problem(new ExportResult.Refused(ExportProblem.CannotBuild, tune.ExportName), tune));
+            return false;
+        }
+        using var dialog = new SaveFileDialog {
+            Title = $"Export the ROM for the {tune.Ecu.Name}",
+            Filter = "ROM files (*.bin)|*.bin|All files (*.*)|*.*",
+            DefaultExt = "bin",
+            AddExtension = true,
+            OverwritePrompt = true,
+            InitialDirectory = tune.Path is { } path ? Path.GetDirectoryName(path) : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            FileName = tune.ExportName,
+            ClientGuid = ExportRomDialog,
+        };
+        return dialog.ShowDialog(this) == DialogResult.OK && ExportTo(dialog.FileName);
+    }
+
+    /// <summary>
+    /// Writes the ROM of the open tune, for the ECU picked, to the given file. A ROM that is not
+    /// ready, or a file that cannot be written, is explained at the top of the page.
+    /// </summary>
+    internal bool ExportTo(string path) {
+        if (CurrentTune is not { } tune) return false;
+        page.FinishTyping();
+        switch (tune.Export(path)) {
+            case ExportResult.Written written:
+                Tell($"Exported {Path.GetFileName(written.Path)} for the {tune.Ecu.Name}.");
+                return true;
+            case ExportResult.Refused refused:
+                ShowProblem(Details.Problem(refused, tune));
+                return false;
+            default:
+                return false;
+        }
+    }
+
     /// <summary>Takes back the last change.</summary>
     public void Undo() {
         // While a number is being typed into a cell, the key belongs to the typing.
@@ -149,7 +271,7 @@ public sealed partial class MainForm : ThemedForm {
             notes.Undo();
             return;
         }
-        if (Session?.Document is not { UndoLabel: { } label } document) return;
+        if (OpenDocument is not { UndoLabel: { } label } document) return;
         document.Undo();
         Tell($"Undone: {label}");
     }
@@ -157,19 +279,28 @@ public sealed partial class MainForm : ThemedForm {
     /// <summary>Makes the change again that was taken back last.</summary>
     public void Redo() {
         if (page.Grid is { IsCurrentCellInEditMode: true } || page.Notes is { Focused: true }) return;
-        if (Session?.Document is not { RedoLabel: { } label } document) return;
+        if (OpenDocument is not { RedoLabel: { } label } document) return;
         document.Redo();
         Tell($"Redone: {label}");
     }
 
     /// <summary>
-    /// Saves the open ROM to the given file, which becomes the file of the window. A file that
-    /// cannot be written is explained at the top of the page, and the changes stay.
+    /// Saves the open ROM or tune to the given file, which becomes the file of the window. A file
+    /// that cannot be written is explained at the top of the page, and the changes stay.
     /// </summary>
     internal bool SaveTo(string path) {
+        if (CurrentTune is { } tune) {
+            page.FinishTyping();
+            return ShowSaved(tune.Save(path));
+        }
         if (Session is not { } session) return false;
         page.FinishTyping();
-        switch (session.Save(path, settings.NotesBesideRom)) {
+        return ShowSaved(session.Save(path, settings.NotesBesideRom));
+    }
+
+    /// <summary>Tells what came of a save, of a ROM or of a tune alike.</summary>
+    private bool ShowSaved(SaveResult result) {
+        switch (result) {
             case SaveResult.Saved saved:
                 settings.Remember(saved.Path);
                 settings.Saves++;
@@ -233,7 +364,7 @@ public sealed partial class MainForm : ThemedForm {
 
     protected override void OnDragDrop(DragEventArgs drgevent) {
         base.OnDragDrop(drgevent);
-        if (drgevent.Data is { } data && data.TryGetData(DataFormats.FileDrop, out string[]? files) && files is [var first, ..]) OpenRom(first);
+        if (drgevent.Data is { } data && data.TryGetData(DataFormats.FileDrop, out string[]? files) && files is [var first, ..]) OpenFile(first);
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
@@ -257,6 +388,8 @@ public sealed partial class MainForm : ThemedForm {
             e.Cancel = true;
             return;
         }
+        // While the window still has its handle: the build stops, and nothing of it comes back to a window that is gone.
+        DropTune();
         var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
         settings.Window = new WindowPlace(bounds.X, bounds.Y, bounds.Width, bounds.Height, WindowState == FormWindowState.Maximized);
         if (!split.Panel1Collapsed) settings.ListWidth = (int)(split.SplitterDistance * 96 / DeviceDpi / settings.TextZoom);
@@ -264,6 +397,8 @@ public sealed partial class MainForm : ThemedForm {
 
     protected override void Dispose(bool disposing) {
         if (disposing) {
+            // A window disposed without being closed still stops the build first.
+            DropTune();
             components?.Dispose();
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             bodyFont?.Dispose();
@@ -295,13 +430,17 @@ public sealed partial class MainForm : ThemedForm {
         };
     }
 
-    private void OpenItem_Click(object? sender, EventArgs e) => ChooseRom();
+    private void NewTuneItem_Click(object? sender, EventArgs e) => NewTune();
+
+    private void OpenItem_Click(object? sender, EventArgs e) => ChooseFile();
 
     private void CloseItem_Click(object? sender, EventArgs e) => CloseRom();
 
     private void SaveItem_Click(object? sender, EventArgs e) => Save();
 
     private void SaveAsItem_Click(object? sender, EventArgs e) => SaveAs();
+
+    private void ExportItem_Click(object? sender, EventArgs e) => ExportRom();
 
     private void ExitItem_Click(object? sender, EventArgs e) => Close();
 
@@ -337,7 +476,7 @@ public sealed partial class MainForm : ThemedForm {
 
     private void SupportedRomsItem_Click(object? sender, EventArgs e) => OpenLink(Details.SupportedRomsUrl);
 
-    private void ReportItem_Click(object? sender, EventArgs e) => OpenLink(ReportUrl);
+    private void ReportItem_Click(object? sender, EventArgs e) => OpenLink(Details.ReportUrl);
 
     private void SupportItem_Click(object? sender, EventArgs e) => OpenLink(Details.SupportUrl);
 
@@ -364,23 +503,44 @@ public sealed partial class MainForm : ThemedForm {
         StartPosition = FormStartPosition.CenterScreen;
     }
 
-    private void ChooseRom() {
+    private void ChooseFile() {
         using var dialog = new OpenFileDialog {
-            Title = "Open a ROM file",
-            Filter = "ROM files (*.bin)|*.bin|All files (*.*)|*.*",
+            Title = "Open a tune or a ROM file",
+            Filter = "Tunes and ROM files (*.hre;*.bin)|*.hre;*.bin|Tunes (*.hre)|*.hre|ROM files (*.bin)|*.bin|All files (*.*)|*.*",
             CheckFileExists = true,
             ClientGuid = OpenRomDialog,
         };
-        if (dialog.ShowDialog(this) == DialogResult.OK) OpenRom(dialog.FileName);
+        if (dialog.ShowDialog(this) == DialogResult.OK) OpenFile(dialog.FileName);
+    }
+
+    private bool SaveTuneAs(TuneSession tune) {
+        using var dialog = new SaveFileDialog {
+            Title = "Save the tune as",
+            Filter = "Tunes (*.hre)|*.hre|All files (*.*)|*.*",
+            DefaultExt = "hre",
+            AddExtension = true,
+            OverwritePrompt = true,
+            // A new tune goes where Windows last saved one.
+            InitialDirectory = tune.Path is { } path ? Path.GetDirectoryName(path) : "",
+            FileName = tune.Path is null ? "tune.hre" : tune.FileName,
+            ClientGuid = SaveTuneDialog,
+        };
+        return dialog.ShowDialog(this) == DialogResult.OK && SaveTo(dialog.FileName);
     }
 
     internal void RunPageAction(PageAction action) {
         switch (action.Command) {
             case PageCommand.OpenFile:
-                ChooseRom();
+                ChooseFile();
                 break;
             case PageCommand.OpenRecent:
-                OpenRom(action.Argument!);
+                OpenFile(action.Argument!);
+                break;
+            case PageCommand.NewTune:
+                NewTune();
+                break;
+            case PageCommand.ExportRom:
+                ExportRom();
                 break;
             case PageCommand.OpenLink:
                 OpenLink(action.Argument!);
@@ -416,39 +576,94 @@ public sealed partial class MainForm : ThemedForm {
         Announce($"Text size {settings.TextZoom:P0}");
     }
 
-    /// <summary>Rebuilds the list, the page, the status bar and the title for the current session.</summary>
-    private void ShowSession() {
+    /// <summary>
+    /// Rebuilds the list, the page, the status bar and the title for the current session. With
+    /// <paramref name="keepSelection"/>, used when the build of a tune ended, the entry selected in
+    /// the list is selected again (the Overview when it is gone), the problem above the page stays,
+    /// and the keyboard goes back to the control of the page that had it.
+    /// </summary>
+    private void ShowSession(bool keepSelection = false) {
+        var selected = keepSelection ? tree.SelectedNode?.Tag : null;
+        var focused = keepSelection ? FocusedInPage() : null;
+        var shownProblem = problem;
         using (tree.SuspendPainting()) {
             tree.Nodes.Clear();
             if (Session is { } session) {
                 var overview = new TreeNode("Overview") { Tag = session, ToolTipText = "What this file is" };
                 tree.Nodes.Add(overview);
                 tree.Nodes.Add(new TreeNode("Notes") { Tag = ListPage.Notes, ToolTipText = "What you wrote about this tune" });
-                foreach (var category in ParamTree.Build(session.Defs)) {
-                    var group = new TreeNode(category.Name) { Tag = category, ToolTipText = Details.Count(category.Params) };
-                    foreach (var def in category.Params) {
-                        group.Nodes.Add(new TreeNode(def.Name) { Tag = def, ToolTipText = def.Doc.Length > 0 ? def.Doc : Details.KindText(def) });
-                    }
-                    tree.Nodes.Add(group);
-                }
+                AddCategories(session.Defs);
                 tree.ExpandAll();
                 tree.SelectedNode = overview;
+            } else if (CurrentTune is { } tune) {
+                var overview = new TreeNode("Overview") { Tag = tune, ToolTipText = "What this tune is, and how it fits the ECU" };
+                tree.Nodes.Add(overview);
+                // The notes are written in the ROM on screen: without one there is nowhere to write them.
+                if (tune.Shown?.Document is not null) tree.Nodes.Add(new TreeNode("Notes") { Tag = ListPage.Notes, ToolTipText = "What you wrote about this tune" });
+                tree.Nodes.Add(new TreeNode("Features") { Tag = ListPage.Features, ToolTipText = "What the program in this tune does, switched on or off" });
+                AddCategories(tune.Shown?.Defs ?? []);
+                tree.ExpandAll();
+                tree.SelectedNode = NodeLike(selected) ?? overview;
             }
         }
+        if (keepSelection) problem = shownProblem;
         // With no file open there is nothing to list: the page has the whole window.
-        split.Panel1Collapsed = Session is null;
+        split.Panel1Collapsed = Session is null && CurrentTune is null;
         ShowEditState();
         ShowRecentFiles();
         ShowStatus();
         ShowPage();
+        if (focused is not null) page.FocusNamed(focused);
+    }
+
+    /// <summary>The categories of the list, each with its tables and settings.</summary>
+    private void AddCategories(IReadOnlyList<ParamDef> defs) {
+        foreach (var category in ParamTree.Build(defs)) {
+            var group = new TreeNode(category.Name) { Tag = category, ToolTipText = Details.Count(category.Params) };
+            foreach (var def in category.Params) {
+                group.Nodes.Add(new TreeNode(def.Name) { Tag = def, ToolTipText = def.Doc.Length > 0 ? def.Doc : Details.KindText(def) });
+            }
+            tree.Nodes.Add(group);
+        }
+    }
+
+    /// <summary>The entry of the list that is of the same kind and name as one of a list made before; null for the first page or when there is none.</summary>
+    private TreeNode? NodeLike(object? tag) {
+        static bool Same(object? now, object before) => (now, before) switch {
+            (ListPage a, ListPage b) => a == b,
+            (ParamCategory a, ParamCategory b) => a.Name == b.Name,
+            (ParamDef a, ParamDef b) => a.Name == b.Name && a.Category == b.Category,
+            _ => false,
+        };
+        if (tag is null or TuneSession) return null;
+        return tree.Nodes.Cast<TreeNode>().SelectMany(Descendants).FirstOrDefault(n => Same(n.Tag, tag));
+    }
+
+    /// <summary>The accessible name of the control of the page that has the keyboard, or of the nearest named control around it; null when the page does not have it.</summary>
+    private string? FocusedInPage() {
+        if (!page.ContainsFocus) return null;
+        static IEnumerable<Control> All(Control parent) => parent.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
+        // A field being typed in, inside the cells, is named by the cells around it; a check box or a choice by its text.
+        for (var control = All(page).FirstOrDefault(c => c.Focused); control is not null && control != page; control = control.Parent) {
+            if (control.AccessibleName is { Length: > 0 } given) return given;
+            if (control is ButtonBase { Text.Length: > 0 } button) return button.Text;
+        }
+        return null;
     }
 
     /// <summary>
-    /// Whether the open ROM may be left: it has no changes, or the user saved them or gave them
-    /// up. What is being typed counts as a change.
+    /// Whether the open ROM or tune may be left: it has no changes, or the user saved them or gave
+    /// them up. What is being typed counts as a change.
     /// </summary>
     private bool LeaveRom() {
         page.FinishTyping();
+        if (CurrentTune is { IsDirty: true } tune) {
+            return AskAboutChanges(tune.FileName) switch {
+                ChangesAnswer.Save => Save(),
+                ChangesAnswer.Discard => true,
+                _ => false,
+            };
+        }
         if (Session is not { Document.IsDirty: true } session) return true;
         return AskAboutChanges(session.FileName) switch {
             ChangesAnswer.Save => Save(),
@@ -468,19 +683,28 @@ public sealed partial class MainForm : ThemedForm {
     /// save, the title and the status bar.
     /// </summary>
     private void ShowEditState() {
-        var document = Session?.Document;
+        var document = OpenDocument;
         // A name with an ampersand in it must not make an access key.
         static string Named(string command, string? step) => step is null ? command : $"{command} {step.Replace("&", "&&")}";
         undoItem.Text = Named("&Undo", document?.UndoLabel);
         redoItem.Text = Named("&Redo", document?.RedoLabel);
         undoItem.Enabled = document?.CanUndo == true;
         redoItem.Enabled = document?.CanRedo == true;
-        closeItem.Enabled = saveItem.Enabled = saveAsItem.Enabled = notesItem.Enabled = Session is not null;
+        closeItem.Enabled = Session is not null || CurrentTune is not null;
+        // A tune whose ROM cannot be built cannot be changed, so there is nothing to save or export.
+        saveItem.Enabled = saveAsItem.Enabled = Session is not null || CurrentTune is { CanBuild: true };
+        notesItem.Enabled = Session is not null || CurrentTune?.Shown?.Document is not null;
+        exportItem.Enabled = CurrentTune is { CanBuild: true, IsBuilding: false };
+        newTuneItem.Enabled = tunes.Bases.Count > 0;
         ShowCellCommands();
-        var changed = document?.IsDirty == true;
+        var changed = CurrentTune is { } tune ? tune.IsDirty : document?.IsDirty == true;
         statusChanges.Available = changed;
-        Text = Session is null ? AppName : $"{Session.FileName}{(changed ? " (changes not saved)" : "")} - {AppName}";
+        var fileName = Session?.FileName ?? CurrentTune?.FileName;
+        Text = fileName is null ? AppName : $"{fileName}{(changed ? " (changes not saved)" : "")} - {AppName}";
     }
+
+    /// <summary>The ROM on screen, of a file or of the build of a tune; null when there is none.</summary>
+    private RomDocument? OpenDocument => Session?.Document ?? CurrentTune?.Shown?.Document;
 
     /// <summary>
     /// The commands that change the selected cells work on the table of the page: they are
@@ -501,13 +725,31 @@ public sealed partial class MainForm : ThemedForm {
     }
 
     private DetailPage BuildPage() {
-        var page = Session is not { } session ? Details.Start(packs, packErrors, settings.RecentFiles) : tree.SelectedNode?.Tag switch {
+        var page = Session is { } session ? tree.SelectedNode?.Tag switch {
             ParamDef def => Details.Param(session.Document, def),
             ParamCategory category => Details.Category(category),
             ListPage.Notes => Details.Notes(session, settings.NotesBesideRom),
             _ => Details.Rom(session),
-        };
+        } : CurrentTune is { } tune ? TunePage(tune) : Details.Start(packs, packErrors, settings.RecentFiles, tunes);
         return problem is null ? page : page with { Blocks = [.. problem, .. page.Blocks] };
+    }
+
+    /// <summary>The page of what is selected in the list of a tune.</summary>
+    private DetailPage TunePage(TuneSession tune) {
+        var document = tune.Shown?.Document;
+        switch (tree.SelectedNode?.Tag) {
+            case ParamDef def when document is not null:
+                var param = Details.Param(document, def);
+                return document.IsReadOnly ? param with { Blocks = [Details.ReadOnlyNotice(tune), .. param.Blocks] } : param;
+            case ParamCategory category:
+                return Details.Category(category);
+            case ListPage.Notes when document is not null:
+                return Details.TuneNotes(tune);
+            case ListPage.Features:
+                return Details.Features(tune);
+            default:
+                return Details.Tune(tune);
+        }
     }
 
     private void ShowRecentFiles() {
@@ -515,7 +757,7 @@ public sealed partial class MainForm : ThemedForm {
         var number = 1;
         foreach (var path in settings.RecentFiles) {
             var item = new ToolStripMenuItem($"&{number++}  {Path.GetFileName(path)}   ({Path.GetDirectoryName(path)})");
-            item.Click += (_, _) => OpenRom(path);
+            item.Click += (_, _) => OpenFile(path);
             Describe(item, $"Open {path}");
             recentMenu.DropDownItems.Add(item);
         }
@@ -526,6 +768,20 @@ public sealed partial class MainForm : ThemedForm {
         var session = Session;
         statusKind.Available = statusChecksum.Available = session is not null;
         statusFile.ForeColor = DarkTheme.Text;
+        if (session is null && CurrentTune is { } tune) {
+            // A tune has no checksum of its own: the ROM built from it is corrected when exported.
+            var program = tune.Base.Manifest.Name;
+            statusFile.Text = tune.FileName;
+            statusFile.ToolTipText = tune.Path ?? "Not saved yet";
+            statusFile.AccessibleName = $"Tune: {tune.Path ?? tune.FileName}";
+            statusKind.Available = true;
+            statusKind.Text = $"{program} program";
+            statusKind.ToolTipText = "The program this tune is made on";
+            statusKind.AccessibleName = $"Program: {program}";
+            statusKind.ForeColor = DarkTheme.Text;
+            statusChanges.ForeColor = DarkTheme.SeverityColor(Severity.Warning);
+            return;
+        }
         if (session is null) {
             statusFile.Text = "No file open";
             statusFile.AccessibleName = statusFile.ToolTipText = null;
@@ -535,6 +791,7 @@ public sealed partial class MainForm : ThemedForm {
         statusFile.ToolTipText = session.Path;
         statusFile.AccessibleName = $"File: {session.Path}";
         statusKind.Text = session.Pack.Name;
+        statusKind.ToolTipText = romKindTip;
         statusKind.ForeColor = DarkTheme.Text;
         statusChanges.ForeColor = DarkTheme.SeverityColor(Severity.Warning);
         statusKind.AccessibleName = $"Kind of ROM: {session.Pack.Name}";
@@ -596,6 +853,90 @@ public sealed partial class MainForm : ThemedForm {
         if (IsHandleCreated && e.Category is UserPreferenceCategory.Accessibility or UserPreferenceCategory.Color or UserPreferenceCategory.General) BeginInvoke(ApplyTheme);
     }
 
+    /// <summary>Makes the tune the one of the window and follows it. The window does not follow its documents: the tune tells of every change of them.</summary>
+    private void UseTune(TuneSession tune) {
+        CurrentTune = tune;
+        tune.ShownChanged += OnTuneShown;
+        tune.TuneChanged += OnTuneChanged;
+        tune.BuildingChanged += OnTuneBuilding;
+        tune.EcuChanged += OnTuneBuilding;
+    }
+
+    /// <summary>Lets go of the open tune: its build stops and its build folder goes once the build has returned. Does not wait.</summary>
+    private void DropTune() {
+        if (CurrentTune is not { } tune) return;
+        tune.ShownChanged -= OnTuneShown;
+        tune.TuneChanged -= OnTuneChanged;
+        tune.BuildingChanged -= OnTuneBuilding;
+        tune.EcuChanged -= OnTuneBuilding;
+        CurrentTune = null;
+        tune.Dispose();
+    }
+
+    /// <summary>A build ended: its tables are listed, and what was selected stays selected.</summary>
+    private void OnTuneShown() => ShowSession(keepSelection: true);
+
+    /// <summary>The tune changed: the title, the commands and the page follow, except the notes, which are being typed.</summary>
+    private void OnTuneChanged() {
+        ShowEditState();
+        if (tree.SelectedNode?.Tag is not ListPage.Notes) page.Revise(BuildPage());
+    }
+
+    /// <summary>A build started or ended, or another ECU was picked: the first page of the tune says so.</summary>
+    private void OnTuneBuilding() {
+        ShowEditState();
+        if (tree.SelectedNode?.Tag is TuneSession) page.Revise(BuildPage());
+    }
+
+    /// <summary>
+    /// A feature was switched on the page. The check box raised it as its state changed, and the
+    /// page made anew for the change would take it away under its own feet: the change is made
+    /// once the check box is done, and the keyboard is put back on the new one.
+    /// </summary>
+    private void SwitchFeature(string key, bool on) {
+        if (CurrentTune is not { } tune) return;
+        var label = tune.Base.Manifest.Features.FirstOrDefault(f => f.Key == key)?.Label ?? key;
+        Later(() => {
+            if (CurrentTune != tune) return;
+            tune.SetFeature(key, on);
+            page.FocusNamed(label);
+            Announce($"{label} switched {(on ? "on" : "off")}. Building the ROM again.");
+        });
+    }
+
+    /// <summary>A choice of an option was picked on the page; made once the choice is done, as a feature is.</summary>
+    private void ChooseOption(string key, string choice) {
+        if (CurrentTune is not { } tune) return;
+        var option = tune.Base.Manifest.Options.FirstOrDefault(o => o.Key == key);
+        var label = option?.Label ?? key;
+        var chosen = option?.Choice(choice)?.Label ?? choice;
+        Later(() => {
+            if (CurrentTune != tune) return;
+            tune.SetOption(key, choice);
+            page.FocusNamed(label);
+            Announce($"{label}: {chosen}. Building the ROM again.");
+        });
+    }
+
+    /// <summary>Runs after the handler that is running has returned, on the window's thread.</summary>
+    private void Later(Action action) {
+        if (SynchronizationContext.Current is not { } context) {
+            action();
+            return;
+        }
+        context.Post(_ => {
+            if (!IsDisposed) action();
+        }, null);
+    }
+
+    /// <summary>Shows a problem above the page, with the keyboard on its first button, and tells a screen reader.</summary>
+    private void ShowProblem(IReadOnlyList<PageBlock> blocks) {
+        problem = blocks;
+        ShowPage();
+        page.FocusFirst();
+        if (blocks[0] is PageBlock.Notice notice) Announce($"{notice.Heading}. {notice.Body}");
+    }
+
     /// <summary>Tells a screen reader what just happened; it is also what a sighted user reads on the page.</summary>
     private void Announce(string text) {
         if (IsHandleCreated) AccessibilityObject.RaiseAutomationNotification(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent, text);
@@ -608,7 +949,7 @@ public sealed partial class MainForm : ThemedForm {
     }
 
     private void ShowAbout() {
-        using var about = new AboutForm(AppName, ReportUrl, Details.SupportUrl);
+        using var about = new AboutForm(AppName, Details.ReportUrl, Details.SupportUrl);
         about.ShowDialog(this);
     }
 }

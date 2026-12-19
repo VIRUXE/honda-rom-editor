@@ -32,17 +32,19 @@ public static class AppStartup {
 }
 
 internal static class Program {
-    /// <summary>Starts the editor. A ROM file given on the command line is opened.</summary>
+    /// <summary>Starts the editor. A tune or a ROM file given on the command line is opened.</summary>
     [STAThread]
     private static void Main(string[] args) {
         AppStartup.Configure();
         var (packs, errors) = AppStartup.LoadPacks();
         var settingsPath = SettingsFile.DefaultPath;
         var settings = SettingsFile.Load(settingsPath);
-        using var form = new MainForm(packs, errors, settings);
+        // Folders left by builds of a copy that did not close, a day old or more.
+        BuildFolders.CleanUp(BuildFolders.DefaultRoot, DateTime.UtcNow.AddDays(-1));
+        using var form = new MainForm(packs, errors, settings, AppStartup.LoadTunes());
         // A fault in a command is told in the window, which stays up: nothing here can damage a file.
         Application.ThreadException += (_, e) => form.ReportFault(e.Exception);
-        if (args is [{ Length: > 0 } path, ..]) form.OpenRom(path);
+        if (args is [{ Length: > 0 } path, ..]) form.OpenFile(path);
         Application.Run(form);
         SettingsFile.Save(settingsPath, settings);
     }

@@ -83,6 +83,9 @@ public sealed class TuneSettingsTests : IDisposable {
         Assert.False(Directory.Exists(old));
         Assert.True(Directory.Exists(fresh));
         Assert.Equal(0, BuildFolders.CleanUp(Path.Combine(root, "missing"), DateTime.UtcNow));
+        Assert.Equal(0, BuildFolders.CleanUp("", DateTime.UtcNow));
+        Assert.Equal(0, BuildFolders.CleanUp("   ", DateTime.UtcNow));
+        Assert.Equal(0, BuildFolders.CleanUp(null, DateTime.UtcNow));
     }
 
     [Fact]

@@ -29,15 +29,16 @@ public sealed record BuildDone(BuildJob Job, BuildResult? Result, Exception? Fai
 /// <see cref="Finished"/> is raised with its result or its failure, otherwise the result is dropped; if a
 /// job is pending, it starts (a <see cref="Request"/> from a handler of <see cref="Finished"/> starts its
 /// job itself, as nothing runs then); if nothing runs or is pending, <see cref="IsBuilding"/> turns false,
-/// <see cref="BusyChanged"/> is raised and the tasks of <see cref="WhenIdle"/> complete. So a
+/// the tasks of <see cref="WhenIdle"/> complete and <see cref="BusyChanged"/> is raised. So a
 /// <see cref="Request"/> from a handler of <see cref="Finished"/> keeps the queue busy without
 /// <see cref="IsBuilding"/> flickering.</item>
 /// <item>State is guarded by a lock; events are raised outside it.</item>
 /// <item>An exception thrown by the build is reported as <see cref="BuildDone.Failure"/>, never thrown.
 /// After <see cref="Dispose"/>, an <see cref="OperationCanceledException"/> from the cancelled build is
 /// dropped silently.</item>
-/// <item><see cref="Dispose"/> cancels the token of the running job, drops the pending one, raises nothing
-/// afterwards, and does not block. <see cref="Request"/> after <see cref="Dispose"/> throws
+/// <item><see cref="Dispose"/> cancels the token of the running job, drops the pending one, turns
+/// <see cref="IsBuilding"/> false, raises nothing afterwards, and does not block. A queue whose context
+/// refuses the end of a job (the window's handle is gone) ends as if disposed. <see cref="Request"/> after <see cref="Dispose"/> throws
 /// <see cref="ObjectDisposedException"/>. <see cref="WhenIdle"/> after <see cref="Dispose"/> completes when
 /// the cancelled job has ended, so the caller may then delete the build folder.</item>
 /// <item><see cref="WhenIdle"/> completes at once when idle.</item>
@@ -79,7 +80,7 @@ public sealed class TuneBuildQueue : IDisposable {
         this.context = context;
     }
 
-    /// <summary>True from a <see cref="Request"/> until the last job asked for has ended.</summary>
+    /// <summary>True from a <see cref="Request"/> until the last job asked for has ended; false after <see cref="Dispose"/>.</summary>
     public bool IsBuilding {
         get {
             lock (gate) return building;
@@ -134,6 +135,7 @@ public sealed class TuneBuildQueue : IDisposable {
         lock (gate) {
             if (disposed) return;
             disposed = true;
+            building = false;
             pending = null;
             if (current is { Returned: false }) {
                 // The token turns cancelled now; what is registered on it runs on the thread pool,
@@ -176,8 +178,22 @@ public sealed class TuneBuildQueue : IDisposable {
         }
         if (context is null) {
             End(entry, result, failure);
-        } else {
+            return;
+        }
+        try {
             context.Post(_ => End(entry, result, failure), null);
+        } catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException) {
+            // The window's handle is gone (it closed without disposing the queue): nobody is left to
+            // hear of the end, so the queue ends here and whoever waits for it to be idle is let go.
+            lock (gate) {
+                disposed = true;
+                building = false;
+                pending = null;
+                current = null;
+                released = idle;
+                idle = null;
+            }
+            released?.TrySetResult();
         }
     }
 
@@ -201,7 +217,9 @@ public sealed class TuneBuildQueue : IDisposable {
         Entry? next = null;
         TaskCompletionSource? released = null;
         lock (gate) {
-            if (disposed || current is not null) return;
+            // Nothing building: another ending already turned the queue idle (without a context, two
+            // endings may overlap), and it must not be turned idle twice.
+            if (disposed || current is not null || !building) return;
             if (pending is not null) {
                 current = next = pending;
                 pending = null;
@@ -215,10 +233,9 @@ public sealed class TuneBuildQueue : IDisposable {
             Start(next);
             return;
         }
-        try {
-            BusyChanged?.Invoke();
-        } finally {
-            released?.TrySetResult();
-        }
+        // The waiters are let go first: a handler of BusyChanged that asks for another build must
+        // not see WhenIdle complete while that build runs.
+        released?.TrySetResult();
+        BusyChanged?.Invoke();
     }
 }
