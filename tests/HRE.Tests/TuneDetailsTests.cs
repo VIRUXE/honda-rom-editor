@@ -15,6 +15,7 @@ namespace HRE.Tests;
 /// Sessions are made on a thread of their own without a synchronization context and built with the
 /// fakes of <see cref="FakeTuneBuilds"/>; a test waits for <see cref="TuneSession.WhenIdle"/> before it looks.
 /// </summary>
+[Collection(ShownWindows.Name)]
 public sealed partial class TuneDetailsTests : IDisposable {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 

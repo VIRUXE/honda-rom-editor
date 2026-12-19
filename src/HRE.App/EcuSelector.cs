@@ -16,6 +16,9 @@ public sealed class EcuSelector : ComboBox {
     /// <summary>How a line is measured: in full, whatever room it is given.</summary>
     private const TextFormatFlags Measured = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
 
+    /// <summary>The height Windows Forms gives the open list until it is set.</summary>
+    private const int DefaultDropDownHeight = 106;
+
     private IReadOnlyList<EcuChoice>? choices;
     private string? wanted;
     private Font? glyphFont;
@@ -61,6 +64,7 @@ public sealed class EcuSelector : ComboBox {
                 EndUpdate();
             }
             FitWidth();
+            FitHeight();
         }
         if (!DroppedDown) ShowWanted();
     }
@@ -118,12 +122,13 @@ public sealed class EcuSelector : ComboBox {
         // Each item is measured as it is added: they are measured again in the new size.
         if (Items.Count > 0) RefreshItems();
         FitWidth();
+        FitHeight();
     }
 
     protected override void OnMeasureItem(MeasureItemEventArgs e) {
         base.OnMeasureItem(e);
         if (e.Index < 0 || e.Index >= Items.Count || Items[e.Index] is not EcuChoice choice) return;
-        e.ItemHeight = choice.Ecu.Tested ? LineHeight : LineHeight + Font.Height;
+        e.ItemHeight = OpenHeight(choice);
         e.ItemWidth = OpenWidth(choice);
     }
 
@@ -137,16 +142,18 @@ public sealed class EcuSelector : ComboBox {
             var left = e.Bounds.Left + Pad;
             var top = e.Bounds.Top + Pad;
             if (Glyphs.Family is { } family) {
-                // As the symbol beside the list is drawn: centred in a square as tall as the line.
+                // As the symbol beside the list is drawn: centred in a square as tall as the line. On
+                // the highlight it takes the colour of the highlighted text, which every theme makes
+                // readable there; the symbol's shape and the words still say the state.
                 glyphFont ??= new Font(family, Font.Height * 0.72f, GraphicsUnit.Pixel);
-                TextRenderer.DrawText(g, Glyphs.For(severity), glyphFont, new Rectangle(left, top, Font.Height, Font.Height), DarkTheme.SeverityColor(severity), Symbol);
+                TextRenderer.DrawText(g, Glyphs.For(severity), glyphFont, new Rectangle(left, top, Font.Height, Font.Height), selected ? DarkTheme.SelectionText : DarkTheme.SeverityColor(severity), Symbol);
             }
             var textLeft = left + GlyphRoom;
             var width = Math.Max(e.Bounds.Right - textLeft - Pad, 1);
             TextRenderer.DrawText(g, FirstLine(choice), Font, new Rectangle(textLeft, top, width, Font.Height), selected ? DarkTheme.SelectionText : DarkTheme.Text, Line);
             // The closed list has no room for it: the state beside the list says it.
             if (!closed && !choice.Ecu.Tested) {
-                TextRenderer.DrawText(g, Details.Untested, Font, new Rectangle(textLeft, top + Font.Height, width, Font.Height), DarkTheme.TextDim, Line);
+                TextRenderer.DrawText(g, Details.Untested, Font, new Rectangle(textLeft, top + Font.Height, width, Font.Height), selected ? DarkTheme.SelectionText : DarkTheme.TextDim, Line);
             }
         }
         if ((e.State & DrawItemState.Focus) != 0 && (e.State & DrawItemState.NoFocusRect) == 0) {
@@ -162,6 +169,9 @@ public sealed class EcuSelector : ComboBox {
 
     /// <summary>What the closed list shows of an ECU, after the symbol: its name and the state in words.</summary>
     private static string FirstLine(EcuChoice choice) => $"{choice.Ecu.Name} - {Details.FitWords(choice.State)}";
+
+    /// <summary>The height an item takes in the open list: a line, and a second one for an ECU nobody has run a tune on yet.</summary>
+    private int OpenHeight(EcuChoice choice) => choice.Ecu.Tested ? LineHeight : LineHeight + Font.Height;
 
     /// <summary>The width an item takes in the open list, with its second line.</summary>
     private int OpenWidth(EcuChoice choice) {
@@ -179,6 +189,20 @@ public sealed class EcuSelector : ComboBox {
         DropDownWidth = Math.Max(fitted, all.Max(OpenWidth) + button);
         Width = fitted;
         Parent?.PerformLayout(this, nameof(Width));
+    }
+
+    /// <summary>
+    /// The open list as tall as all its items and its border, so that every ECU is seen without a
+    /// scroll bar; no taller than most of the screen it opens on, where it scrolls.
+    /// </summary>
+    private void FitHeight() {
+        if (choices is not { Count: > 0 } all) return;
+        var height = all.Sum(OpenHeight) + 2 * SystemInformation.BorderSize.Height;
+        var screen = Screen.FromControl(this).WorkingArea.Height;
+        height = Math.Min(height, Math.Max(screen * 3 / 4, LineHeight));
+        // Windows Forms takes its default height to mean "not set", and then sizes the list from one line per item.
+        if (height == DefaultDropDownHeight) height++;
+        DropDownHeight = height;
     }
 
     private void ShowWanted() {

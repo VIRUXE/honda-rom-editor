@@ -29,7 +29,8 @@ namespace HRE.Shots;
 /// <c>--switch=id</c> picks that ECU in the selector once the first build has ended, and waits for its build;
 /// <c>--page=name</c> selects the entry of the list with that text, <c>Features</c> for example;
 /// <c>--export=path</c> exports the ROM of the tune there once it is built, and prints what came of it;
-/// <c>--no-assembler</c> opens a tune as if the assembler had not been found.
+/// <c>--no-assembler</c> opens a tune as if the assembler had not been found;
+/// <c>--open-ecu-list</c> opens the list of the ECU selector before the picture, which then holds the window and the open list below it.
 /// </summary>
 internal static partial class Program {
     private const int ShowNoActivate = 4;
@@ -57,6 +58,7 @@ internal static partial class Program {
         string? export = null;
         string? switchTo = null;
         var noAssembler = false;
+        var openEcuList = false;
         static float[] Pair(string arg) => [.. arg[(arg.IndexOf('=') + 1)..].Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture))];
         foreach (var arg in all) {
             if (arg == "--technical") settings.ShowTechnical = true;
@@ -79,11 +81,12 @@ internal static partial class Program {
             else if (arg.StartsWith("--export=", StringComparison.Ordinal)) export = arg["--export=".Length..];
             else if (arg.StartsWith("--switch=", StringComparison.Ordinal)) switchTo = arg["--switch=".Length..];
             else if (arg == "--no-assembler") noAssembler = true;
+            else if (arg == "--open-ecu-list") openEcuList = true;
             else if (arg.StartsWith("--size=", StringComparison.Ordinal)) size = new Size((int)Pair(arg.Replace('x', ','))[0], (int)Pair(arg.Replace('x', ','))[1]);
             else args.Add(arg);
         }
         if (args.Count is < 1 or > 3) {
-            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] [--select=top,left,bottom,right] [--interpolate=rows|columns|both] [--menu=edit|cells] [--smooth] [--fuel=stored|time|duty] [--notes=text] [--ecu=id] [--switch=id] [--page=name] [--export=path] [--no-assembler] out.png [rom.bin|tune.hre [parameter name]]");
+            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] [--select=top,left,bottom,right] [--interpolate=rows|columns|both] [--menu=edit|cells] [--smooth] [--fuel=stored|time|duty] [--notes=text] [--ecu=id] [--switch=id] [--page=name] [--export=path] [--no-assembler] [--open-ecu-list] out.png [rom.bin|tune.hre [parameter name]]");
             return 2;
         }
         AppStartup.Configure();
@@ -192,17 +195,43 @@ internal static partial class Program {
             Settle();
             window = edit.DropDown;
         }
-        GetWindowRect(window.Handle, out var bounds);
-        using var bitmap = new Bitmap(bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, PixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(bitmap)) {
-            var dc = g.GetHdc();
-            var printed = PrintWindow(window.Handle, dc, RenderFullContent);
-            g.ReleaseHdc(dc);
-            if (!printed) {
-                Console.Error.WriteLine("the window could not be read back");
+        // The open list is a window of its own, over the main one: both are read back, each where it is on the screen.
+        List<IntPtr> windows = [window.Handle];
+        if (openEcuList) {
+            if (!form.TuneBar.Visible) {
+                Console.Error.WriteLine("no ECU list to open: open a tune");
                 return 1;
             }
+            form.EcuList.DroppedDown = true;
+            Settle();
+            var info = new ComboInfo { Size = Marshal.SizeOf<ComboInfo>() };
+            if (!form.EcuList.DroppedDown || !GetComboBoxInfo(form.EcuList.Handle, ref info) || info.List == IntPtr.Zero) {
+                Console.Error.WriteLine("the ECU list did not open");
+                return 1;
+            }
+            windows.Add(info.List);
         }
+        var rects = windows.Select(w => {
+            GetWindowRect(w, out var r);
+            return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+        }).ToList();
+        var bounds = rects.Aggregate(Rectangle.Union);
+        using var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+        for (var i = 0; i < windows.Count; i++) {
+            using var part = new Bitmap(rects[i].Width, rects[i].Height, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(part)) {
+                var dc = g.GetHdc();
+                var printed = PrintWindow(windows[i], dc, RenderFullContent);
+                g.ReleaseHdc(dc);
+                if (!printed) {
+                    Console.Error.WriteLine("the window could not be read back");
+                    return 1;
+                }
+            }
+            using var whole = Graphics.FromImage(bitmap);
+            whole.DrawImageUnscaled(part, rects[i].Left - bounds.Left, rects[i].Top - bounds.Top);
+        }
+        if (openEcuList) form.EcuList.DroppedDown = false;
         bitmap.Save(args[0], ImageFormat.Png);
         Console.WriteLine($"{args[0]}: {bitmap.Width} x {bitmap.Height}");
         for (var until = DateTime.UtcNow.AddSeconds(hold); DateTime.UtcNow < until;) Settle();
@@ -234,6 +263,19 @@ internal static partial class Program {
     private struct Rect {
         public int Left, Top, Right, Bottom;
     }
+
+    /// <summary>What Windows tells of a drop-down list: here, the window of its open list.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ComboInfo {
+        public int Size;
+        public Rect Item, Button;
+        public int ButtonState;
+        public IntPtr Combo, Edit, List;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetComboBoxInfo(IntPtr combo, ref ComboInfo info);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

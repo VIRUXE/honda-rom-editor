@@ -100,6 +100,7 @@ public sealed partial class MainForm : ThemedForm {
     internal Label EcuLabel => ecuLabel;
     internal EcuSelector EcuList => ecuSelector;
     internal Label FitLabel => fitLabel;
+    internal Label UntestedLabel => untestedLabel;
     internal Label BuildLabel => buildLabel;
 
     /// <summary>The parts of the window F6 moves between: the list, the page, and the selector of the ECU while a tune is open.</summary>
@@ -708,9 +709,8 @@ public sealed partial class MainForm : ThemedForm {
 
     /// <summary>The control of the page that has the keyboard, and the name it is found again by (see <see cref="FocusedInPage"/>); null when the page does not have it.</summary>
     private (Control Holder, string Name)? FocusInPage() {
-        if (!page.ContainsFocus) return null;
-        static IEnumerable<Control> All(Control parent) => parent.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
-        var holder = All(page).FirstOrDefault(c => c.Focused);
+        var holder = KeyboardHolder();
+        if (holder is null || holder == page || !page.Contains(holder)) return null;
         // A field being typed in, inside the cells, is named by the cells around it; a check box by its text.
         // A choice by the name of its group: two options may offer a choice of the same text, and the
         // group puts the keyboard back on its chosen choice.
@@ -720,6 +720,21 @@ public sealed partial class MainForm : ThemedForm {
             if (control is ButtonBase { Text.Length: > 0 } button) return (holder!, button.Text);
         }
         return null;
+    }
+
+    /// <summary>
+    /// The control that has the keyboard, or has it again once the window is active: the one Windows
+    /// gives the keys to while the window has them; otherwise the one each container of the window
+    /// remembers as its active control, followed down. Null when there is none.
+    /// </summary>
+    private Control? KeyboardHolder() {
+        if (ContainsFocus) {
+            static IEnumerable<Control> All(Control parent) => parent.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
+            return All(this).FirstOrDefault(c => c.Focused);
+        }
+        Control? holder = ActiveControl;
+        while (holder is ContainerControl { ActiveControl: { } inner }) holder = inner;
+        return holder is { IsDisposed: false } ? holder : null;
     }
 
     /// <summary>
@@ -927,7 +942,7 @@ public sealed partial class MainForm : ThemedForm {
         split.ApplyTheme();
         tree.ApplyTheme();
         tuneBar.BackColor = DarkTheme.Surface;
-        tuneFileLabel.ForeColor = ecuLabel.ForeColor = buildLabel.ForeColor = DarkTheme.Text;
+        tuneFileLabel.ForeColor = ecuLabel.ForeColor = untestedLabel.ForeColor = buildLabel.ForeColor = DarkTheme.Text;
         ecuSelector.ApplyTheme();
         page.Rebuild();
         ShowStatus();
@@ -1014,12 +1029,21 @@ public sealed partial class MainForm : ThemedForm {
     /// </summary>
     internal void PickEcu(string id) {
         if (CurrentTune is not { } tune) return;
+        var confirmed = tune.FirstEcuChoice && id == tune.EcuId;
         pickToTell = true;
         tune.PickEcu(id);
         // The ROM already on screen may have been shown again at once, and told.
         if (!pickToTell) return;
-        if (tune.IsBuilding) Announce($"Building the ROM for the {tune.BuildEcu.Name}.");
-        else pickToTell = false;
+        if (tune.IsBuilding) {
+            Announce($"Building the ROM for the {tune.BuildEcu.Name}.");
+            return;
+        }
+        pickToTell = false;
+        // Nothing is built: the pick is still told, as opening a tune tells it.
+        if (!tune.CanBuild) Announce($"{tune.Ecu.Name} picked. The ROM cannot be built on this computer.");
+        else if (confirmed) Announce(tune.Fit.State == FitState.CannotBuild
+            ? $"Cannot be built for the {tune.Ecu.Name} yet. Shown as built for the {tune.BuildEcu.Name}."
+            : $"The ROM is built for the {tune.Ecu.Name}.");
     }
 
     /// <summary>
@@ -1035,15 +1059,17 @@ public sealed partial class MainForm : ThemedForm {
         tuneFileLabel.Text = tune.FileName;
         tuneFileLabel.AccessibleName = $"Tune: {tune.FileName}";
         ecuSelector.SetChoices(tune.Choices, tune.EcuId);
-        var line = Details.FitLine(tune.Fit, tune.Ecu);
         var severity = Details.FitSeverity(tune.Fit.State);
         var color = DarkTheme.SeverityColor(severity);
         var old = fitLabel.Image;
         fitLabel.Image = Glyphs.Render(Glyphs.For(severity), color, fitLabel.Font.Height);
         old?.Dispose();
+        // Only the state is in its colour; that nobody has run the ECU yet is said apart, in plain
+        // text, or a green "fits" would read as all good. A screen reader hears the whole line at once.
         fitLabel.ForeColor = color;
-        fitLabel.Text = line;
-        fitLabel.AccessibleName = $"State: {line}";
+        fitLabel.Text = Details.FitWords(tune.Fit.State);
+        fitLabel.AccessibleName = $"State: {Details.FitLine(tune.Fit, tune.Ecu)}";
+        untestedLabel.Visible = !tune.Ecu.Tested;
         buildLabel.Text = $"Building the ROM for the {tune.BuildEcu.Name}...";
         buildLabel.Visible = tune.IsBuilding;
         tuneBar.Visible = true;
@@ -1064,7 +1090,7 @@ public sealed partial class MainForm : ThemedForm {
     /// a field being typed in) still has it, and is left alone.
     /// </summary>
     private void PutFocusBack((Control Holder, string Name)? focused) {
-        if (focused is not { } before || (!before.Holder.IsDisposed && before.Holder.Focused)) return;
+        if (focused is not { } before || (!before.Holder.IsDisposed && KeyboardHolder() == before.Holder)) return;
         // A control of that name may be gone with the notice that had it: the keyboard stays on the page all the same.
         if (!page.FocusNamed(before.Name) && !page.FocusFirst()) tree.Select();
     }

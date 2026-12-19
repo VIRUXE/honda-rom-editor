@@ -301,6 +301,14 @@ public class AppShellTests {
         Assert.True(DarkTheme.Contrast(DarkTheme.Accent, DarkTheme.Background) >= 3, "the bar of the selected row");
         Assert.True(DarkTheme.Contrast(DarkTheme.ControlBorder, DarkTheme.Surface) >= 3, "the outline of the highlighted menu item");
         Assert.True(DarkTheme.Contrast(DarkTheme.ControlBorder, DarkTheme.Background) >= 3, "the divider");
+        // The ECU selector: on its surface, the symbol of each state in its colour and the second line
+        // dimmed; on the highlight, both in the colour of highlighted text, which the state colours
+        // and the dim colour are not readable on in every theme.
+        Assert.All(Enum.GetValues<Severity>(), severity =>
+            Assert.True(DarkTheme.Contrast(DarkTheme.SeverityColor(severity), DarkTheme.Surface) >= 4.5, $"the symbol of {severity} in the ECU list"));
+        Assert.True(DarkTheme.Contrast(DarkTheme.TextDim, DarkTheme.Surface) >= 4.5, "the second line of an ECU in the open list");
+        Assert.True(DarkTheme.Contrast(DarkTheme.Text, DarkTheme.Surface) >= 7, "the name of an ECU");
+        Assert.True(DarkTheme.Contrast(DarkTheme.SelectionText, DarkTheme.Selection) >= 7, "the highlighted ECU, its symbol and its second line");
     }
 
     [Fact]

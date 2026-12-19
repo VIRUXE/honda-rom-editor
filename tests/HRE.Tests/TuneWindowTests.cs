@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Reflection;
 using System.Windows.Forms;
 using HRE.App;
@@ -14,6 +15,7 @@ namespace HRE.Tests;
 /// results come back through the window's messages, which a test pumps until what it waits for has
 /// happened, never longer than thirty seconds.
 /// </summary>
+[Collection(ShownWindows.Name)]
 public sealed class TuneWindowTests : IDisposable {
     private const string Plain = "hre = 1\nbase = \"minibase\"\nbase_version = 2\n";
 
@@ -872,7 +874,7 @@ public sealed class TuneWindowTests : IDisposable {
         Assert.True(form.TuneBar.Visible);
         Assert.Equal("Tune", form.TuneBar.AccessibleName);
         Assert.Equal(AccessibleRole.Grouping, form.TuneBar.AccessibleRole);
-        Assert.Equal([form.TuneFileLabel, form.EcuLabel, form.EcuList, form.FitLabel, form.BuildLabel], form.TuneBar.Controls.Cast<Control>());
+        Assert.Equal([form.TuneFileLabel, form.EcuLabel, form.EcuList, form.FitLabel, form.UntestedLabel, form.BuildLabel], form.TuneBar.Controls.Cast<Control>());
         Assert.Equal("mytune.hre", form.TuneFileLabel.Text);
         Assert.Equal("Tune: mytune.hre", form.TuneFileLabel.AccessibleName);
         Assert.Equal([
@@ -904,11 +906,11 @@ public sealed class TuneWindowTests : IDisposable {
         using var form = Window(context, new AppSettings { LastEcu = "a", TextZoom = AppSettings.LargestZoom });
         form.Show();
         gate.Hold();
+        // Board A: nobody has run a tune on it, so the bar says that too.
         form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
-        form.PickEcu("b");
         Settle();
 
-        // The file, the ECU, the list, the state and the build: each whole, none over another, the row as tall as they need.
+        // The file, the ECU, the list, the state, that it is not run yet and the build: each whole, none over another, the row as tall as they need.
         var parts = form.TuneBar.Controls.Cast<Control>().ToList();
         Assert.All(parts, part => Assert.True(part.Visible, part.Name));
         Assert.All(parts, part => Assert.True(form.TuneBar.ClientRectangle.Contains(part.Bounds), $"`{part.Name}` is cut off"));
@@ -918,7 +920,7 @@ public sealed class TuneWindowTests : IDisposable {
         Assert.True(form.EcuList.Width > TextRenderer.MeasureText("Board B - Fits, with open points", form.EcuList.Font).Width + form.EcuList.Font.Height);
         Assert.True(form.TuneBar.Bottom <= form.Tree.Parent!.Parent!.Top);
         gate.Release();
-        BuiltFor(form, "b");
+        BuiltFor(form, "a");
     });
 
     [Fact]
@@ -952,19 +954,20 @@ public sealed class TuneWindowTests : IDisposable {
         form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
         Built(form);
 
-        foreach (var (ecu, words, severity) in new[] {
-            ("a", "Fits. Not run on a real engine computer yet.", Severity.Good),
-            ("b", "Fits, with open points", Severity.Warning),
-            ("c", "Cannot be built yet. Not run on a real engine computer yet.", Severity.Problem),
+        foreach (var (ecu, state, words, severity) in new[] {
+            ("a", "Fits", "Fits. Not run on a real engine computer yet.", Severity.Good),
+            ("b", "Fits, with open points", "Fits, with open points", Severity.Warning),
+            ("c", "Cannot be built yet", "Cannot be built yet. Not run on a real engine computer yet.", Severity.Problem),
         }) {
             form.PickEcu(ecu);
-            Assert.Equal(words, form.FitLabel.Text);
+            // The state alone is in its colour; a screen reader hears the whole line.
+            Assert.Equal(state, form.FitLabel.Text);
             Assert.Equal($"State: {words}", form.FitLabel.AccessibleName);
             // The colour and the symbol come with the words, never in their place.
             Assert.Equal(DarkTheme.SeverityColor(severity), form.FitLabel.ForeColor);
             Assert.Equal(Glyphs.Family is not null, form.FitLabel.Image is not null);
             BuiltFor(form, ecu == "c" ? "a" : ecu);
-            Assert.Equal(words, form.FitLabel.Text);
+            Assert.Equal(state, form.FitLabel.Text);
         }
     });
 
@@ -1194,5 +1197,199 @@ public sealed class TuneWindowTests : IDisposable {
         grid.NudgeMore(1);
         Assert.False(Exported(form));
         Assert.Same(grid, form.Page.Grid);
+    });
+
+    /// <summary>The heights of the selector's items, as the selector measures them for the open list.</summary>
+    private static List<int> ItemHeights(EcuSelector list) {
+        using var g = list.CreateGraphics();
+        var measure = typeof(ComboBox).GetMethod("OnMeasureItem", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        return [.. Enumerable.Range(0, list.Items.Count).Select(i => {
+            var e = new MeasureItemEventArgs(g, i, list.ItemHeight);
+            measure.Invoke(list, [e]);
+            return e.ItemHeight;
+        })];
+    }
+
+    [Fact]
+    public void TheOpenListIsTallEnoughForEveryEcuAtAnyTextSize() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var list = form.EcuList;
+        var heights = ItemHeights(list);
+        Assert.Equal(3, heights.Count);
+        // An ECU nobody has run a tune on takes two lines, a tested one one.
+        Assert.True(heights[0] > heights[1]);
+        Assert.True(list.DropDownHeight >= heights.Sum(), $"{list.DropDownHeight} for items {string.Join(" + ", heights)}");
+        var before = list.DropDownHeight;
+
+        using var larger = new Font(list.Font.FontFamily, list.Font.SizeInPoints * 2);
+        list.Font = larger;
+        heights = ItemHeights(list);
+        Assert.True(list.DropDownHeight > before);
+        Assert.True(list.DropDownHeight >= heights.Sum(), $"{list.DropDownHeight} for items {string.Join(" + ", heights)}");
+    });
+
+    /// <summary>Every colour a picture holds.</summary>
+    private static HashSet<int> Colours(Bitmap picture) {
+        var found = new HashSet<int>();
+        for (var y = 0; y < picture.Height; y++) {
+            for (var x = 0; x < picture.Width; x++) found.Add(picture.GetPixel(x, y).ToArgb());
+        }
+        return found;
+    }
+
+    [Fact]
+    public void AHighlightedEcuIsDrawnInTheColourOfHighlightedText() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var list = form.EcuList;
+        var draw = typeof(ComboBox).GetMethod("OnDrawItem", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        // Board C: cannot be built, and nobody has run it, so its symbol is in the colour of a problem and its second line dimmed.
+        var index = 2;
+        var size = new Size(list.DropDownWidth, ItemHeights(list)[index]);
+        Bitmap Drawn(DrawItemState state) {
+            var picture = new Bitmap(size.Width, size.Height);
+            using var g = Graphics.FromImage(picture);
+            draw.Invoke(list, [new DrawItemEventArgs(g, list.Font, new Rectangle(Point.Empty, size), index, state)]);
+            return picture;
+        }
+        var dim = DarkTheme.TextDim.ToArgb();
+        using var plain = Drawn(DrawItemState.None);
+        using var highlighted = Drawn(DrawItemState.Selected);
+        var (plainColours, highlightedColours) = (Colours(plain), Colours(highlighted));
+        Assert.Contains(dim, plainColours);
+        Assert.DoesNotContain(dim, highlightedColours);
+        if (Glyphs.Family is not null) {
+            // The symbol is smoothed at its edges: its colour is looked for nearly, not exactly.
+            static bool Near(int argb, Color wanted) {
+                var c = Color.FromArgb(argb);
+                return Math.Abs(c.R - wanted.R) + Math.Abs(c.G - wanted.G) + Math.Abs(c.B - wanted.B) < 60;
+            }
+            var bad = DarkTheme.SeverityColor(Severity.Problem);
+            Assert.Contains(plainColours, c => Near(c, bad));
+            Assert.DoesNotContain(highlightedColours, c => Near(c, bad));
+        }
+        Assert.Contains(DarkTheme.SelectionText.ToArgb(), highlightedColours);
+    });
+
+    [Fact]
+    public void TheBarSaysAnUntestedEcuInPlainTextApartFromItsState() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+
+        // Board A fits, and nobody has run a tune on it: the state in green, the rest in the colour of text.
+        Assert.Equal("Fits", form.FitLabel.Text);
+        Assert.Equal(DarkTheme.SeverityColor(Severity.Good), form.FitLabel.ForeColor);
+        Assert.Equal("State: Fits. Not run on a real engine computer yet.", form.FitLabel.AccessibleName);
+        Assert.True(form.UntestedLabel.Visible);
+        Assert.Equal(Details.Untested, form.UntestedLabel.Text);
+        Assert.Equal(Details.Untested, form.UntestedLabel.AccessibleName);
+        Assert.Equal(DarkTheme.Text, form.UntestedLabel.ForeColor);
+        Assert.Null(form.UntestedLabel.Image);
+        Assert.Equal(form.FitLabel.TabIndex + 1, form.UntestedLabel.TabIndex);
+
+        // Board B was run on a real engine computer: nothing more is said.
+        form.PickEcu("b");
+        Assert.False(form.UntestedLabel.Visible);
+        BuiltFor(form, "b");
+        Assert.False(form.UntestedLabel.Visible);
+        Assert.Equal("Fits, with open points", form.FitLabel.Text);
+    });
+
+    [Fact]
+    public void TheBarsFileNameFollowsSaveAs() => AppShellTests.OnUiThread(() => {
+        // The dialog of Save as has no stand-in in the tests: the save it ends in is made directly.
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        Assert.Equal("mytune.hre", form.TuneFileLabel.Text);
+
+        Assert.True(form.SaveTo(Path.Combine(folder, "renamed.hre")));
+        Assert.Equal("renamed.hre", form.TuneFileLabel.Text);
+        Assert.Equal("Tune: renamed.hre", form.TuneFileLabel.AccessibleName);
+
+        // A new tune too, once it has a file.
+        form.NewTune();
+        Built(form);
+        Assert.Equal("New tune", form.TuneFileLabel.Text);
+        Assert.True(form.SaveTo(Path.Combine(folder, "fresh.hre")));
+        Assert.Equal("fresh.hre", form.TuneFileLabel.Text);
+    });
+
+    /// <summary>The key of a letter pressed with Alt, as the window passes it to its controls.</summary>
+    private static bool Mnemonic(Control control, char key) =>
+        (bool)typeof(Control).GetMethod("ProcessMnemonic", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(control, [key])!;
+
+    [Fact]
+    public void AltUTakesTheKeyboardToTheSelector() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        form.Tree.Select();
+        Settle();
+        Assert.True(form.Tree.Focused);
+
+        Assert.True(Mnemonic(form, 'U'));
+        Settle();
+        Assert.True(form.EcuList.Focused);
+
+        // A ROM file has no selector: the key does nothing.
+        form.OpenFile(MiniRomIn(folder));
+        form.Tree.Select();
+        Settle();
+        Assert.False(Mnemonic(form, 'U'));
+        Settle();
+        Assert.True(form.Tree.Focused);
+        Assert.False(form.EcuList.Focused);
+    });
+
+    /// <summary>The control each container of the window remembers as its active one, followed down: what gets the keyboard once the window is active.</summary>
+    private static Control? Remembered(ContainerControl container) {
+        Control? holder = container.ActiveControl;
+        while (holder is ContainerControl { ActiveControl: { } inner }) holder = inner;
+        return holder;
+    }
+
+    [Fact]
+    public void TheKeyboardIsPutBackWhenABuildEndsWhileTheWindowIsNotActive() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        form.Tree.SelectedNode = Entry(form, "Features");
+        Assert.True(form.Page.FocusNamed("Feature X"));
+        Settle();
+        var box = form.Page.Controls.OfType<ThemedCheckBox>().Single(b => b.Text == "Feature X");
+        Assert.True(box.Focused);
+
+        // Another window is made the active one: this one only remembers which control has the keyboard.
+        using var other = new Form { ShowInTaskbar = false };
+        other.Show();
+        Settle();
+        Assert.False(form.ContainsFocus);
+        Assert.Same(box, Remembered(form));
+
+        // A build ends and the page is made anew: the new box is the one remembered, and has the keyboard once the window is active again.
+        form.PickEcu("b");
+        BuiltFor(form, "b");
+        Settle();
+        var again = form.Page.Controls.OfType<ThemedCheckBox>().Single(b => b.Text == "Feature X");
+        Assert.NotSame(box, again);
+        Assert.Same(again, Remembered(form));
+        other.Close();
+        form.Activate();
+        Settle();
+        Assert.True(again.Focused);
     });
 }

@@ -64,6 +64,7 @@ partial class MainForm {
         this.ecuLabel = new System.Windows.Forms.Label();
         this.ecuSelector = new HRE.App.EcuSelector();
         this.fitLabel = new HRE.App.GlyphLabel();
+        this.untestedLabel = new System.Windows.Forms.Label();
         this.buildLabel = new System.Windows.Forms.Label();
         this.menu.SuspendLayout();
         this.status.SuspendLayout();
@@ -480,6 +481,7 @@ partial class MainForm {
         this.tuneBar.Controls.Add(this.ecuLabel);
         this.tuneBar.Controls.Add(this.ecuSelector);
         this.tuneBar.Controls.Add(this.fitLabel);
+        this.tuneBar.Controls.Add(this.untestedLabel);
         this.tuneBar.Controls.Add(this.buildLabel);
         this.tuneBar.Dock = System.Windows.Forms.DockStyle.Top;
         this.tuneBar.Location = new System.Drawing.Point(0, 24);
@@ -535,14 +537,28 @@ partial class MainForm {
         this.fitLabel.Text = "Fits";
         this.fitLabel.UseMnemonic = false;
         //
+        // untestedLabel
+        //
+        this.untestedLabel.AccessibleName = "Not run on a real engine computer yet";
+        this.untestedLabel.Anchor = System.Windows.Forms.AnchorStyles.None;
+        this.untestedLabel.AutoSize = true;
+        this.untestedLabel.Location = new System.Drawing.Point(428, 11);
+        this.untestedLabel.Margin = new System.Windows.Forms.Padding(3, 3, 24, 3);
+        this.untestedLabel.Name = "untestedLabel";
+        this.untestedLabel.Size = new System.Drawing.Size(220, 15);
+        this.untestedLabel.TabIndex = 4;
+        this.untestedLabel.Text = "Not run on a real engine computer yet";
+        this.untestedLabel.UseMnemonic = false;
+        this.untestedLabel.Visible = false;
+        //
         // buildLabel
         //
         this.buildLabel.Anchor = System.Windows.Forms.AnchorStyles.None;
         this.buildLabel.AutoSize = true;
-        this.buildLabel.Location = new System.Drawing.Point(428, 11);
+        this.buildLabel.Location = new System.Drawing.Point(675, 11);
         this.buildLabel.Name = "buildLabel";
         this.buildLabel.Size = new System.Drawing.Size(120, 15);
-        this.buildLabel.TabIndex = 4;
+        this.buildLabel.TabIndex = 5;
         this.buildLabel.Text = "Building the ROM...";
         this.buildLabel.UseMnemonic = false;
         this.buildLabel.Visible = false;
@@ -629,5 +645,6 @@ partial class MainForm {
     private System.Windows.Forms.Label ecuLabel;
     private EcuSelector ecuSelector;
     private GlyphLabel fitLabel;
+    private System.Windows.Forms.Label untestedLabel;
     private System.Windows.Forms.Label buildLabel;
 }
