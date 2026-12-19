@@ -15,6 +15,8 @@ The ROM is assembled from source.
 - Tuning edits are kept apart from the source as symbol-relative edits (`overlay.toml`) and re-applied on every build.
 - The checksum is fixed after each build.
 
+The tuner's part (features, options and edits) now lives in a single `.hre` file that names a base and no ECU; see [[Tunes]].
+
 ### Options
 
 A feature is on or off. An option picks one of several routines, such as the datalog protocol the ROM speaks ([[Datalog protocol]]). `project.toml` declares it with the choices this project's source has a routine for:
