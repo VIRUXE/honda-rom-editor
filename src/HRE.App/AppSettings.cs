@@ -6,9 +6,13 @@ namespace HRE.App;
 /// <summary>Where the window was, in device pixels.</summary>
 public sealed record WindowPlace(int X, int Y, int Width, int Height, bool Maximised);
 
+/// <summary>The ECU last used with a tune file.</summary>
+public sealed record TuneEcu(string Path, string Ecu);
+
 /// <summary>What the program remembers between runs.</summary>
 public sealed class AppSettings {
     public const int MostRecentFiles = 8;
+    public const int MostTuneEcus = 200;
     public const double SmallestZoom = 1.0;
     public const double LargestZoom = 2.0;
 
@@ -37,6 +41,24 @@ public sealed class AppSettings {
     /// <summary>Whether the program reminds, now and then after a save, that a tip on Ko-fi is welcome.</summary>
     public bool SupportReminders { get; set; } = true;
 
+    /// <summary>The id of the ECU last picked for any tune.</summary>
+    public string? LastEcu { get; set; }
+
+    /// <summary>The ECU last used with each tune file, the latest first.</summary>
+    public List<TuneEcu> TuneEcus { get; set; } = [];
+
+    /// <summary>The ECU remembered for a tune file (path compared ignoring case); null when none.</summary>
+    public string? EcuFor(string path) => TuneEcus.FirstOrDefault(e => string.Equals(e.Path, path, StringComparison.OrdinalIgnoreCase))?.Ecu;
+
+    /// <summary>Remembers the ECU picked, and, when the tune has a file, the ECU used with it.</summary>
+    public void RememberEcu(string? path, string ecuId) {
+        LastEcu = ecuId;
+        if (path is null) return;
+        TuneEcus.RemoveAll(e => string.Equals(e.Path, path, StringComparison.OrdinalIgnoreCase));
+        TuneEcus.Insert(0, new TuneEcu(path, ecuId));
+        if (TuneEcus.Count > MostTuneEcus) TuneEcus.RemoveRange(MostTuneEcus, TuneEcus.Count - MostTuneEcus);
+    }
+
     /// <summary>Puts a file at the head of the recent files.</summary>
     public void Remember(string path) {
         Forget(path);
@@ -52,6 +74,8 @@ public sealed class AppSettings {
         ListWidth = Math.Clamp(ListWidth, 160, 2000);
         Saves = Math.Max(0, Saves);
         RecentFiles = [.. (RecentFiles ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).Take(MostRecentFiles)];
+        TuneEcus = [.. (TuneEcus ?? []).Where(e => e is not null && !string.IsNullOrWhiteSpace(e.Path) && !string.IsNullOrWhiteSpace(e.Ecu)).DistinctBy(e => e.Path, StringComparer.OrdinalIgnoreCase).Take(MostTuneEcus)];
+        if (string.IsNullOrWhiteSpace(LastEcu)) LastEcu = null;
         Smoothing ??= new SmoothingChoice();
         Smoothing.Repair();
     }

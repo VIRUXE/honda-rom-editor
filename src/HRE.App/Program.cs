@@ -1,3 +1,4 @@
+using HRE.Build;
 using HRE.Definitions;
 
 namespace HRE.App;
@@ -16,6 +17,18 @@ public static class AppStartup {
     /// <summary>The definition packs that ship next to the program.</summary>
     public static (IReadOnlyList<DefinitionPack> Packs, IReadOnlyList<ProjectException> Errors) LoadPacks() =>
         DefinitionPacks.LoadDirectory(Path.Combine(AppContext.BaseDirectory, "packs"));
+
+    /// <summary>The bases and ECUs that ship next to the program, and what is needed to build a tune.</summary>
+    public static TuneContext LoadTunes(string? programFolder = null) {
+        var folder = programFolder ?? AppContext.BaseDirectory;
+        var (bases, baseErrors) = RomBases.LoadDirectory(Path.Combine(folder, "bases"));
+        var (ecus, ecuErrors) = Ecus.LoadDirectory(Path.Combine(folder, "ecus"));
+        return new TuneContext(bases, ecus, BuildFolders.DefaultRoot) {
+            Build = Rasm66kTool.Locate() is { } assembler ? TuneContext.With(assembler) : null,
+            AssemblerPlaces = Rasm66kTool.Candidates(),
+            Errors = [.. baseErrors, .. ecuErrors],
+        };
+    }
 }
 
 internal static class Program {
