@@ -26,6 +26,7 @@ namespace HRE.Shots;
 /// <c>--fuel=stored|time|duty</c> shows a fuel table as stored value, injector time or duty cycle;
 /// <c>--notes=text</c> shows the notes page with that text written in it, a <c>|</c> for each new line;
 /// <c>--ecu=id</c> starts a tune on that ECU, as if it had been picked last, without the first-time question;
+/// <c>--switch=id</c> picks that ECU in the selector once the first build has ended, and waits for its build;
 /// <c>--page=name</c> selects the entry of the list with that text, <c>Features</c> for example;
 /// <c>--export=path</c> exports the ROM of the tune there once it is built, and prints what came of it;
 /// <c>--no-assembler</c> opens a tune as if the assembler had not been found.
@@ -54,6 +55,7 @@ internal static partial class Program {
         string? notes = null;
         string? pageName = null;
         string? export = null;
+        string? switchTo = null;
         var noAssembler = false;
         static float[] Pair(string arg) => [.. arg[(arg.IndexOf('=') + 1)..].Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture))];
         foreach (var arg in all) {
@@ -75,12 +77,13 @@ internal static partial class Program {
             else if (arg.StartsWith("--ecu=", StringComparison.Ordinal)) settings.LastEcu = arg["--ecu=".Length..];
             else if (arg.StartsWith("--page=", StringComparison.Ordinal)) pageName = arg["--page=".Length..];
             else if (arg.StartsWith("--export=", StringComparison.Ordinal)) export = arg["--export=".Length..];
+            else if (arg.StartsWith("--switch=", StringComparison.Ordinal)) switchTo = arg["--switch=".Length..];
             else if (arg == "--no-assembler") noAssembler = true;
             else if (arg.StartsWith("--size=", StringComparison.Ordinal)) size = new Size((int)Pair(arg.Replace('x', ','))[0], (int)Pair(arg.Replace('x', ','))[1]);
             else args.Add(arg);
         }
         if (args.Count is < 1 or > 3) {
-            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] [--select=top,left,bottom,right] [--interpolate=rows|columns|both] [--menu=edit|cells] [--smooth] [--fuel=stored|time|duty] [--notes=text] [--ecu=id] [--page=name] [--export=path] [--no-assembler] out.png [rom.bin|tune.hre [parameter name]]");
+            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] [--select=top,left,bottom,right] [--interpolate=rows|columns|both] [--menu=edit|cells] [--smooth] [--fuel=stored|time|duty] [--notes=text] [--ecu=id] [--switch=id] [--page=name] [--export=path] [--no-assembler] out.png [rom.bin|tune.hre [parameter name]]");
             return 2;
         }
         AppStartup.Configure();
@@ -95,11 +98,14 @@ internal static partial class Program {
         if (args.Count > 1) {
             form.OpenFile(args[1]);
             // The tables of a tune are listed once its ROM is built.
-            for (var until = DateTime.UtcNow.AddSeconds(60); form.IsBuilding; Settle()) {
-                if (DateTime.UtcNow > until) {
-                    Console.Error.WriteLine("the build did not end");
+            if (!WaitForBuild(form)) return 1;
+            if (switchTo is not null) {
+                if (form.CurrentTune?.Choices.Any(c => c.Ecu.Id == switchTo) != true) {
+                    Console.Error.WriteLine($"no ECU `{switchTo}` to pick for this tune");
                     return 1;
                 }
+                form.PickEcu(switchTo);
+                if (!WaitForBuild(form)) return 1;
             }
         }
         if (export is not null) {
@@ -203,6 +209,17 @@ internal static partial class Program {
         changing?.Dispose();
         smoothing?.Dispose();
         return 0;
+    }
+
+    /// <summary>Waits until the ROM of the open tune is built, a minute at most. False when it was not.</summary>
+    private static bool WaitForBuild(MainForm form) {
+        for (var until = DateTime.UtcNow.AddSeconds(60); form.IsBuilding; Settle()) {
+            if (DateTime.UtcNow > until) {
+                Console.Error.WriteLine("the build did not end");
+                return false;
+            }
+        }
+        return true;
     }
 
     /// <summary>Lets the window paint itself, title bar included.</summary>

@@ -59,12 +59,19 @@ partial class MainForm {
         this.split = new HRE.App.ThemedSplitContainer();
         this.tree = new HRE.App.ThemedTreeView();
         this.page = new HRE.App.PageView();
+        this.tuneBar = new System.Windows.Forms.FlowLayoutPanel();
+        this.tuneFileLabel = new System.Windows.Forms.Label();
+        this.ecuLabel = new System.Windows.Forms.Label();
+        this.ecuSelector = new HRE.App.EcuSelector();
+        this.fitLabel = new HRE.App.GlyphLabel();
+        this.buildLabel = new System.Windows.Forms.Label();
         this.menu.SuspendLayout();
         this.status.SuspendLayout();
         ((System.ComponentModel.ISupportInitialize)(this.split)).BeginInit();
         this.split.Panel1.SuspendLayout();
         this.split.Panel2.SuspendLayout();
         this.split.SuspendLayout();
+        this.tuneBar.SuspendLayout();
         this.SuspendLayout();
         //
         // menu
@@ -80,7 +87,7 @@ partial class MainForm {
         this.menu.Name = "menu";
         this.menu.Padding = new System.Windows.Forms.Padding(4, 2, 0, 2);
         this.menu.Size = new System.Drawing.Size(1180, 24);
-        this.menu.TabIndex = 2;
+        this.menu.TabIndex = 3;
         //
         // fileMenu
         //
@@ -387,7 +394,7 @@ partial class MainForm {
         this.status.ShowItemToolTips = true;
         this.status.Size = new System.Drawing.Size(1180, 22);
         this.status.SizingGrip = false;
-        this.status.TabIndex = 1;
+        this.status.TabIndex = 2;
         //
         // statusFile
         //
@@ -435,7 +442,7 @@ partial class MainForm {
         this.split.Panel2.Controls.Add(this.page);
         this.split.Size = new System.Drawing.Size(1180, 714);
         this.split.SplitterDistance = 280;
-        this.split.TabIndex = 0;
+        this.split.TabIndex = 1;
         //
         // tree
         //
@@ -463,6 +470,83 @@ partial class MainForm {
         this.page.Size = new System.Drawing.Size(896, 714);
         this.page.TabIndex = 0;
         //
+        // tuneBar
+        //
+        this.tuneBar.AccessibleName = "Tune";
+        this.tuneBar.AccessibleRole = System.Windows.Forms.AccessibleRole.Grouping;
+        this.tuneBar.AutoSize = true;
+        this.tuneBar.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+        this.tuneBar.Controls.Add(this.tuneFileLabel);
+        this.tuneBar.Controls.Add(this.ecuLabel);
+        this.tuneBar.Controls.Add(this.ecuSelector);
+        this.tuneBar.Controls.Add(this.fitLabel);
+        this.tuneBar.Controls.Add(this.buildLabel);
+        this.tuneBar.Dock = System.Windows.Forms.DockStyle.Top;
+        this.tuneBar.Location = new System.Drawing.Point(0, 24);
+        this.tuneBar.Name = "tuneBar";
+        this.tuneBar.Padding = new System.Windows.Forms.Padding(6, 4, 6, 4);
+        this.tuneBar.Size = new System.Drawing.Size(1180, 37);
+        this.tuneBar.TabIndex = 0;
+        this.tuneBar.Visible = false;
+        this.tuneBar.WrapContents = true;
+        //
+        // tuneFileLabel
+        //
+        this.tuneFileLabel.AccessibleName = "Tune: tune.hre";
+        this.tuneFileLabel.Anchor = System.Windows.Forms.AnchorStyles.None;
+        this.tuneFileLabel.AutoSize = true;
+        this.tuneFileLabel.Location = new System.Drawing.Point(9, 11);
+        this.tuneFileLabel.Margin = new System.Windows.Forms.Padding(3, 3, 24, 3);
+        this.tuneFileLabel.Name = "tuneFileLabel";
+        this.tuneFileLabel.Size = new System.Drawing.Size(50, 15);
+        this.tuneFileLabel.TabIndex = 0;
+        this.tuneFileLabel.Text = "tune.hre";
+        this.tuneFileLabel.UseMnemonic = false;
+        //
+        // ecuLabel
+        //
+        this.ecuLabel.Anchor = System.Windows.Forms.AnchorStyles.None;
+        this.ecuLabel.AutoSize = true;
+        this.ecuLabel.Location = new System.Drawing.Point(86, 11);
+        this.ecuLabel.Name = "ecuLabel";
+        this.ecuLabel.Size = new System.Drawing.Size(29, 15);
+        this.ecuLabel.TabIndex = 1;
+        this.ecuLabel.Text = "EC&U";
+        this.ecuLabel.UseMnemonic = true;
+        //
+        // ecuSelector
+        //
+        this.ecuSelector.Anchor = System.Windows.Forms.AnchorStyles.None;
+        this.ecuSelector.Location = new System.Drawing.Point(121, 7);
+        this.ecuSelector.Margin = new System.Windows.Forms.Padding(3, 3, 12, 3);
+        this.ecuSelector.Name = "ecuSelector";
+        this.ecuSelector.Size = new System.Drawing.Size(240, 23);
+        this.ecuSelector.TabIndex = 2;
+        //
+        // fitLabel
+        //
+        this.fitLabel.Anchor = System.Windows.Forms.AnchorStyles.None;
+        this.fitLabel.AutoSize = true;
+        this.fitLabel.Location = new System.Drawing.Point(376, 11);
+        this.fitLabel.Margin = new System.Windows.Forms.Padding(3, 3, 24, 3);
+        this.fitLabel.Name = "fitLabel";
+        this.fitLabel.Size = new System.Drawing.Size(25, 15);
+        this.fitLabel.TabIndex = 3;
+        this.fitLabel.Text = "Fits";
+        this.fitLabel.UseMnemonic = false;
+        //
+        // buildLabel
+        //
+        this.buildLabel.Anchor = System.Windows.Forms.AnchorStyles.None;
+        this.buildLabel.AutoSize = true;
+        this.buildLabel.Location = new System.Drawing.Point(428, 11);
+        this.buildLabel.Name = "buildLabel";
+        this.buildLabel.Size = new System.Drawing.Size(120, 15);
+        this.buildLabel.TabIndex = 4;
+        this.buildLabel.Text = "Building the ROM...";
+        this.buildLabel.UseMnemonic = false;
+        this.buildLabel.Visible = false;
+        //
         // MainForm
         //
         this.AllowDrop = true;
@@ -471,6 +555,7 @@ partial class MainForm {
         this.ClientSize = new System.Drawing.Size(1180, 760);
         // Docking goes by z-order: the control added last takes its edge first.
         this.Controls.Add(this.split);
+        this.Controls.Add(this.tuneBar);
         this.Controls.Add(this.status);
         this.Controls.Add(this.menu);
         this.MainMenuStrip = this.menu;
@@ -485,6 +570,8 @@ partial class MainForm {
         this.split.Panel2.ResumeLayout(false);
         ((System.ComponentModel.ISupportInitialize)(this.split)).EndInit();
         this.split.ResumeLayout(false);
+        this.tuneBar.ResumeLayout(false);
+        this.tuneBar.PerformLayout();
         this.ResumeLayout(false);
         this.PerformLayout();
     }
@@ -537,4 +624,10 @@ partial class MainForm {
     private ThemedSplitContainer split;
     private ThemedTreeView tree;
     private PageView page;
+    private System.Windows.Forms.FlowLayoutPanel tuneBar;
+    private System.Windows.Forms.Label tuneFileLabel;
+    private System.Windows.Forms.Label ecuLabel;
+    private EcuSelector ecuSelector;
+    private GlyphLabel fitLabel;
+    private System.Windows.Forms.Label buildLabel;
 }

@@ -1,0 +1,188 @@
+namespace HRE.App;
+
+/// <summary>
+/// The list of the ECUs a tune can be built for, the standard drop-down list of Windows Forms,
+/// which brings the keyboard and what a screen reader needs, drawn in the theme. Each ECU is shown
+/// with the symbol of how the tune's program fits it, in its colour, then its name and the state in
+/// words; in the open list an ECU nobody has run a tune on yet says so on a second line. A screen
+/// reader reads the item's text, which says all of it. All sizes come from the font. In the
+/// designer it is an empty list.
+/// </summary>
+public sealed class EcuSelector : ComboBox {
+    private const TextFormatFlags Line = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+
+    private const TextFormatFlags Symbol = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+
+    /// <summary>How a line is measured: in full, whatever room it is given.</summary>
+    private const TextFormatFlags Measured = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+
+    private IReadOnlyList<EcuChoice>? choices;
+    private string? wanted;
+    private Font? glyphFont;
+
+    /// <summary>The width that holds the widest ECU; 0 until there are ECUs to measure.</summary>
+    private int fitted;
+
+    public EcuSelector() {
+        DropDownStyle = ComboBoxStyle.DropDownList;
+        DrawMode = DrawMode.OwnerDrawVariable;
+        // The row it stands in asks it for its size: the width of its widest ECU, the height of its items.
+        AutoSize = true;
+        AccessibleName = "ECU";
+        AccessibleDescription = "The engine computer this tune is built for. Picking another builds the ROM again; the tune itself does not change.";
+        ItemHeight = LineHeight;
+        ApplyTheme();
+    }
+
+    /// <summary>
+    /// The user picked an ECU: in the open list, or with an arrow key while the list is closed, once
+    /// for each press. The id says which. Never raised by <see cref="SetChoices"/>.
+    /// </summary>
+    public event Action<string>? Picked;
+
+    /// <summary>The id of the ECU shown as picked; null when the list is empty.</summary>
+    public string? SelectedId => (SelectedItem as EcuChoice)?.Ecu.Id;
+
+    /// <summary>
+    /// Shows these ECUs, with the one of <paramref name="selectedId"/> picked, without raising
+    /// <see cref="Picked"/>. The same list given again keeps its items. While the list is open, the
+    /// user is looking through it: the ECU is shown as picked once it closes.
+    /// </summary>
+    public void SetChoices(IReadOnlyList<EcuChoice> choices, string selectedId) {
+        ArgumentNullException.ThrowIfNull(choices);
+        wanted = selectedId;
+        if (!ReferenceEquals(choices, this.choices)) {
+            this.choices = choices;
+            BeginUpdate();
+            try {
+                Items.Clear();
+                Items.AddRange([.. choices]);
+            } finally {
+                EndUpdate();
+            }
+            FitWidth();
+        }
+        if (!DroppedDown) ShowWanted();
+    }
+
+    /// <summary>Takes the colours of the theme: at start, and when a Windows contrast theme is turned on or off.</summary>
+    public void ApplyTheme() {
+        BackColor = DarkTheme.Surface;
+        ForeColor = DarkTheme.Text;
+        Invalidate();
+    }
+
+    /// <summary>A line of text and the room around it.</summary>
+    private int LineHeight => Font.Height + 2 * Pad;
+
+    private int Pad => Math.Max(Font.Height / 5, 2);
+
+    /// <summary>The room taken by the symbol before the name, with the gap after it.</summary>
+    private int GlyphRoom => Glyphs.Family is null ? 0 : Font.Height * 3 / 2;
+
+    /// <summary>
+    /// The width that holds the widest ECU, which the row it stands in gives it, and the height the
+    /// list has: that of its items, which follow the font, and not only of a line of text.
+    /// </summary>
+    public override Size GetPreferredSize(Size proposedSize) {
+        var size = base.GetPreferredSize(proposedSize);
+        return new Size(fitted > 0 ? fitted : size.Width, Math.Max(size.Height, Height));
+    }
+
+    protected override void OnSizeChanged(EventArgs e) {
+        base.OnSizeChanged(e);
+        // Windows sets the height of the list from its items once it is a window, after the row it
+        // stands in was laid out for a line of text: the row is laid out again for the list as it is.
+        Parent?.PerformLayout(this, nameof(Height));
+    }
+
+    protected override void OnSelectionChangeCommitted(EventArgs e) {
+        base.OnSelectionChangeCommitted(e);
+        if (SelectedId is { } id) Picked?.Invoke(id);
+    }
+
+    protected override void OnDropDownClosed(EventArgs e) {
+        base.OnDropDownClosed(e);
+        // Windows tells of the choice made and of the list closing in no set order: the ECU picked is
+        // shown once both have been told, or the choice would be undone before it was heard.
+        if (IsHandleCreated) BeginInvoke(() => {
+            if (!IsDisposed && !DroppedDown) ShowWanted();
+        });
+    }
+
+    protected override void OnFontChanged(EventArgs e) {
+        base.OnFontChanged(e);
+        glyphFont?.Dispose();
+        glyphFont = null;
+        ItemHeight = LineHeight;
+        // Each item is measured as it is added: they are measured again in the new size.
+        if (Items.Count > 0) RefreshItems();
+        FitWidth();
+    }
+
+    protected override void OnMeasureItem(MeasureItemEventArgs e) {
+        base.OnMeasureItem(e);
+        if (e.Index < 0 || e.Index >= Items.Count || Items[e.Index] is not EcuChoice choice) return;
+        e.ItemHeight = choice.Ecu.Tested ? LineHeight : LineHeight + Font.Height;
+        e.ItemWidth = OpenWidth(choice);
+    }
+
+    protected override void OnDrawItem(DrawItemEventArgs e) {
+        var g = e.Graphics;
+        var selected = (e.State & DrawItemState.Selected) != 0;
+        using (var back = new SolidBrush(selected ? DarkTheme.Selection : DarkTheme.Surface)) g.FillRectangle(back, e.Bounds);
+        if (e.Index >= 0 && e.Index < Items.Count && Items[e.Index] is EcuChoice choice) {
+            var closed = (e.State & DrawItemState.ComboBoxEdit) != 0;
+            var severity = Details.FitSeverity(choice.State);
+            var left = e.Bounds.Left + Pad;
+            var top = e.Bounds.Top + Pad;
+            if (Glyphs.Family is { } family) {
+                // As the symbol beside the list is drawn: centred in a square as tall as the line.
+                glyphFont ??= new Font(family, Font.Height * 0.72f, GraphicsUnit.Pixel);
+                TextRenderer.DrawText(g, Glyphs.For(severity), glyphFont, new Rectangle(left, top, Font.Height, Font.Height), DarkTheme.SeverityColor(severity), Symbol);
+            }
+            var textLeft = left + GlyphRoom;
+            var width = Math.Max(e.Bounds.Right - textLeft - Pad, 1);
+            TextRenderer.DrawText(g, FirstLine(choice), Font, new Rectangle(textLeft, top, width, Font.Height), selected ? DarkTheme.SelectionText : DarkTheme.Text, Line);
+            // The closed list has no room for it: the state beside the list says it.
+            if (!closed && !choice.Ecu.Tested) {
+                TextRenderer.DrawText(g, Details.Untested, Font, new Rectangle(textLeft, top + Font.Height, width, Font.Height), DarkTheme.TextDim, Line);
+            }
+        }
+        if ((e.State & DrawItemState.Focus) != 0 && (e.State & DrawItemState.NoFocusRect) == 0) {
+            using var pen = new Pen(DarkTheme.SelectionText) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dot };
+            g.DrawRectangle(pen, e.Bounds.Left, e.Bounds.Top, e.Bounds.Width - 1, e.Bounds.Height - 1);
+        }
+    }
+
+    protected override void Dispose(bool disposing) {
+        if (disposing) glyphFont?.Dispose();
+        base.Dispose(disposing);
+    }
+
+    /// <summary>What the closed list shows of an ECU, after the symbol: its name and the state in words.</summary>
+    private static string FirstLine(EcuChoice choice) => $"{choice.Ecu.Name} - {Details.FitWords(choice.State)}";
+
+    /// <summary>The width an item takes in the open list, with its second line.</summary>
+    private int OpenWidth(EcuChoice choice) {
+        var text = TextRenderer.MeasureText(FirstLine(choice), Font, Size.Empty, Measured).Width;
+        if (!choice.Ecu.Tested) text = Math.Max(text, TextRenderer.MeasureText(Details.Untested, Font, Size.Empty, Measured).Width);
+        return 2 * Pad + GlyphRoom + text;
+    }
+
+    /// <summary>As wide as the widest ECU, with room for the button that opens the list; the open list as wide as its widest item.</summary>
+    private void FitWidth() {
+        if (choices is not { Count: > 0 } all) return;
+        var button = Font.Height * 2;
+        var closed = all.Max(c => 2 * Pad + GlyphRoom + TextRenderer.MeasureText(FirstLine(c), Font, Size.Empty, Measured).Width);
+        fitted = closed + button;
+        DropDownWidth = Math.Max(fitted, all.Max(OpenWidth) + button);
+        Width = fitted;
+        Parent?.PerformLayout(this, nameof(Width));
+    }
+
+    private void ShowWanted() {
+        var index = choices is null ? -1 : choices.ToList().FindIndex(c => c.Ecu.Id == wanted);
+        if (SelectedIndex != index) SelectedIndex = index;
+    }
+}

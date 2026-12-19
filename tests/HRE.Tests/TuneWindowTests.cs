@@ -43,9 +43,20 @@ public sealed class TuneWindowTests : IDisposable {
         var until = DateTime.UtcNow.AddSeconds(30);
         while (!done()) {
             Assert.True(DateTime.UtcNow < until, "waited thirty seconds for the window");
-            Application.DoEvents();
+            DoEvents();
             Thread.Sleep(10);
         }
+    }
+
+    /// <summary>
+    /// Lets the window handle the messages waiting for it. A message loop run outside
+    /// <see cref="Application.Run()"/> leaves the thread with the context it had before, which runs what
+    /// is posted to it on the thread pool; the window's context is put back, so that the builds of a
+    /// tune opened afterwards come back to the window's thread, as they do in the program.
+    /// </summary>
+    private static void DoEvents() {
+        Application.DoEvents();
+        if (SynchronizationContext.Current is not WindowsFormsSynchronizationContext) SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
     }
 
     /// <summary>The window, with a list that tells what is chosen in it; a question about changes is answered "Don't save" unless the test answers it.</summary>
@@ -240,7 +251,7 @@ public sealed class TuneWindowTests : IDisposable {
 
     /// <summary>Lets the window handle what is waiting for it, a few times over, so that what a change posts to it has been done.</summary>
     private static void Settle() {
-        for (var i = 0; i < 10; i++) Application.DoEvents();
+        for (var i = 0; i < 10; i++) DoEvents();
     }
 
     private static ThemedRadioButton Radio(MainForm form, string text) =>
@@ -830,5 +841,358 @@ public sealed class TuneWindowTests : IDisposable {
         Assert.True(expected.Succeeded);
         Assert.Equal(expected.Image!.ToArray(), File.ReadAllBytes(rom));
         Assert.Equal(99, File.ReadAllBytes(rom)[0x104]);
+    });
+
+    /// <summary>The texts of the selector's items, as a screen reader reads them.</summary>
+    private static List<string> EcuTexts(MainForm form) => [.. form.EcuList.Items.Cast<object>().Select(i => form.EcuList.GetItemText(i) ?? "")];
+
+    /// <summary>Waits until the ROM of the open tune is built for the ECU and on screen, from the tune as it is now.</summary>
+    private static void BuiltFor(MainForm form, string ecuId) =>
+        PumpUntil(() => !form.IsBuilding && form.CurrentTune?.Shown is { } shown && shown.EcuId == ecuId && shown.Job.Tune.Equals(form.CurrentTune.Current));
+
+    /// <summary>A key as the window gets it before any control does.</summary>
+    private static void Press(MainForm form, Keys keys) {
+        var message = Message.Create(form.Handle, 0x0100, (nint)(keys & Keys.KeyCode), 0);
+        object[] args = [message, keys];
+        Assert.True((bool)typeof(MainForm).GetMethod("ProcessCmdKey", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, args)!);
+        Settle();
+    }
+
+    [Fact]
+    public void TheEcuSelectorIsBesideTheFileNameAndListsEveryEcu() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        Assert.False(form.TuneBar.Visible);
+        var picked = new List<string>();
+        form.EcuList.Picked += picked.Add;
+
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Settle();
+        Assert.True(form.TuneBar.Visible);
+        Assert.Equal("Tune", form.TuneBar.AccessibleName);
+        Assert.Equal(AccessibleRole.Grouping, form.TuneBar.AccessibleRole);
+        Assert.Equal([form.TuneFileLabel, form.EcuLabel, form.EcuList, form.FitLabel, form.BuildLabel], form.TuneBar.Controls.Cast<Control>());
+        Assert.Equal("mytune.hre", form.TuneFileLabel.Text);
+        Assert.Equal("Tune: mytune.hre", form.TuneFileLabel.AccessibleName);
+        Assert.Equal([
+            "Board A - Fits. Not run on a real engine computer yet.",
+            "Board B - Fits, with open points",
+            "Board C - Cannot be built yet. Not run on a real engine computer yet.",
+        ], EcuTexts(form));
+        Assert.Equal("a", form.EcuList.SelectedId);
+        // As wide as its widest ECU, with the button that opens it.
+        Assert.True(form.EcuList.Width > TextRenderer.MeasureText("Board C - Cannot be built yet", form.EcuList.Font).Width + form.EcuList.Font.Height);
+        // Under the menu, above the list and the page.
+        var split = form.Tree.Parent!.Parent!;
+        Assert.True(form.TuneBar.Top >= form.MainMenuStrip!.Bottom && form.TuneBar.Bottom <= split.Top);
+        Built(form);
+        Assert.True(form.TuneBar.Visible);
+        // Filling the list and bringing it up to date is not a pick.
+        Assert.Empty(picked);
+
+        // The ROM file's window has no such row.
+        form.OpenFile(MiniRomIn(folder));
+        Settle();
+        Assert.False(form.TuneBar.Visible);
+        Assert.Equal(form.MainMenuStrip.Bottom, split.Top);
+    });
+
+    [Fact]
+    public void TheBarHoldsAllItSaysAtTwiceTheTextSize() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a", TextZoom = AppSettings.LargestZoom });
+        form.Show();
+        gate.Hold();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        form.PickEcu("b");
+        Settle();
+
+        // The file, the ECU, the list, the state and the build: each whole, none over another, the row as tall as they need.
+        var parts = form.TuneBar.Controls.Cast<Control>().ToList();
+        Assert.All(parts, part => Assert.True(part.Visible, part.Name));
+        Assert.All(parts, part => Assert.True(form.TuneBar.ClientRectangle.Contains(part.Bounds), $"`{part.Name}` is cut off"));
+        Assert.All(parts.OfType<Label>(), label => Assert.True(label.Width >= label.PreferredWidth && label.Height >= label.PreferredHeight, $"`{label.Text}` is cut off"));
+        Assert.All(parts.SelectMany((a, i) => parts.Skip(i + 1).Select(b => (a, b))), pair =>
+            Assert.False(pair.a.Bounds.IntersectsWith(pair.b.Bounds), $"`{pair.a.Name}` and `{pair.b.Name}` overlap"));
+        Assert.True(form.EcuList.Width > TextRenderer.MeasureText("Board B - Fits, with open points", form.EcuList.Font).Width + form.EcuList.Font.Height);
+        Assert.True(form.TuneBar.Bottom <= form.Tree.Parent!.Parent!.Top);
+        gate.Release();
+        BuiltFor(form, "b");
+    });
+
+    [Fact]
+    public void PickingAnEcuRebuildsAtOnceWithoutAskingAndKeepsTheTuneSaved() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        var path = FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain);
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.AskAboutChanges = name => throw new Xunit.Sdk.XunitException($"asked about the changes to {name}");
+        form.OpenFile(path);
+        Built(form);
+        var builds = gate.Started;
+
+        form.PickEcu("b");
+        Assert.True(form.IsBuilding);
+        Assert.Equal("b", form.CurrentTune!.EcuId);
+        Assert.Equal("b", form.EcuList.SelectedId);
+        Assert.Equal("mytune.hre - Honda ROM Editor", form.Text);
+        BuiltFor(form, "b");
+        Assert.Equal(builds + 1, gate.Started);
+        Assert.Equal(0x22, form.CurrentTune.Shown!.Document!.Image[FakeTuneBuilds.EcuByte]);
+        Assert.Equal("Fits the Board B, with open points", FirstNotice(form).Heading);
+        Assert.False(form.CurrentTune.IsDirty);
+        Assert.Equal("mytune.hre - Honda ROM Editor", form.Text);
+        Assert.Equal(Plain, File.ReadAllText(path));
+    });
+
+    [Fact]
+    public void TheStateOfTheEcuIsSaidInWordsNotOnlyInColour() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+
+        foreach (var (ecu, words, severity) in new[] {
+            ("a", "Fits. Not run on a real engine computer yet.", Severity.Good),
+            ("b", "Fits, with open points", Severity.Warning),
+            ("c", "Cannot be built yet. Not run on a real engine computer yet.", Severity.Problem),
+        }) {
+            form.PickEcu(ecu);
+            Assert.Equal(words, form.FitLabel.Text);
+            Assert.Equal($"State: {words}", form.FitLabel.AccessibleName);
+            // The colour and the symbol come with the words, never in their place.
+            Assert.Equal(DarkTheme.SeverityColor(severity), form.FitLabel.ForeColor);
+            Assert.Equal(Glyphs.Family is not null, form.FitLabel.Image is not null);
+            BuiltFor(form, ecu == "c" ? "a" : ecu);
+            Assert.Equal(words, form.FitLabel.Text);
+        }
+    });
+
+    [Fact]
+    public void TheSelectorIsReachedFromTheKeyboard() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        Assert.True(form.EcuLabel.UseMnemonic);
+        Assert.Contains("&U", form.EcuLabel.Text);
+        Assert.Same(form.TuneBar, form.EcuLabel.Parent);
+        Assert.Same(form.TuneBar, form.EcuList.Parent);
+        Assert.Equal(form.EcuLabel.TabIndex + 1, form.EcuList.TabIndex);
+        Assert.True(form.EcuList.TabStop);
+        // The bar comes first in the order of Tab, as it comes first on the screen.
+        Assert.Equal(0, form.TuneBar.TabIndex);
+        Assert.Equal(ComboBoxStyle.DropDownList, form.EcuList.DropDownStyle);
+        Assert.Equal("ECU", form.EcuList.AccessibleName);
+        Assert.Equal("The engine computer this tune is built for. Picking another builds the ROM again; the tune itself does not change.", form.EcuList.AccessibleDescription);
+
+        form.OpenFile(MiniRomIn(folder));
+        Assert.Equal([form.Tree, form.Page], form.F6Order);
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Assert.Equal([form.Tree, form.Page, form.EcuList], form.F6Order);
+        Built(form);
+
+        // F6 goes round the list, the page and the selector; Shift+F6 the other way.
+        form.Show();
+        form.Tree.Select();
+        Settle();
+        Press(form, Keys.F6);
+        Assert.True(form.Page.ContainsFocus);
+        Press(form, Keys.F6);
+        Assert.True(form.EcuList.Focused);
+        Press(form, Keys.F6);
+        Assert.True(form.Tree.Focused);
+        Press(form, Keys.Shift | Keys.F6);
+        Assert.True(form.EcuList.Focused);
+        Press(form, Keys.Shift | Keys.F6);
+        Assert.True(form.Page.ContainsFocus);
+    });
+
+    [Fact]
+    public void TheBarSaysWhenTheRomIsBeingBuilt() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        Assert.False(form.BuildLabel.Visible);
+
+        gate.Hold();
+        form.PickEcu("b");
+        Assert.True(form.BuildLabel.Visible);
+        Assert.Equal("Building the ROM for the Board B...", form.BuildLabel.Text);
+        gate.Release();
+        BuiltFor(form, "b");
+        Assert.False(form.BuildLabel.Visible);
+    });
+
+    [Fact]
+    public void TheEcuPickedIsRememberedForTheTune() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        var path = FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain);
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.OpenFile(path);
+        Built(form);
+        form.PickEcu("b");
+        BuiltFor(form, "b");
+        Assert.True(form.CloseRom());
+
+        form.OpenFile(path);
+        Assert.Equal("b", form.CurrentTune!.EcuId);
+        Assert.Equal("b", form.EcuList.SelectedId);
+        BuiltFor(form, "b");
+
+        // A tune never opened before starts on the ECU picked last.
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "other.hre", Plain));
+        Assert.Equal("b", form.CurrentTune!.EcuId);
+        Assert.Equal("b", form.EcuList.SelectedId);
+    });
+
+    [Fact]
+    public void TheFirstTimeTheWindowAsksForTheEcuOnTheFirstPage() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        var settings = new AppSettings();
+        using var form = Window(context, settings);
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        // Filling the selector answers nothing: the question stays until the user picks.
+        Assert.True(form.CurrentTune!.FirstEcuChoice);
+        Assert.Equal("a", form.EcuList.SelectedId);
+        Assert.Null(settings.LastEcu);
+        Assert.Contains(form.Page.Page!.Blocks.OfType<PageBlock.Notice>(), n => n.Heading == "Which ECU will this tune go into?");
+
+        form.PickEcu("b");
+        Assert.DoesNotContain(form.Page.Page!.Blocks.OfType<PageBlock.Notice>(), n => n.Heading == "Which ECU will this tune go into?");
+        Assert.Equal("b", settings.LastEcu);
+        BuiltFor(form, "b");
+        Assert.DoesNotContain(form.Page.Page!.Blocks.OfType<PageBlock.Notice>(), n => n.Heading == "Which ECU will this tune go into?");
+    });
+
+    [Fact]
+    public void SwitchingTheEcuDuringABuildLosesNoEdit() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        Assert.True(form.SelectParam("Fuel Map (Low Cam)"));
+        var tune = form.CurrentTune!;
+
+        gate.Hold();
+        form.PickEcu("b");
+        PumpUntil(() => gate.Started == 2);
+        // The table of the ROM still on screen is changed while the new one is built.
+        var grid = form.Page.Grid!;
+        Assert.False(grid.ReadOnly);
+        grid.ClearSelection();
+        grid[0, 0].Selected = true;
+        grid.NudgeMore(1);
+        var value = tune.Shown!.Document!.Image[FakeTuneBuilds.TblFuel];
+        Assert.NotEqual(0x40, value);
+        Assert.True(tune.IsDirty);
+
+        gate.Release();
+        BuiltFor(form, "b");
+        Assert.Equal(value, tune.Shown!.Document!.Image[FakeTuneBuilds.TblFuel]);
+        Assert.Contains(tune.Current.Overlay.Edits, e => e.Symbol == "tbl_fuel");
+        Assert.NotSame(grid, form.Page.Grid);
+        Assert.Same(tune.Shown.Document, form.Page.Grid!.Document);
+        Assert.Equal("mytune.hre (changes not saved) - Honda ROM Editor", form.Text);
+    });
+
+    [Fact]
+    public void PickingAndPickingBackLeavesTheTuneFileAsItWas() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        var path = FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain);
+        var bytes = File.ReadAllBytes(path);
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.OpenFile(path);
+        Built(form);
+        var first = form.CurrentTune!.Shown!.Document!.Image.ToArray();
+
+        form.PickEcu("b");
+        BuiltFor(form, "b");
+        form.PickEcu("a");
+        BuiltFor(form, "a");
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+        Assert.False(form.CurrentTune.IsDirty);
+        Assert.Equal("mytune.hre - Honda ROM Editor", form.Text);
+        Assert.Equal(first, form.CurrentTune.Shown!.Document!.Image.ToArray());
+    });
+
+    [Fact]
+    public void TheKeyboardStaysInTheSelectorWhenTheRomIsBuiltAgain() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        form.EcuList.Select();
+        Settle();
+        Assert.True(form.EcuList.Focused);
+
+        form.PickEcu("b");
+        BuiltFor(form, "b");
+        Settle();
+        Assert.True(form.EcuList.Focused);
+        Assert.Equal("b", form.EcuList.SelectedId);
+    });
+
+    [Fact]
+    public void TheKeyboardIsNotLostWhenTheNoticeThatHadItGoes() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var tune = form.CurrentTune!;
+
+        // The refusal while the ROM is built has the keyboard, and goes when the build ends.
+        gate.Hold();
+        tune.PickEcu("b");
+        PumpUntil(() => gate.Started == 2);
+        Assert.False(form.ExportTo(Path.Combine(folder, "mytune-b.bin")));
+        Settle();
+        Assert.True(form.Page.Controls.OfType<Button>().Single(b => b.Text == "Dismiss").Focused);
+        gate.Release();
+        BuiltFor(form, "b");
+        Settle();
+        Assert.DoesNotContain(form.Page.Page!.Blocks.OfType<PageBlock.Notice>(), n => n.Heading == "The ROM of this tune is not ready");
+        var first = form.Page.Controls.Cast<Control>().Where(c => c.TabStop && c.CanSelect).OrderBy(c => c.TabIndex).First();
+        Assert.True(first.Focused, $"the keyboard is not on `{first.AccessibleName ?? first.Text}`, the first thing on the page");
+
+        // A refusal whose button is pressed and gives way to the notice of the export.
+        Assert.False(form.ExportTo(folder));
+        Settle();
+        Assert.True(form.Page.Controls.OfType<Button>().Single(b => b.Text == "Export again...").Focused);
+        Assert.True(form.ExportTo(Path.Combine(folder, "mytune-b.bin")));
+        Settle();
+        Assert.Equal("ROM exported", FirstNotice(form).Heading);
+        Assert.True(form.Page.Controls.OfType<Button>().Single(b => b.Text == "Dismiss").Focused);
+    });
+
+    [Fact]
+    public void TheNoticeOfAnExportGoesWhenTheTuneOrTheEcuChanges() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        static bool Exported(MainForm form) => form.Page.Page!.Blocks.OfType<PageBlock.Notice>().Any(n => n.Heading == "ROM exported");
+
+        // Another ECU: the ROM written is not the one for it.
+        Assert.True(form.ExportTo(Path.Combine(folder, "mytune-a.bin")));
+        Assert.True(Exported(form));
+        form.PickEcu("b");
+        Assert.False(Exported(form));
+        BuiltFor(form, "b");
+        Assert.False(Exported(form));
+
+        // A change of the tune: the ROM written no longer holds it.
+        Assert.True(form.SelectParam("Fuel Map (Low Cam)"));
+        Assert.True(form.ExportTo(Path.Combine(folder, "mytune-b.bin")));
+        Assert.True(Exported(form));
+        var grid = form.Page.Grid!;
+        grid.ClearSelection();
+        grid[0, 0].Selected = true;
+        grid.NudgeMore(1);
+        Assert.False(Exported(form));
+        Assert.Same(grid, form.Page.Grid);
     });
 }

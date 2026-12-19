@@ -37,6 +37,13 @@ public sealed partial class MainForm : ThemedForm {
 
     /// <summary>The problem shown when the ROM of the tune was not ready; when it is still above the page as a build ends, it goes.</summary>
     private IReadOnlyList<PageBlock>? buildingProblem;
+
+    /// <summary>The notice that a ROM was exported; when it is still above the page as the tune or the ECU changes, it goes.</summary>
+    private IReadOnlyList<PageBlock>? exportedNotice;
+
+    /// <summary>An ECU was picked and what came of it is yet to be told, once its ROM is on screen.</summary>
+    private bool pickToTell;
+
     private Font? bodyFont;
     private Font? barFont;
 
@@ -67,6 +74,7 @@ public sealed partial class MainForm : ThemedForm {
         page.NotesPlaceChanged += beside => this.settings.NotesBesideRom = beside;
         page.FeatureSwitched += SwitchFeature;
         page.OptionChosen += ChooseOption;
+        ecuSelector.Picked += PickEcu;
         page.ShowTechnical = this.settings.ShowTechnical;
         page.Smoothing = this.settings.Smoothing;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -87,6 +95,15 @@ public sealed partial class MainForm : ThemedForm {
 
     internal TreeView Tree => tree;
     internal PageView Page => page;
+    internal FlowLayoutPanel TuneBar => tuneBar;
+    internal Label TuneFileLabel => tuneFileLabel;
+    internal Label EcuLabel => ecuLabel;
+    internal EcuSelector EcuList => ecuSelector;
+    internal Label FitLabel => fitLabel;
+    internal Label BuildLabel => buildLabel;
+
+    /// <summary>The parts of the window F6 moves between: the list, the page, and the selector of the ECU while a tune is open.</summary>
+    internal IReadOnlyList<Control> F6Order => CurrentTune is not null ? [tree, page, ecuSelector] : split.Panel1Collapsed ? [page] : [tree, page];
     internal IEnumerable<string> StatusTexts => new[] { statusFile, statusChanges, statusKind, statusChecksum }.Where(l => l.Available).Select(l => l.Text ?? "");
 
     /// <summary>
@@ -264,7 +281,7 @@ public sealed partial class MainForm : ThemedForm {
             case ExportResult.Written written:
                 // A page with no line under a table says nothing of it: the notice above the page does.
                 var focused = FocusInPage();
-                problem = Details.Exported(written, tune);
+                problem = exportedNotice = Details.Exported(written, tune);
                 page.Revise(BuildPage());
                 PutFocusBack(focused);
                 Tell($"Exported {Path.GetFileName(written.Path)} for the {tune.Ecu.Name}.");
@@ -377,8 +394,10 @@ public sealed partial class MainForm : ThemedForm {
 
     protected override void OnShown(EventArgs e) {
         base.OnShown(e);
-        // With a file open, the keyboard starts in the list; a tune opened from the command line too.
+        // With a file open, the keyboard starts in the list; a tune opened from the command line too,
+        // though the row of the tune comes before the list in the order of Tab.
         if (Session is null && CurrentTune is null) page.FocusFirst();
+        else if (CurrentTune is not null) tree.Select();
     }
 
     protected override void OnDragEnter(DragEventArgs drgevent) {
@@ -394,8 +413,25 @@ public sealed partial class MainForm : ThemedForm {
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
         // F6 moves between the list and the page, as in Explorer.
         if (keyData is not (Keys.F6 or (Keys.Shift | Keys.F6))) return base.ProcessCmdKey(ref msg, keyData);
-        if (!split.Panel1Collapsed && !tree.ContainsFocus) tree.Select();
-        else page.FocusFirst();
+        if (CurrentTune is null) {
+            if (!split.Panel1Collapsed && !tree.ContainsFocus) tree.Select();
+            else page.FocusFirst();
+            return true;
+        }
+        // A tune has a third part, the selector of the ECU: F6 goes round the three, Shift+F6 the other way.
+        var order = F6Order;
+        var step = keyData == Keys.F6 ? 1 : -1;
+        var at = Array.FindIndex([.. order], part => part.ContainsFocus);
+        var start = at < 0 ? 0 : at + step;
+        for (var i = 0; i < order.Count; i++) {
+            var next = order[((start + i * step) % order.Count + order.Count) % order.Count];
+            if (next == page) {
+                if (page.FocusFirst()) break;
+            } else if (next.CanSelect) {
+                next.Select();
+                break;
+            }
+        }
         return true;
     }
 
@@ -427,6 +463,7 @@ public sealed partial class MainForm : ThemedForm {
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             bodyFont?.Dispose();
             barFont?.Dispose();
+            fitLabel.Image?.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -637,8 +674,10 @@ public sealed partial class MainForm : ThemedForm {
         ShowEditState();
         ShowRecentFiles();
         ShowStatus();
+        ShowTuneBar();
         ShowPage();
-        if (focused is not null) page.FocusNamed(focused);
+        // The control that had the keyboard may have gone with the problem that held it: the page keeps it all the same.
+        if (focused is not null && !page.FocusNamed(focused) && !page.FocusFirst()) tree.Select();
     }
 
     /// <summary>The categories of the list, each with its tables and settings.</summary>
@@ -858,7 +897,7 @@ public sealed partial class MainForm : ThemedForm {
         bodyFont = DarkTheme.BodyFont(Font, settings.TextZoom);
         barFont = DarkTheme.BarFont(Font, settings.TextZoom);
         tree.Font = page.Font = bodyFont;
-        menu.Font = status.Font = barFont;
+        menu.Font = status.Font = tuneBar.Font = barFont;
         tree.ItemHeight = bodyFont.Height + LogicalToDeviceUnits(14);
         tree.Indent = bodyFont.Height;
         // The list grows with its text, as far as the window allows.
@@ -866,6 +905,7 @@ public sealed partial class MainForm : ThemedForm {
         split.SplitterDistance = Math.Clamp(wanted, split.Panel1MinSize, Math.Max(split.Panel1MinSize, split.Width / 2));
         status.ImageScalingSize = new Size(LogicalToDeviceUnits((int)(16 * settings.TextZoom)), LogicalToDeviceUnits((int)(16 * settings.TextZoom)));
         ShowStatus();
+        ShowTuneBar();
         largerItem.Enabled = settings.TextZoom < AppSettings.LargestZoom;
         smallerItem.Enabled = settings.TextZoom > AppSettings.SmallestZoom;
         body?.Dispose();
@@ -886,8 +926,12 @@ public sealed partial class MainForm : ThemedForm {
         technicalItem.Checked = settings.ShowTechnical;
         split.ApplyTheme();
         tree.ApplyTheme();
+        tuneBar.BackColor = DarkTheme.Surface;
+        tuneFileLabel.ForeColor = ecuLabel.ForeColor = buildLabel.ForeColor = DarkTheme.Text;
+        ecuSelector.ApplyTheme();
         page.Rebuild();
         ShowStatus();
+        ShowTuneBar();
         Invalidate(true);
     }
 
@@ -901,7 +945,7 @@ public sealed partial class MainForm : ThemedForm {
         tune.ShownChanged += OnTuneShown;
         tune.TuneChanged += OnTuneChanged;
         tune.BuildingChanged += OnTuneBuilding;
-        tune.EcuChanged += OnTuneBuilding;
+        tune.EcuChanged += OnTuneEcu;
     }
 
     /// <summary>Lets go of the open tune: its build stops and its build folder goes once the build has returned. Does not wait.</summary>
@@ -910,24 +954,101 @@ public sealed partial class MainForm : ThemedForm {
         tune.ShownChanged -= OnTuneShown;
         tune.TuneChanged -= OnTuneChanged;
         tune.BuildingChanged -= OnTuneBuilding;
-        tune.EcuChanged -= OnTuneBuilding;
+        tune.EcuChanged -= OnTuneEcu;
         CurrentTune = null;
+        pickToTell = false;
+        exportedNotice = null;
         tune.Dispose();
     }
 
-    /// <summary>A build ended: its tables are listed, and what was selected stays selected.</summary>
-    private void OnTuneShown() => ShowSession(keepSelection: true);
-
-    /// <summary>The tune changed: the title, the commands and the page follow, except the notes, which are being typed.</summary>
-    private void OnTuneChanged() {
-        ShowEditState();
-        if (tree.SelectedNode?.Tag is not ListPage.Notes) ReviseKeepingFocus();
+    /// <summary>A build ended: its tables are listed, and what was selected stays selected. When an ECU was picked, what came of it is told.</summary>
+    private void OnTuneShown() {
+        ShowSession(keepSelection: true);
+        if (!pickToTell || CurrentTune is not { } tune) return;
+        pickToTell = false;
+        // A build that gave no ROM is told on the page.
+        if (tune.Shown?.Document is null) return;
+        Announce(tune.Fit.State == FitState.CannotBuild
+            ? $"Cannot be built for the {tune.Ecu.Name} yet. Shown as built for the {tune.BuildEcu.Name}."
+            : $"Built for the {tune.Ecu.Name}. {Details.FitWords(tune.Fit.State)}.");
     }
 
-    /// <summary>A build started or ended, or another ECU was picked: the first page of the tune says so.</summary>
+    /// <summary>
+    /// The tune changed: the title, the commands, the row of the tune (its file name after a save)
+    /// and the page follow, except the notes, which are being typed. The notice of an export goes:
+    /// the ROM written no longer holds the tune.
+    /// </summary>
+    private void OnTuneChanged() {
+        ShowEditState();
+        ShowTuneBar();
+        var dropped = DropExportedNotice();
+        if (dropped || tree.SelectedNode?.Tag is not ListPage.Notes) ReviseKeepingFocus();
+    }
+
+    /// <summary>A build started or ended: the row of the tune and the first page of the tune say so.</summary>
     private void OnTuneBuilding() {
         ShowEditState();
+        ShowTuneBar();
         if (tree.SelectedNode?.Tag is TuneSession) ReviseKeepingFocus();
+    }
+
+    /// <summary>Another ECU was picked: the row of the tune and its first page say so, and the notice of an export, which was for the ECU before, goes.</summary>
+    private void OnTuneEcu() {
+        var dropped = DropExportedNotice();
+        ShowEditState();
+        ShowTuneBar();
+        if (dropped || tree.SelectedNode?.Tag is TuneSession) ReviseKeepingFocus();
+    }
+
+    /// <summary>Takes the notice of the last export from above the page. True when it was there.</summary>
+    private bool DropExportedNotice() {
+        var shown = exportedNotice is not null && ReferenceEquals(problem, exportedNotice);
+        exportedNotice = null;
+        if (shown) problem = null;
+        return shown;
+    }
+
+    /// <summary>
+    /// Picks the ECU of the open tune, as the selector does: its ROM is built at once. Nothing is
+    /// asked, and the tune is not changed by it; what came of it is told when the ROM is on screen.
+    /// </summary>
+    internal void PickEcu(string id) {
+        if (CurrentTune is not { } tune) return;
+        pickToTell = true;
+        tune.PickEcu(id);
+        // The ROM already on screen may have been shown again at once, and told.
+        if (!pickToTell) return;
+        if (tune.IsBuilding) Announce($"Building the ROM for the {tune.BuildEcu.Name}.");
+        else pickToTell = false;
+    }
+
+    /// <summary>
+    /// Brings the row of the tune up to date: the file, the ECU picked, how the program fits it in
+    /// words, with its symbol and colour, and whether its ROM is being built. Hidden while no tune is
+    /// open. Filling the selector picks nothing: only the user does.
+    /// </summary>
+    private void ShowTuneBar() {
+        if (CurrentTune is not { } tune) {
+            tuneBar.Visible = false;
+            return;
+        }
+        tuneFileLabel.Text = tune.FileName;
+        tuneFileLabel.AccessibleName = $"Tune: {tune.FileName}";
+        ecuSelector.SetChoices(tune.Choices, tune.EcuId);
+        var line = Details.FitLine(tune.Fit, tune.Ecu);
+        var severity = Details.FitSeverity(tune.Fit.State);
+        var color = DarkTheme.SeverityColor(severity);
+        var old = fitLabel.Image;
+        fitLabel.Image = Glyphs.Render(Glyphs.For(severity), color, fitLabel.Font.Height);
+        old?.Dispose();
+        fitLabel.ForeColor = color;
+        fitLabel.Text = line;
+        fitLabel.AccessibleName = $"State: {line}";
+        buildLabel.Text = $"Building the ROM for the {tune.BuildEcu.Name}...";
+        buildLabel.Visible = tune.IsBuilding;
+        tuneBar.Visible = true;
+        // The symbol is part of the size of the state, and may have changed size alone.
+        tuneBar.PerformLayout();
     }
 
     /// <summary>Shows the page of the tune again; the keyboard goes back to the control of the page that had it, made anew.</summary>
@@ -943,7 +1064,9 @@ public sealed partial class MainForm : ThemedForm {
     /// a field being typed in) still has it, and is left alone.
     /// </summary>
     private void PutFocusBack((Control Holder, string Name)? focused) {
-        if (focused is { } before && (before.Holder.IsDisposed || !before.Holder.Focused)) page.FocusNamed(before.Name);
+        if (focused is not { } before || (!before.Holder.IsDisposed && before.Holder.Focused)) return;
+        // A control of that name may be gone with the notice that had it: the keyboard stays on the page all the same.
+        if (!page.FocusNamed(before.Name) && !page.FocusFirst()) tree.Select();
     }
 
     /// <summary>
