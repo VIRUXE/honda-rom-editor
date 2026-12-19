@@ -18,9 +18,16 @@ label_2203:     CMPB    A, #046h               ; 2203 0 080 ??? C646
                 JNE     label_221d             ; 2209 0 080 ??? CE12
                                                ; 220B from 2205 (DD0,080,???)
 label_220b:     CLRB    off(000e7h)            ; 220B 0 080 ??? C4E715
+                IF ECU_P07
+                MB      C, P4.0                ; the P07 / P1G board has the starter on P4.0, not in the buffer at 4700h
+                NOP
+                NOP
+                ELSE
                 MOV     DP, #04700h            ; 220E 0 080 ??? 620047
                 LB      A, [DP]                ; 2211 0 080 ??? F2
                 SRLB    A                      ; 2212 0 080 ??? 63
+                ENDIF
+                ASSERT  $ == 02213h, "starter at restart patch size changed"
                 MB      off(0009fh).0, C       ; 2213 0 080 ??? C49F38
                 JBS     off(0009fh).1, label_221d ; 2216 0 080 ??? E99F04
                 MOVB    off(000ech), #020h     ; 2219 0 080 ??? C4EC9820
@@ -128,7 +135,12 @@ label_2292:     CLRB    off(PRPHF)             ; 2292 0 080 ??? C41215
                 MOVB    off(PWCON1), #07eh     ; 22F4 1 080 ??? C47A987E
                 ST      A, off(PWMC1)          ; 22F8 1 080 ??? D474
                 ST      A, off(PWMR1)          ; 22FA 1 080 ??? D476
+                IF ECU_P07
+                MOVB    off(P4IO), #00ch       ; P4.0 is an input on the P07 / P1G board (the starter)
+                ELSE
                 MOVB    off(P4IO), #00dh       ; 22FC 1 080 ??? C42D980D
+                ENDIF
+                ASSERT  $ == 02300h, "P4IO patch size changed"
                 MOVB    off(P4SF), #0fch       ; 2300 1 080 ??? C42E98FC
                 SB      off(TCON0).4           ; 2304 1 080 ??? C4401C
                 SB      off(TCON1).4           ; 2307 1 080 ??? C4411C

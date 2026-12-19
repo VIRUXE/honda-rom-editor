@@ -12,8 +12,14 @@ dtc_diag_subroutine_51e4: MOV     DP, #03f00h            ; 51E4 0 208 180 62003F
                 MOV     DP, #02f00h            ; 51F0 0 208 180 62002F
                 LB      A, P1                  ; 51F3 0 208 180 F522
                 STB     A, [DP]                ; 51F5 0 208 180 D2
+                IF ECU_P07
+                CAL     p07_port_a             ; port A as the P07 / P1G board wires it
+                NOP
+                ELSE
                 MOV     DP, #00f00h            ; 51F6 0 208 180 62000F
                 LB      A, [DP]                ; 51F9 0 208 180 F2
+                ENDIF
+                ASSERT  $ == 051FAh, "port A at start patch size changed"
                 XORB    A, #038h               ; 51FA 0 208 180 F638
                 STB     A, off(00210h)         ; 51FC 0 208 180 D410
                 STB     A, (00110h-00180h)[USP] ; 51FE 0 208 180 D390

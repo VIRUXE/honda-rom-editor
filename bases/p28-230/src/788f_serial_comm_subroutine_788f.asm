@@ -12,6 +12,41 @@ P07_BLOCK_END   EQU     07A3Eh
 p07_block:
                 IF ECU_P07
 p07_code_start:
+
+; The switch byte a P28 reads from its buffer at 4700h (2581h, 2940h), put together from the pins
+; the P07 / P1G board has those switches on. Raw levels: the XORB A,#01Ah after the call inverts as
+; on the P28. Bit 0 starter (P4.0), bit 1 VTEC pressure switch (port A bit 4), bit 2 A/C request
+; (port A bit 3), bit 4 the input of 211h.4 (port A bit 1), bit 5 port A bit 6; bits 3, 6 and 7 are 0.
+; Uses A, DP (left at 00F00h) and the carry; no RAM.
+p07_switch_byte:
+                MOV     DP, #00f00h            ; 82C55 port A
+                CLRB    A
+                MB      C, [DP].6
+                ROLB    A                      ; becomes bit 5
+                MB      C, [DP].1
+                ROLB    A                      ; becomes bit 4
+                SLLB    A                      ; bit 3 is 0
+                MB      C, [DP].3
+                ROLB    A                      ; becomes bit 2
+                MB      C, [DP].4
+                ROLB    A                      ; becomes bit 1
+                MB      C, P4.0
+                ROLB    A                      ; bit 0
+                RT
+
+; Port A as a P28 reads it (290Ah, 51F6h), with bit 3 replaced by bit 2: the P07 / P1G board has
+; on port A bit 2 the switch the P28 has on bit 3. The other bits are as read. Uses A, DP (left at
+; 00F00h, as the stock code leaves it) and the carry (left as port A bit 2); no RAM.
+p07_port_a:
+                MOV     DP, #00f00h            ; 82C55 port A
+                LB      A, [DP]
+                ANDB    A, #0f7h
+                MB      C, ACC.2
+                JGE     p07_port_a_done
+                ORB     A, #008h
+p07_port_a_done:
+                RT
+p07_code_end:
                 DS      P07_BLOCK_END - $, 0FFh
                 ELSE
                 DB  0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh ; 789A

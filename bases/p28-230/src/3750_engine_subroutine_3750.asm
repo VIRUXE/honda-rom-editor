@@ -128,7 +128,12 @@ label_3828:     CMP     SSP, #0047eh           ; 3828 1 208 180 A0C07E04
                 JNE     label_3892             ; 3860 1 208 180 CE30
                 CMPB    P3SF, #0ffh            ; 3862 1 208 180 C52AC0FF
                 JNE     label_3892             ; 3866 1 208 180 CE2A
+                IF ECU_P07
+                CMPB    P4IO, #00ch            ; the value 21E9h sets on the P07 / P1G board
+                ELSE
                 CMPB    P4IO, #00dh            ; 3868 1 208 180 C52DC00D
+                ENDIF
+                ASSERT  $ == 0386Ch, "P4IO self-test patch size changed"
                 JNE     label_3892             ; 386C 1 208 180 CE24
                 CMPB    P4SF, #0f4h            ; 386E 1 208 180 C52EC0F4
                 JNE     label_3892             ; 3872 1 208 180 CE1E

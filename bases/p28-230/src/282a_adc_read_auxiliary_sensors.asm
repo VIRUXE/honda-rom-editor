@@ -117,8 +117,14 @@ label_28ce:     MB      C, 09fh.1              ; 28CE 0 208 180 C59F29
                 LB      A, r1                  ; 2906 0 208 180 79
                 CMPB    A, r0                  ; 2907 0 208 180 48
                 JNE     label_291f             ; 2908 0 208 180 CE15
+                IF ECU_P07
+                CAL     p07_port_a             ; port A as the P07 / P1G board wires it
+                NOP
+                ELSE
                 MOV     DP, #00f00h            ; 290A 0 208 180 62000F
                 LB      A, [DP]                ; 290D 0 208 180 F2
+                ENDIF
+                ASSERT  $ == 0290Eh, "port A in the loop patch size changed"
                 XORB    A, #038h               ; 290E 0 208 180 F638
                 AND     IE, #002a0h            ; 2910 0 208 180 B51AD0A002
                 RB      PSWH.0                 ; 2915 0 208 180 A208
@@ -145,8 +151,15 @@ label_2930:     AND     IE, #002a0h            ; 2930 0 208 180 B51AD0A002
 label_293c:     L       A, 0f2h                ; 293C 1 208 180 E5F2
                 ST      A, IE                  ; 293E 1 208 180 D51A
                                                ; 2940 from 28D1 (DD0,208,180)
-label_2940:     MOV     DP, #04700h            ; 2940 0 208 180 620047
+label_2940:
+                IF ECU_P07
+                CAL     p07_switch_byte        ; the P07 / P1G board has no buffer at 4700h
+                NOP
+                ELSE
+                MOV     DP, #04700h            ; 2940 0 208 180 620047
                 LB      A, [DP]                ; 2943 0 208 180 F2
+                ENDIF
+                ASSERT  $ == 02944h, "switch byte in the loop patch size changed"
                 XORB    A, #01ah               ; 2944 0 208 180 F61A
                 MB      C, off(00211h).4       ; 2946 0 208 180 C4112C
                 AND     IE, #002a0h            ; 2949 0 208 180 B51AD0A002

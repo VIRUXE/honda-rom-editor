@@ -210,8 +210,14 @@ label_2573:     STB     A, STTM                ; 2573 0 208 180 D548
                 STB     A, STCON               ; 257C 0 208 180 D550
                 LB      A, r1                  ; 257E 0 208 180 79
                 STB     A, SRCON               ; 257F 0 208 180 D554
+                IF ECU_P07
+                CAL     p07_switch_byte        ; the P07 / P1G board has no buffer at 4700h
+                NOP
+                ELSE
                 MOV     DP, #04700h            ; 2581 0 208 180 620047
                 LB      A, [DP]                ; 2584 0 208 180 F2
+                ENDIF
+                ASSERT  $ == 02585h, "switch byte at start patch size changed"
                 XORB    A, #01ah               ; 2585 0 208 180 F61A
                 STB     A, off(00211h)         ; 2587 0 208 180 D411
                 STB     A, (00111h-00180h)[USP] ; 2589 0 208 180 D391
