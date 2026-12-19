@@ -184,8 +184,9 @@ public sealed partial class P07BuildTests {
     public void TheOpenPointsAreListed() {
         var p28 = RomBase.Open(Workspace.P28Base);
         var points = p28.Manifest.Ecus.Single(e => e.Id == "p07-lean").Open;
-        Assert.True(points.Count >= 6, $"the p07-lean entry lists {points.Count} open points");
+        Assert.True(points.Count >= 8, $"the p07-lean entry lists {points.Count} open points");
         Assert.DoesNotContain(points, p => p.Contains("does not change anything for this board yet", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(points, p => System.Text.RegularExpressions.Regex.IsMatch(p, @"\byet\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
         Assert.All(points, p => Assert.False(string.IsNullOrWhiteSpace(p)));
     }
 
