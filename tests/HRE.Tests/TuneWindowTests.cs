@@ -238,6 +238,79 @@ public sealed class TuneWindowTests : IDisposable {
         Assert.Equal(ListPage.Features, form.Tree.SelectedNode?.Tag);
     });
 
+    /// <summary>Lets the window handle what is waiting for it, a few times over, so that what a change posts to it has been done.</summary>
+    private static void Settle() {
+        for (var i = 0; i < 10; i++) Application.DoEvents();
+    }
+
+    private static ThemedRadioButton Radio(MainForm form, string text) =>
+        form.Page.Controls.OfType<Panel>().Single(p => p.AccessibleName == "Datalog protocol").Controls.OfType<ThemedRadioButton>().Single(r => r.Text == text);
+
+    [Fact]
+    public void ChangingAnOptionOrAFeatureReachesTheTuneOnceAndPuttingTheFocusBackBuildsNothingMore() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        form.Tree.SelectedNode = Entry(form, "Features");
+        var tune = form.CurrentTune!;
+        var changes = 0;
+        tune.TuneChanged += () => changes++;
+        var builds = gate.Started;
+
+        // An option is picked with the mouse or the keyboard: the page is made anew and the focus put back on the choice.
+        Radio(form, "Second routine").PerformClick();
+        PumpUntil(() => tune.Current.Options.ContainsKey("DATALOG_PROTOCOL") && !form.IsBuilding && tune.Shown!.Job.Tune.Equals(tune.Current));
+        Settle();
+        Assert.Equal("second", tune.Current.Options["DATALOG_PROTOCOL"]);
+        Assert.Equal(1, changes);
+        Assert.Equal(builds + 1, gate.Started);
+        Assert.Equal(["Second routine"], form.Page.Controls.OfType<Panel>().Single(p => p.AccessibleName == "Datalog protocol").Controls.OfType<ThemedRadioButton>().Where(r => r.Checked).Select(r => r.Text));
+
+        // A feature the same way: one change, one build, and the focus back on the box without anything else changing.
+        var box = form.Page.Controls.OfType<ThemedCheckBox>().Single(b => b.Text == "Feature X");
+        box.AccessibilityObject.DoDefaultAction();
+        PumpUntil(() => !tune.Current.Features.GetValueOrDefault("FEATURE_X", true) && !form.IsBuilding && tune.Shown!.Job.Tune.Equals(tune.Current));
+        Settle();
+        Assert.Equal(2, changes);
+        Assert.Equal(builds + 2, gate.Started);
+        Assert.Equal("second", tune.Current.Options["DATALOG_PROTOCOL"]);
+        var kept = form.Page.Controls.OfType<ThemedCheckBox>().Single(b => b.Text == "Feature X");
+        Assert.False(kept.Checked);
+        Assert.True(kept.Focused);
+    });
+
+    [Fact]
+    public void ARestoredFocusOnAChoiceThatIsNotChosenChangesNothingWhenABuildEnds() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        form.Tree.SelectedNode = Entry(form, "Features");
+        var tune = form.CurrentTune!;
+        var changes = 0;
+        tune.TuneChanged += () => changes++;
+
+        // The keyboard is on a choice that is not the chosen one, as it can be while the page is read with a screen reader.
+        Assert.True(form.Page.FocusNamed("Third routine"));
+        Settle();
+        Assert.Empty(tune.Current.Options);
+        var builds = gate.Started;
+
+        // Another ECU is picked: the ROM is built again, and when it ends the page is made anew and the focus put back where it was.
+        tune.PickEcu("b");
+        PumpUntil(() => !form.IsBuilding && tune.Shown!.EcuId == "b");
+        Settle();
+        Assert.Equal(builds + 1, gate.Started);
+        Assert.Equal(0, changes);
+        Assert.Empty(tune.Current.Options);
+        Assert.False(tune.IsDirty);
+        Assert.False(Radio(form, "Third routine").Checked);
+        Assert.True(Radio(form, "Factory").Checked);
+    });
+
     [Fact]
     public void LeavingAnUnsavedTuneAsksFirst() => AppShellTests.OnUiThread(() => {
         var (folder, _, context) = Setup();

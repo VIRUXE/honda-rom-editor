@@ -39,6 +39,8 @@ public static partial class Details {
         var (ecu, fit, written) = (s.Ecu, s.Fit, WrittenFor(s));
         var shown = s.Shown;
         var document = shown?.Document;
+        // With no ROM built there are no tables to call built for an ECU, and "fits" is not yet what has been shown.
+        var noRom = document is null;
         var blocks = new List<PageBlock>();
 
         if (!s.CanBuild) {
@@ -73,7 +75,9 @@ public static partial class Details {
 
         if (s.FirstEcuChoice) {
             blocks.Add(new PageBlock.Notice(Severity.Info, "Which ECU will this tune go into?",
-                $"It is built for the {written} for now. Pick the ECU at the top of the window; you can change it at any time."));
+                noRom
+                    ? "Pick the ECU at the top of the window; you can change it at any time."
+                    : $"It is built for the {written} for now. Pick the ECU at the top of the window; you can change it at any time."));
         }
 
         if (s.Age == BaseAge.Older) {
@@ -82,11 +86,17 @@ public static partial class Details {
         }
 
         var (heading, body) = fit.State switch {
-            FitState.Fits => ($"Fits the {ecu.Name}", "The program builds for this ECU and nothing is left open."),
-            FitState.FitsWithOpenPoints => ($"Fits the {ecu.Name}, with open points", "The program builds for this ECU, but some things are not handled yet. Each is listed under This tune on this ECU."),
-            _ => (CannotBuildHeading(ecu), $"The program has no build for this ECU yet, so no ROM is exported for it. The tune is shown as built for the {written}, and cannot be changed while this ECU is picked."),
+            FitState.Fits => ($"Fits the {ecu.Name}", noRom ? "The program is made for this ECU and nothing is left open." : "The program builds for this ECU and nothing is left open."),
+            FitState.FitsWithOpenPoints => ($"Fits the {ecu.Name}, with open points", noRom
+                ? "The program is made for this ECU, with open points. Each is listed under Open points."
+                : "The program builds for this ECU, but some things are not handled yet. Each is listed under Open points."),
+            _ => (CannotBuildHeading(ecu), noRom
+                ? "The program has no build for this ECU yet, so no ROM is exported for it."
+                : $"The program has no build for this ECU yet, so no ROM is exported for it. The tune is shown as built for the {written}, and cannot be changed while this ECU is picked."),
         };
-        blocks.Add(new PageBlock.Notice(FitSeverity(fit.State), heading, body));
+        // Nothing has been built to say it fits: the words still say so, but without the green of a ROM that does.
+        var severity = noRom && fit.State == FitState.Fits ? Severity.Info : FitSeverity(fit.State);
+        blocks.Add(new PageBlock.Notice(severity, heading, body));
 
         var about = new List<DetailRow> {
             new("ECU", ecu.Name),

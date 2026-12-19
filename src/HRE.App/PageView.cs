@@ -154,9 +154,10 @@ public sealed class PageView : Panel {
 
     /// <summary>
     /// Gives the keyboard focus to the control of the page with this accessible name: a check box
-    /// or a field by its name, a group of choices by the name of the group (its chosen choice). The
-    /// page is made anew when it is revised, so whoever revised it puts the focus back with this.
-    /// False when no control of that name can take the focus.
+    /// or a field by its name, a group of choices by the name of the group (its chosen choice, or
+    /// its first when none is chosen). The page is made anew when it is revised, so whoever revised
+    /// it puts the focus back with this. Putting the focus changes nothing: a choice that takes the
+    /// focus is not taken, and nothing is raised. False when no control of that name can take the focus.
     /// </summary>
     public bool FocusNamed(string accessibleName) {
         foreach (var control in Descendants(this)) {
@@ -166,10 +167,40 @@ public sealed class PageView : Panel {
                 ? control
                 : Descendants(control).Where(c => c.CanSelect).OrderBy(c => c is not RadioButton { Checked: true }).FirstOrDefault();
             if (target is null) continue;
-            target.Select();
+            SelectWithoutChoosing(target);
             return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// Selects a control as the keyboard does, except that a choice is not taken by it: a radio
+    /// button checks itself when focus reaches it without a mouse button, which for the page would
+    /// be a choice nobody made. The choice is made again by a press as usual once the focus is on it.
+    /// </summary>
+    private static void SelectWithoutChoosing(Control target) {
+        if (target is not RadioButton { AutoCheck: true } radio) {
+            target.Select();
+            return;
+        }
+        radio.AutoCheck = false;
+        try {
+            radio.Select();
+        } finally {
+            if (radio.Focused || !radio.IsHandleCreated) {
+                radio.AutoCheck = true;
+            } else {
+                // The window is not active: the focus, and the check that goes with it, come when it is. Press or arrival, whichever is first, is the end of it.
+                void Restore(object? sender, EventArgs e) {
+                    radio.Enter -= Restore;
+                    radio.MouseDown -= Restore;
+                    if (radio.IsHandleCreated) radio.BeginInvoke(() => radio.AutoCheck = true);
+                    else radio.AutoCheck = true;
+                }
+                radio.Enter += Restore;
+                radio.MouseDown += Restore;
+            }
+        }
     }
 
     private static IEnumerable<Control> Descendants(Control parent) {
@@ -534,10 +565,28 @@ public sealed class PageView : Panel {
         });
     }
 
+    /// <summary>
+    /// Raises an event of the page once the control that caused it has returned from its own
+    /// handler, so that whoever listens can revise the page without taking the control away under
+    /// its own feet. A page that is not on screen has nothing to wait for.
+    /// </summary>
+    private void Raise(Action raise) {
+        if (!IsHandleCreated) {
+            raise();
+            return;
+        }
+        BeginInvoke(() => {
+            if (!IsDisposed) raise();
+        });
+    }
+
     /// <summary>A feature of a tune's program: a check box that says what it is, and what it does under it.</summary>
     private void AddFeature(PageBlock.Feature block) {
         var box = new ThemedCheckBox { Text = block.Label, UseMnemonic = false, AccessibleName = block.Label, AccessibleDescription = block.Doc, Checked = block.On, Enabled = block.Enabled };
-        box.CheckedChanged += (_, _) => FeatureSwitched?.Invoke(block.Key, box.Checked);
+        box.CheckedChanged += (_, _) => {
+            var on = box.Checked;
+            Raise(() => FeatureSwitched?.Invoke(block.Key, on));
+        };
         Controls.Add(box);
         parts.Add((x, y, width) => {
             var size = box.GetPreferredSize(new Size(width, 0));
@@ -550,7 +599,7 @@ public sealed class PageView : Panel {
     /// <summary>An option of a tune's program: its name as a heading, a group of its choices, and what it does under them.</summary>
     private void AddChoice(PageBlock.Choice block) {
         AddHeading(block.Label);
-        var group = new Panel { AccessibleName = block.Label, AccessibleRole = AccessibleRole.Grouping, BackColor = DarkTheme.Background };
+        var group = new Panel { AccessibleName = block.Label, AccessibleDescription = block.Doc, AccessibleRole = AccessibleRole.Grouping, BackColor = DarkTheme.Background };
         var choices = new List<ThemedRadioButton>();
         foreach (var choice in block.Choices) {
             var radio = new ThemedRadioButton {
@@ -564,7 +613,7 @@ public sealed class PageView : Panel {
                 BackColor = DarkTheme.Background,
             };
             radio.CheckedChanged += (_, _) => {
-                if (radio.Checked) OptionChosen?.Invoke(block.Key, choice.Name);
+                if (radio.Checked) Raise(() => OptionChosen?.Invoke(block.Key, choice.Name));
             };
             group.Controls.Add(radio);
             choices.Add(radio);

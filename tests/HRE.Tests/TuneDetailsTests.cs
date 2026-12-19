@@ -21,7 +21,7 @@ public sealed partial class TuneDetailsTests : IDisposable {
     private const string Plain = "hre = 1\nbase = \"minibase\"\nbase_version = 2\n";
 
     /// <summary>Words that belong to the library and not to the window; the labels and docs a program gives itself are left out of the check.</summary>
-    [GeneratedRegex(@"(?i)\b(overlay|manifest|define|symbol|base program|assemble)")]
+    [GeneratedRegex(@"(?i)\b(overlay|manifest|define|symbol|base program|assembl)|\bbase\b")]
     private static partial Regex BannedWords();
 
     [GeneratedRegex(@"(?i)error|invalid|failed|exception")]
@@ -125,7 +125,7 @@ public sealed partial class TuneDetailsTests : IDisposable {
         var opening = Started(context, "b");
         Idle(opening);
         var open = Details.Tune(opening);
-        Assert.Equal(new PageBlock.Notice(Severity.Warning, "Fits the Board B, with open points", "The program builds for this ECU, but some things are not handled yet. Each is listed under This tune on this ECU."), Assert.Single(Notices(open.Blocks)));
+        Assert.Equal(new PageBlock.Notice(Severity.Warning, "Fits the Board B, with open points", "The program builds for this ECU, but some things are not handled yet. Each is listed under Open points."), Assert.Single(Notices(open.Blocks)));
         Assert.Equal("Fits, with open points", Row(open, "This tune on this ECU", "State"));
         Assert.Equal(["One input is not read yet."], Lines(open, "Open points"));
 
@@ -143,6 +143,58 @@ public sealed partial class TuneDetailsTests : IDisposable {
         Assert.Equal(Severity.Warning, Details.FitSeverity(FitState.FitsWithOpenPoints));
         Assert.Equal(Severity.Problem, Details.FitSeverity(FitState.CannotBuild));
         Assert.Equal(["Fits", "Fits, with open points", "Cannot be built yet"], Enum.GetValues<FitState>().Select(Details.FitWords));
+    });
+
+    [Fact]
+    public void WithNoRomBuiltThePageDoesNotSayItIsShownBuiltOrBuilds() => Isolated(() => {
+        var (folder, _, context) = Setup();
+        const string Pick = "Pick the ECU at the top of the window; you can change it at any time.";
+        var noImage = context with { Build = (_, _, _, _, _) => Task.FromResult(new BuildResult()) };
+        var thrown = context with { Build = Failing(new BuildToolException("rasm66k.exe ended with code 3")) };
+        var assembler = context with { Build = null };
+
+        // Whatever the reason there is no ROM: the assembler is missing, the build failed, or it gave no image.
+        foreach (var (why, made) in new[] { ("the assembler is missing", assembler), ("the build failed", thrown), ("the build gave no image", noImage) }) {
+            var fits = Started(made, "a");
+            Idle(fits);
+            Assert.Null(fits.Shown?.Document);
+            var page = Details.Tune(fits);
+            var fit = Assert.Single(Notices(page.Blocks), n => n.Heading == "Fits the Board A");
+            Assert.True(Severity.Info == fit.Severity, why);
+            Assert.Equal("The program is made for this ECU and nothing is left open.", fit.Body);
+            Assert.Equal("Fits", Row(page, "This tune on this ECU", "State"));
+
+            var open = Started(made, "b");
+            Idle(open);
+            var openFit = Assert.Single(Notices(Details.Tune(open).Blocks), n => n.Heading == "Fits the Board B, with open points");
+            Assert.Equal(new PageBlock.Notice(Severity.Warning, "Fits the Board B, with open points", "The program is made for this ECU, with open points. Each is listed under Open points."), openFit);
+
+            var cannot = Started(made, "c");
+            Idle(cannot);
+            var cannotFit = Assert.Single(Notices(Details.Tune(cannot).Blocks), n => n.Heading == "Cannot be built for the Board C yet");
+            Assert.Equal(new PageBlock.Notice(Severity.Problem, "Cannot be built for the Board C yet", "The program has no build for this ECU yet, so no ROM is exported for it."), cannotFit);
+
+            var first = Started(made, null);
+            Idle(first);
+            var ask = Assert.Single(Notices(Details.Tune(first).Blocks), n => n.Heading == "Which ECU will this tune go into?");
+            Assert.Equal(new PageBlock.Notice(Severity.Info, "Which ECU will this tune go into?", Pick), ask);
+        }
+
+        // The words of the page never claim a ROM that is not there.
+        var odd = Opened(FakeTuneBuilds.WriteTune(folder, "odd.hre", Plain + "\n[[edit]]\nsymbol = \"nosuch\"\noffset = 0\nvalue = 1\n"), context);
+        Idle(odd);
+        Assert.Null(odd.Shown!.Document);
+        Assert.Equal(Severity.Info, Assert.Single(Notices(Details.Tune(odd).Blocks), n => n.Heading == "Fits the Board A").Severity);
+
+        // While the first build is still going there is no ROM either.
+        var (_, gate, held) = Setup();
+        gate.Hold();
+        var building = Started(held, "a");
+        Assert.True(building.IsBuilding);
+        Assert.Equal(Severity.Info, Assert.Single(Notices(Details.Tune(building).Blocks), n => n.Heading == "Fits the Board A").Severity);
+        gate.Release();
+        Idle(building);
+        Assert.Equal(Severity.Good, Assert.Single(Notices(Details.Tune(building).Blocks), n => n.Heading == "Fits the Board A").Severity);
     });
 
     [Fact]
@@ -526,6 +578,9 @@ public sealed partial class TuneDetailsTests : IDisposable {
         Assert.Equal("Windows did not let this program write out.bin", ((PageBlock.Notice)Details.Problem(new ExportResult.Refused(ExportProblem.Denied, Path), session)[0]).Heading);
         Assert.Equal("That is not a file name Windows accepts", ((PageBlock.Notice)Details.Problem(new ExportResult.Refused(ExportProblem.BadName, Path), session)[0]).Heading);
         Assert.Equal("out.bin could not be written", ((PageBlock.Notice)Details.Problem(new ExportResult.Refused(ExportProblem.Unwritable, Path), session)[0]).Heading);
+        Assert.Equal("The file may be read-only, or in a folder you cannot change. Export under another name or in another folder.", ((PageBlock.Notice)Details.Problem(new ExportResult.Refused(ExportProblem.Denied, Path), session)[0]).Body);
+        Assert.Equal("Choose another name.", ((PageBlock.Notice)Details.Problem(new ExportResult.Refused(ExportProblem.BadName, Path), session)[0]).Body);
+        Assert.Equal("Windows gave the reason shown under the technical details. Try another name or another folder.", ((PageBlock.Notice)Details.Problem(new ExportResult.Refused(ExportProblem.Unwritable, Path), session)[0]).Body);
     });
 
     [Fact]
@@ -545,28 +600,39 @@ public sealed partial class TuneDetailsTests : IDisposable {
             foreach (var problem in Enum.GetValues<ExportProblem>()) pages.Add(($"{problem} on {ecu}", PlainText(Details.Problem(new ExportResult.Refused(problem, @"C:\roms\out.bin", "x"), session))));
         }
         var first = Started(context, null);
+        Idle(first);
         Add("the first page the very first time", Details.Tune(first));
         var older = Opened(FakeTuneBuilds.WriteTune(folder, "older.hre", "hre = 1\nbase = \"minibase\"\nbase_version = 1\n"), context);
+        Idle(older);
         Add("a tune of an older program", Details.Tune(older));
         var lacking = Opened(FakeTuneBuilds.WriteTune(folder, "lacking.hre", Plain + "\n[features]\nOLD = true\n"), context);
+        Idle(lacking);
         Add("a tune with settings the program lacks", Details.Tune(lacking));
         Add("the features with settings the program lacks", Details.Features(lacking));
         var odd = Opened(FakeTuneBuilds.WriteTune(folder, "odd.hre", Plain + "\n[[edit]]\nsymbol = \"nosuch\"\noffset = 0\nvalue = 1\n"), context);
+        Idle(odd);
         Add("a tune whose values do not fit", Details.Tune(odd));
         var none = Started(context with { Build = null });
+        Idle(none);
         Add("the first page without the assembler", Details.Tune(none));
         Add("the features without the assembler", Details.Features(none));
         foreach (var failure in new Exception[] { new BuildToolException("x"), new IOException("x"), new InvalidOperationException("x") }) {
-            Add($"a build that threw {failure.GetType().Name}", Details.Tune(Started(context with { Build = Failing(failure) })));
+            var failing = Started(context with { Build = Failing(failure) });
+            Idle(failing);
+            Add($"a build that threw {failure.GetType().Name}", Details.Tune(failing));
         }
-        Add("a build with no program", Details.Tune(Started(context with { Build = (_, _, _, _, _) => Task.FromResult(new BuildResult()) })));
+        var noProgram = Started(context with { Build = (_, _, _, _, _) => Task.FromResult(new BuildResult()) });
+        Idle(noProgram);
+        Add("a build with no program", Details.Tune(noProgram));
         foreach (var problem in Enum.GetValues<TuneOpenProblem>()) {
             pages.Add(($"{problem} on opening", PlainText(Details.Problem(new TuneOpenResult.Refused(problem, @"C:\tunes\odd.hre", "x", "x", "p99", "P99")))));
         }
-        foreach (var session in sessions) Idle(session);
         pages.Add(("the start page", PlainText(Details.Start([DefinitionPackTests.Mini()], [], [], context with { Errors = [new ProjectException(ProjectErrorKind.Format, "bad.toml", "missing")] }))));
 
-        foreach (var (what, text) in pages) AssertPlain(text, what);
+        foreach (var (what, text) in pages) {
+            AssertPlain(text, what);
+            Assert.True(!ProblemWords().IsMatch(text), $"{what} says error, invalid, failed or exception");
+        }
         Assert.Contains(pages, p => p.What.StartsWith("a build that threw", StringComparison.Ordinal) && p.Text.Length > 0);
     });
 
@@ -614,6 +680,14 @@ public sealed partial class TuneDetailsTests : IDisposable {
         return (form, view);
     }
 
+    private static ThemedRadioButton[] Radios(PageView view) =>
+        [.. view.Controls.OfType<Panel>().Single(p => p.AccessibleRole == AccessibleRole.Grouping).Controls.OfType<ThemedRadioButton>()];
+
+    /// <summary>Lets the window handle what was posted to it, such as the events a page raises once a control is done.</summary>
+    private static void Pump() {
+        for (var i = 0; i < 3; i++) Application.DoEvents();
+    }
+
     [Fact]
     public void AFeatureIsACheckBoxThatSaysWhatItDoes() => AppShellTests.OnUiThread(() => {
         var (form, view) = Shown();
@@ -637,8 +711,10 @@ public sealed partial class TuneDetailsTests : IDisposable {
         Assert.False(again.Checked);
         // What a screen reader does to a check box; a click and the space bar come to the same.
         again.AccessibilityObject.DoDefaultAction();
+        Pump();
         Assert.Equal([("FEATURE_X", true)], raised);
         again.AccessibilityObject.DoDefaultAction();
+        Pump();
         Assert.Equal([("FEATURE_X", true), ("FEATURE_X", false)], raised);
 
         // The space bar does what a click does: it is a standard check box, in the tab order.
@@ -658,6 +734,8 @@ public sealed partial class TuneDetailsTests : IDisposable {
         var choices = group.Controls.OfType<ThemedRadioButton>().ToArray();
         Assert.Equal(["Factory", "Second routine", "Third routine"], choices.Select(c => c.Text));
         Assert.Equal(["The routine the ROM came with.", "", ""], choices.Select(c => c.AccessibleDescription ?? ""));
+        // A screen reader reads what the option does when it reaches the group.
+        Assert.Equal("Which serial routine is used.", group.AccessibleDescription);
         Assert.Equal([true, false, false], choices.Select(c => c.Checked));
         Assert.All(choices, c => Assert.True(c.Enabled));
         // The name of the option is a heading above the group, and what it does stands under it.
@@ -668,12 +746,15 @@ public sealed partial class TuneDetailsTests : IDisposable {
         Assert.Empty(raised);
 
         choices[1].PerformClick();
+        Pump();
         Assert.Equal([("DATALOG_PROTOCOL", "second")], raised);
         Assert.Equal([false, true, false], choices.Select(c => c.Checked));
         // Taking the one that is already chosen is not a choice.
         choices[1].PerformClick();
+        Pump();
         Assert.Single(raised);
         choices[2].PerformClick();
+        Pump();
         Assert.Equal(("DATALOG_PROTOCOL", "third"), raised[^1]);
 
         // Shown again with the choice made, nothing is raised and the page says which is chosen.
@@ -739,5 +820,119 @@ public sealed partial class TuneDetailsTests : IDisposable {
         Assert.True(view.FocusNamed("Feature X"));
         Assert.Same(view.Controls.OfType<ThemedCheckBox>().Single(), form.ActiveControl);
         Assert.False(view.FocusNamed("Nothing of that name"));
+    });
+
+    [Fact]
+    public void PuttingTheFocusOnAChoiceThatIsNotChosenChangesNothing() => AppShellTests.OnUiThread(() => {
+        var (form, view) = Shown();
+        using var _ = form;
+        var raised = new List<string>();
+        view.FeatureSwitched += (key, on) => raised.Add($"{key} {on}");
+        view.OptionChosen += (key, choice) => raised.Add($"{key} {choice}");
+        view.Page = PageOf(FeatureX(), Protocol("second"));
+        var radios = view.Controls.OfType<Panel>().Single(p => p.AccessibleRole == AccessibleRole.Grouping).Controls.OfType<ThemedRadioButton>().ToArray();
+
+        // The choice itself, by its name: the focus is on it, and it is not taken.
+        Assert.True(view.FocusNamed("Third routine"));
+        Pump();
+        Assert.Same(radios[2], form.ActiveControl);
+        Assert.Equal([false, true, false], radios.Select(r => r.Checked));
+        Assert.Empty(raised);
+
+        // The feature, by its name, and the group again: nothing is switched or picked.
+        Assert.True(view.FocusNamed("Feature X"));
+        Assert.True(view.FocusNamed("Datalog protocol"));
+        Pump();
+        Assert.Equal([false, true, false], radios.Select(r => r.Checked));
+        Assert.True(view.Controls.OfType<ThemedCheckBox>().Single().Checked);
+        Assert.Empty(raised);
+    });
+
+    [Fact]
+    public void PuttingTheFocusOnAGroupWithNothingChosenChecksNothing() => AppShellTests.OnUiThread(() => {
+        var (form, view) = Shown();
+        using var _ = form;
+        var raised = new List<string>();
+        view.OptionChosen += (key, choice) => raised.Add($"{key} {choice}");
+        // A tune can set an option to something the program does not offer: no choice is then the chosen one.
+        view.Page = PageOf(Protocol("bogus"));
+        var radios = view.Controls.OfType<Panel>().Single(p => p.AccessibleRole == AccessibleRole.Grouping).Controls.OfType<ThemedRadioButton>().ToArray();
+        Assert.All(radios, r => Assert.False(r.Checked));
+
+        Assert.True(view.FocusNamed("Datalog protocol"));
+        Pump();
+        Assert.Same(radios[0], form.ActiveControl);
+        Assert.All(radios, r => Assert.False(r.Checked));
+        Assert.Empty(raised);
+    });
+
+    [Fact]
+    public void AControlThatWasFocusedByNameStillChangesWhenTheUserPressesIt() => AppShellTests.OnUiThread(() => {
+        var (form, view) = Shown();
+        using var _ = form;
+        var raised = new List<string>();
+        view.FeatureSwitched += (key, on) => raised.Add($"{key} {on}");
+        view.OptionChosen += (key, choice) => raised.Add($"{key} {choice}");
+        view.Page = PageOf(FeatureX(), Protocol("second"));
+        var radios = view.Controls.OfType<Panel>().Single(p => p.AccessibleRole == AccessibleRole.Grouping).Controls.OfType<ThemedRadioButton>().ToArray();
+
+        Assert.True(view.FocusNamed("Third routine"));
+        Pump();
+        Assert.Empty(raised);
+        radios[2].PerformClick();
+        Pump();
+        Assert.Equal(["DATALOG_PROTOCOL third"], raised);
+        Assert.Equal([false, false, true], radios.Select(r => r.Checked));
+
+        Assert.True(view.FocusNamed("Feature X"));
+        view.Controls.OfType<ThemedCheckBox>().Single().AccessibilityObject.DoDefaultAction();
+        Pump();
+        Assert.Equal(["DATALOG_PROTOCOL third", "FEATURE_X False"], raised);
+    });
+
+    [Fact]
+    public void ASwitchIsRaisedOnceTheControlIsDoneSoThatRevisingThePageCannotDisposeIt() => AppShellTests.OnUiThread(() => {
+        var (form, view) = Shown();
+        using var _ = form;
+        var seen = new List<(string What, bool Disposed)>();
+        view.FeatureSwitched += (key, _) => {
+            seen.Add((key, view.Controls.OfType<ThemedCheckBox>().Single().IsDisposed));
+            // What a window does with it: the page is made anew, and the box that raised this goes.
+            view.Revise(PageOf(FeatureX(on: false)));
+        };
+        view.OptionChosen += (key, choice) => {
+            seen.Add((choice, false));
+            view.Revise(PageOf(FeatureX(), Protocol(choice)));
+        };
+        view.Page = PageOf(FeatureX(), Protocol());
+        var box = view.Controls.OfType<ThemedCheckBox>().Single();
+        var radio = Radios(view).Single(r => r.Text == "Second routine");
+
+        box.AccessibilityObject.DoDefaultAction();
+        // Nothing is raised while the control is still handling its own change.
+        Assert.Empty(seen);
+        Assert.False(box.IsDisposed);
+        Pump();
+        Assert.Equal([("FEATURE_X", false)], seen);
+        Assert.True(box.IsDisposed);
+
+        radio.PerformClick();
+        Assert.Single(seen);
+        Pump();
+        Assert.Equal(("second", false), seen[^1]);
+    });
+
+    [Fact]
+    public void APageThatIsNotOnScreenRaisesAtOnce() => AppShellTests.OnUiThread(() => {
+        using var view = new PageView();
+        var raised = new List<string>();
+        view.FeatureSwitched += (key, on) => raised.Add($"{key} {on}");
+        view.OptionChosen += (key, choice) => raised.Add($"{key} {choice}");
+        view.Page = PageOf(FeatureX(), Protocol());
+        Assert.False(view.IsHandleCreated);
+
+        view.Controls.OfType<ThemedCheckBox>().Single().Checked = false;
+        Radios(view).Single(r => r.Text == "Third routine").Checked = true;
+        Assert.Equal(["FEATURE_X False", "DATALOG_PROTOCOL third"], raised);
     });
 }
