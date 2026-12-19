@@ -137,8 +137,10 @@ dotnet test HondaRomEditor.slnx
 dotnet run --project src/HRE.App
 ```
 
-Requires the **.NET 11 SDK**. Building a source project also needs the `rasm66k` assembler: put it
-on the `PATH`, next to the application, or point `HRE_RASM66K` at it. Tests that need it, the
+Requires the **.NET 11 SDK**. Building a tune into a ROM needs the
+[`rasm66k`](https://github.com/VIRUXE/rasm66k) assembler. The build fetches its release, checks it and
+puts it next to the application ([`build/Rasm66k.targets`](build/Rasm66k.targets)); `HRE_RASM66K`
+points at another copy. Tests that need it, the
 virtual ECU (`HRE_HONDAECU` points at `hondaecu-cli`), or files outside this repository, are
 skipped when those are missing.
 

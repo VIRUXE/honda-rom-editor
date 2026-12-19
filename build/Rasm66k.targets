@@ -1,0 +1,43 @@
+<Project>
+
+  <!--
+    Puts the rasm66k assembler next to the application, so that a tune can be built into a ROM on
+    a computer that has nothing else installed. The program is not kept in this repository: the
+    build fetches the release named here from github.com/VIRUXE/rasm66k, checks it against the
+    SHA-256 written below, and keeps it under obj/. Without a connection the build still passes,
+    says so, and the application then tells the user that it did not find the assembler.
+
+    To move to another release: change the version and the two checksums (the file SHA256SUMS of
+    that release).
+  -->
+  <PropertyGroup>
+    <Rasm66kVersion>0.1.0</Rasm66kVersion>
+    <Rasm66kArch>x86_64</Rasm66kArch>
+    <Rasm66kArch Condition="'$(RuntimeIdentifier)' == 'win-arm64'">arm64</Rasm66kArch>
+    <Rasm66kArch Condition="'$(RuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">arm64</Rasm66kArch>
+    <Rasm66kSha256 Condition="'$(Rasm66kArch)' == 'x86_64'">dc656731225aa5a45bff6931fa62c25c0d93753a22680af66899e6e3dfad06ec</Rasm66kSha256>
+    <Rasm66kSha256 Condition="'$(Rasm66kArch)' == 'arm64'">ec5d18fdb4c5ce8659f61cfc6af7e929c0f94f227d23e8e6010026bc436c0681</Rasm66kSha256>
+    <Rasm66kPack>rasm66k-v$(Rasm66kVersion)-windows-$(Rasm66kArch)</Rasm66kPack>
+    <Rasm66kFolder>$(MSBuildProjectDirectory)\$(BaseIntermediateOutputPath)rasm66k\</Rasm66kFolder>
+    <Rasm66kZip>$(Rasm66kFolder)$(Rasm66kPack).zip</Rasm66kZip>
+    <Rasm66kExe>$(Rasm66kFolder)$(Rasm66kPack)\rasm66k.exe</Rasm66kExe>
+  </PropertyGroup>
+
+  <Target Name="FetchRasm66k" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <DownloadFile Condition="!Exists('$(Rasm66kExe)')"
+                  SourceUrl="https://github.com/VIRUXE/rasm66k/releases/download/v$(Rasm66kVersion)/$(Rasm66kPack).zip"
+                  DestinationFolder="$(Rasm66kFolder)"
+                  ContinueOnError="true" />
+    <VerifyFileHash Condition="!Exists('$(Rasm66kExe)') And Exists('$(Rasm66kZip)')"
+                    File="$(Rasm66kZip)" Algorithm="SHA256" Hash="$(Rasm66kSha256)" />
+    <Unzip Condition="!Exists('$(Rasm66kExe)') And Exists('$(Rasm66kZip)')"
+           SourceFiles="$(Rasm66kZip)" DestinationFolder="$(Rasm66kFolder)" />
+    <Message Condition="!Exists('$(Rasm66kExe)')" Importance="high"
+             Text="rasm66k $(Rasm66kVersion) could not be fetched, so it is not placed next to the application. Tunes are not built into ROMs until rasm66k.exe is there." />
+    <ItemGroup Condition="Exists('$(Rasm66kExe)')">
+      <None Include="$(Rasm66kExe)" Link="rasm66k.exe" CopyToOutputDirectory="PreserveNewest" />
+      <None Include="$(Rasm66kFolder)$(Rasm66kPack)\LICENSE" Link="rasm66k-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+</Project>

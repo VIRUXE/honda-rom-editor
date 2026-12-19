@@ -31,4 +31,6 @@
     <None Include="..\..\ecus\**\*" Link="ecus\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <Import Project="..\..\build\Rasm66k.targets" />
+
 </Project>
