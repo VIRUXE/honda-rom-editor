@@ -72,8 +72,10 @@ public abstract record ExportResult {
     }
 }
 
-/// <summary>An ECU in the selector, and how the tune's program fits it.</summary>
-public sealed record EcuChoice(EcuDef Ecu, FitState State);
+/// <summary>An ECU in the selector, and how the tune's program fits it. Said as the selector shows it: name, state and whether it was run on a real engine computer.</summary>
+public sealed record EcuChoice(EcuDef Ecu, FitState State) {
+    public override string ToString() => Details.EcuItem(Ecu, State);
+}
 
 /// <summary>One build on screen. <see cref="Document"/> is null when the build gave no image.</summary>
 public sealed class TuneView {

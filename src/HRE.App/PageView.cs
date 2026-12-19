@@ -64,6 +64,12 @@ public sealed class PageView : Panel {
     /// <summary>The choice of keeping the notes in a file beside the ROM was ticked (true) or cleared.</summary>
     public event Action<bool>? NotesPlaceChanged;
 
+    /// <summary>The user switched a feature of a tune's program on (true) or off; the key says which. Not raised when the page is built.</summary>
+    public event Action<string, bool>? FeatureSwitched;
+
+    /// <summary>The user picked a choice of an option of a tune's program: the key of the option and the name of the choice. Not raised when the page is built.</summary>
+    public event Action<string, string>? OptionChosen;
+
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public DetailPage? Page {
         get => page;
@@ -147,6 +153,33 @@ public sealed class PageView : Panel {
     }
 
     /// <summary>
+    /// Gives the keyboard focus to the control of the page with this accessible name: a check box
+    /// or a field by its name, a group of choices by the name of the group (its chosen choice). The
+    /// page is made anew when it is revised, so whoever revised it puts the focus back with this.
+    /// False when no control of that name can take the focus.
+    /// </summary>
+    public bool FocusNamed(string accessibleName) {
+        foreach (var control in Descendants(this)) {
+            var name = control.AccessibleName is { Length: > 0 } given ? given : control.Text;
+            if (name != accessibleName) continue;
+            var target = control.CanSelect
+                ? control
+                : Descendants(control).Where(c => c.CanSelect).OrderBy(c => c is not RadioButton { Checked: true }).FirstOrDefault();
+            if (target is null) continue;
+            target.Select();
+            return true;
+        }
+        return false;
+    }
+
+    private static IEnumerable<Control> Descendants(Control parent) {
+        foreach (Control child in parent.Controls) {
+            yield return child;
+            foreach (var inner in Descendants(child)) yield return inner;
+        }
+    }
+
+    /// <summary>
     /// Shows the page again after what it describes changed. The view stays where it was scrolled
     /// to, and the table keeps its selection and the keyboard focus.
     /// </summary>
@@ -166,7 +199,7 @@ public sealed class PageView : Panel {
         var keptSwitch = Page?.Blocks.OfType<PageBlock.Switch>().FirstOrDefault() is { } flag && switchBox is { } check && ReferenceEquals(check.Document, flag.Document) && check.Def == flag.Def ? check : null;
         // So do the notes, with what is selected in them; the choice of where they are kept goes with them.
         var keptNotes = Page?.Blocks.OfType<PageBlock.Notes>().FirstOrDefault() is { } notesBlock && notesBox is { } written && ReferenceEquals(written.Document, notesBlock.Document) ? written : null;
-        var keptPlace = keptNotes is null ? null : notesPlace;
+        var keptPlace = keptNotes is null || Page!.Blocks.OfType<PageBlock.Notes>().First().SideFile is null ? null : notesPlace;
         // What the line under it said last stays too.
         var said = keptGrid is not null || keptSetting is not null || keptSwitch is not null ? note?.Text ?? "" : "";
         // The pictures of a table stay with its cells: the surface is as it was turned.
@@ -220,6 +253,12 @@ public sealed class PageView : Panel {
                         break;
                     case PageBlock.Notes notes:
                         AddNotes(notes);
+                        break;
+                    case PageBlock.Feature feature:
+                        AddFeature(feature);
+                        break;
+                    case PageBlock.Choice choice:
+                        AddChoice(choice);
                         break;
                 }
             }
@@ -474,10 +513,14 @@ public sealed class PageView : Panel {
             group.Controls.Add(choice);
             choices.Add(choice);
         }
+        AddChoiceGroup(group, choices);
+    }
+
+    /// <summary>A group of choices, one beside the other while they fit and one under the other where not.</summary>
+    private void AddChoiceGroup(Panel group, List<ThemedRadioButton> choices) {
         Controls.Add(group);
         Controls.SetChildIndex(group, Controls.Count - 1);
         parts.Add((x, y, width) => {
-            // One beside the other while they fit, one under the other where not.
             var (gap, left, top, rowHeight) = (Em(1.2f), 0, 0, 0);
             foreach (var choice in choices) {
                 var size = choice.GetPreferredSize(Size.Empty);
@@ -489,6 +532,45 @@ public sealed class PageView : Panel {
             group.SetBounds(x, y + Em(0.8f), width, top + rowHeight);
             return Em(0.8f) + group.Height;
         });
+    }
+
+    /// <summary>A feature of a tune's program: a check box that says what it is, and what it does under it.</summary>
+    private void AddFeature(PageBlock.Feature block) {
+        var box = new ThemedCheckBox { Text = block.Label, UseMnemonic = false, AccessibleName = block.Label, AccessibleDescription = block.Doc, Checked = block.On, Enabled = block.Enabled };
+        box.CheckedChanged += (_, _) => FeatureSwitched?.Invoke(block.Key, box.Checked);
+        Controls.Add(box);
+        parts.Add((x, y, width) => {
+            var size = box.GetPreferredSize(new Size(width, 0));
+            box.SetBounds(x, y + Em(1f), Math.Min(size.Width, width), size.Height);
+            return Em(1f) + box.Height;
+        });
+        if (block.Doc.Length > 0) AddText(block.Doc, null, DarkTheme.TextDim, 0.1f);
+    }
+
+    /// <summary>An option of a tune's program: its name as a heading, a group of its choices, and what it does under them.</summary>
+    private void AddChoice(PageBlock.Choice block) {
+        AddHeading(block.Label);
+        var group = new Panel { AccessibleName = block.Label, AccessibleRole = AccessibleRole.Grouping, BackColor = DarkTheme.Background };
+        var choices = new List<ThemedRadioButton>();
+        foreach (var choice in block.Choices) {
+            var radio = new ThemedRadioButton {
+                Text = choice.Label,
+                AutoSize = true,
+                UseMnemonic = false,
+                Checked = choice.Name == block.Chosen,
+                AccessibleDescription = choice.Doc,
+                Enabled = block.Enabled,
+                ForeColor = DarkTheme.Text,
+                BackColor = DarkTheme.Background,
+            };
+            radio.CheckedChanged += (_, _) => {
+                if (radio.Checked) OptionChosen?.Invoke(block.Key, choice.Name);
+            };
+            group.Controls.Add(radio);
+            choices.Add(radio);
+        }
+        AddChoiceGroup(group, choices);
+        if (block.Doc.Length > 0) AddText(block.Doc, null, DarkTheme.TextDim, 0.4f);
     }
 
     /// <summary>The pictures of the table on the page, top to bottom.</summary>
@@ -552,17 +634,20 @@ public sealed class PageView : Panel {
         if (notesBox is null) {
             notesBox = new NotesBox(block.Document);
             Controls.Add(notesBox);
-            notesPlace = new ThemedCheckBox { Text = "Keep the notes in a separate file beside the ROM file", UseMnemonic = false, Checked = block.Beside };
-            notesPlace.AccessibleName = notesPlace.Text;
-            notesPlace.CheckedChanged += (_, _) => {
-                NotesPlaceChanged?.Invoke(notesPlace.Checked);
-                Announced?.Invoke(notesPlace.Checked ? $"The notes will be kept in {Path.GetFileName(block.SideFile)} from the next save" : "The notes will be kept in the ROM file from the next save");
-            };
-            Controls.Add(notesPlace);
         }
-        var (box, place) = (notesBox, notesPlace!);
+        // Notes kept in a tune have no side file, and so no choice of where they are kept.
+        if (block.SideFile is { } sideFile && notesPlace is null) {
+            var created = notesPlace = new ThemedCheckBox { Text = "Keep the notes in a separate file beside the ROM file", UseMnemonic = false, Checked = block.Beside };
+            created.AccessibleName = created.Text;
+            created.CheckedChanged += (_, _) => {
+                NotesPlaceChanged?.Invoke(created.Checked);
+                Announced?.Invoke(created.Checked ? $"The notes will be kept in {Path.GetFileName(sideFile)} from the next save" : "The notes will be kept in the ROM file from the next save");
+            };
+            Controls.Add(created);
+        }
+        var (box, place) = (notesBox, notesPlace);
         box.ApplyTheme();
-        place.ApplyTheme();
+        place?.ApplyTheme();
         Controls.SetChildIndex(box, Controls.Count - 1);
         parts.Add((x, y, width) => {
             // Room to write in, with what is said under the field still in view; never less than a few lines.
@@ -571,6 +656,7 @@ public sealed class PageView : Panel {
             return Em(0.8f) + box.Height;
         });
         AddText(Details.NotesHelp, null, DarkTheme.TextDim, 0.4f);
+        if (place is null || block.SideFile is null) return;
         Controls.SetChildIndex(place, Controls.Count - 1);
         parts.Add((x, y, width) => {
             var size = place.GetPreferredSize(new Size(width, 0));

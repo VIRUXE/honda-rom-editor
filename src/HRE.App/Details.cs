@@ -8,7 +8,7 @@ namespace HRE.App;
 public enum Severity { Info, Good, Warning, Problem }
 
 /// <summary>What a button on a page does.</summary>
-public enum PageCommand { OpenFile, OpenRecent, OpenLink, SaveAs, Dismiss, StopSupportReminders }
+public enum PageCommand { OpenFile, OpenRecent, OpenLink, SaveAs, Dismiss, StopSupportReminders, NewTune, ExportRom }
 
 /// <summary>A button on a page. <see cref="Argument"/> is the file or the address the command works on.</summary>
 public sealed record PageAction(string Label, PageCommand Command, string? Argument = null, bool Primary = false);
@@ -44,9 +44,16 @@ public abstract record PageBlock {
 
     /// <summary>
     /// The notes of a ROM, to write in, and the choice of where they are kept: at the end of the
-    /// ROM file, or in <see cref="SideFile"/> beside it when <see cref="Beside"/> is ticked.
+    /// ROM file, or in <see cref="SideFile"/> beside it when <see cref="Beside"/> is ticked. A null
+    /// <see cref="SideFile"/> means the notes live in a tune: there is no choice to make.
     /// </summary>
-    public sealed record Notes(RomDocument Document, string SideFile, bool Beside) : PageBlock;
+    public sealed record Notes(RomDocument Document, string? SideFile, bool Beside) : PageBlock;
+
+    /// <summary>A feature of a tune's program, to switch on and off. <see cref="Doc"/> says what it does.</summary>
+    public sealed record Feature(string Key, string Label, string Doc, bool On, bool Enabled) : PageBlock;
+
+    /// <summary>An option of a tune's program: one of several <see cref="Choices"/>, <see cref="Chosen"/> being the name of the one picked.</summary>
+    public sealed record Choice(string Key, string Label, string Doc, IReadOnlyList<ChoiceDef> Choices, string Chosen, bool Enabled) : PageBlock;
 }
 
 /// <summary>What the page view shows: a title, a line under it and blocks.</summary>
@@ -57,7 +64,7 @@ public sealed record DetailPage(string Title, string Subtitle, IReadOnlyList<Pag
 /// before how it is stored; one word per thing; a problem says what happened and what to do;
 /// addresses, hashes and encodings go in technical sections.
 /// </summary>
-public static class Details {
+public static partial class Details {
     public const string SupportedRomsUrl = "https://github.com/VIRUXE/honda-rom-editor/wiki/Supported-ROMs";
 
     /// <summary>Where a tip can be left. The program is free; a tip buys nothing extra.</summary>
@@ -101,16 +108,21 @@ public static class Details {
     public const string SettingHelp = "Type a number and press Enter, or press the up and down arrow keys to raise and lower it a step.";
 
     /// <summary>What this version can and cannot do yet.</summary>
-    public const string EarlyVersion = "It opens ROM files, lets you change their tables and settings, and saves them with the checksum corrected. It cannot log the engine or work with an emulator yet.";
+    public const string EarlyVersion = "It opens ROM files and tunes, lets you change their tables and settings, saves ROM files with the checksum corrected, and builds the ROM of a tune for the ECU you pick. It cannot log the engine or work with an emulator yet.";
+
+    /// <summary>Where a problem with the program can be reported.</summary>
+    public const string ReportUrl = "https://github.com/VIRUXE/honda-rom-editor/issues";
 
     private static readonly CultureInfo Format = CultureInfo.InvariantCulture;
 
-    public static DetailPage Start(IReadOnlyList<DefinitionPack> packs, IReadOnlyList<ProjectException> packErrors, IReadOnlyList<string> recentFiles) {
+    public static DetailPage Start(IReadOnlyList<DefinitionPack> packs, IReadOnlyList<ProjectException> packErrors, IReadOnlyList<string> recentFiles, TuneContext? tunes = null) {
         var blocks = new List<PageBlock>();
         if (packs.Count == 0) {
             blocks.Add(new PageBlock.Notice(Severity.Problem, "The ROM descriptions are missing", "Without them no file can be opened. They belong in the folder named packs next to the program. Install the program again."));
         }
-        blocks.Add(new PageBlock.Actions([new PageAction("Open a file...", PageCommand.OpenFile, Primary: true)]));
+        var first = new List<PageAction> { new("Open a file...", PageCommand.OpenFile, Primary: true) };
+        if (tunes is { Bases.Count: > 0 }) first.Add(new("Start a new tune", PageCommand.NewTune));
+        blocks.Add(new PageBlock.Actions(first));
         blocks.Add(new PageBlock.Paragraph("Or drag a file from a folder and drop it anywhere in this window."));
         if (recentFiles.Count > 0) {
             blocks.Add(new PageBlock.Actions([.. recentFiles.Select(path => new PageAction(RecentLabel(path), PageCommand.OpenRecent, path))], "Recent files"));
@@ -121,6 +133,7 @@ public static class Details {
         blocks.Add(new PageBlock.Section("New here?", [
             new("", "A ROM is the program and the settings of an engine computer (ECU). It is read from the chip inside the ECU into a file, usually a .bin file of 32 KB."),
             new("", "Open such a file to see what it is and which fuel and ignition tables it holds."),
+            new("", "A tune is a .hre file that keeps your changes apart from the ECU. Honda ROM Editor builds its ROM for the ECU you pick."),
         ]));
         if (packs.Count > 0) blocks.Add(new PageBlock.Section("ROMs this version can open", [.. packs.Select(p => new DetailRow("", p.Name))]));
         if (packErrors.Count > 0) {
@@ -128,6 +141,12 @@ public static class Details {
                 packErrors.Count == 1 ? "1 ROM description could not be loaded" : $"{packErrors.Count} ROM descriptions could not be loaded",
                 "ROMs of that kind will not be recognised. The others open as usual."));
             blocks.Add(new PageBlock.Section("Descriptions that could not be loaded", [.. packErrors.Select(e => new DetailRow("", e.Message))], Technical: true));
+        }
+        if (tunes is { Errors.Count: > 0 }) {
+            blocks.Add(new PageBlock.Notice(Severity.Warning,
+                tunes.Errors.Count == 1 ? "1 tune program or ECU file could not be loaded" : $"{tunes.Errors.Count} tune programs or ECU files could not be loaded",
+                "Tunes made on it, or that ECU, cannot be used. Everything else works as usual."));
+            blocks.Add(new PageBlock.Section("Files that could not be loaded", [.. tunes.Errors.Select(e => new DetailRow("", e.Message))], Technical: true));
         }
         return new DetailPage("Honda ROM Editor", "See what is inside the ROM of a Honda engine computer.", blocks);
     }
