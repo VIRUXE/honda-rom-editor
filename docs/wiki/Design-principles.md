@@ -25,6 +25,9 @@ Someone tuning the engine computer of a Honda, from a file read from its chip. M
    | Steps (of a row or a column) | breakpoints |
    | Checksum, explained where it first appears as "a self-check built into the ROM" | |
    | Add-on, on or off | patch, applied |
+   | Program (that a tune is made on) | base |
+   | Changed value | edit, overlay entry |
+   | Build the ROM | assemble |
 
    The names the community uses for tables ("Fuel Map (Low Cam)") stay as they are: tutorials and forums use them. Each gets a description under it.
 3. Addresses, hexadecimal, hashes, byte counts of encodings, identifiers and chip names appear only in sections marked technical, which are shown with **View > Technical details** (Ctrl+T) or the button at the foot of a page.

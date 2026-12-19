@@ -31,30 +31,30 @@ open = [
 
 [[features]]
 key = "FEATURE_DTC_FREEZE_FRAME"
-label = "DTC freeze-frame capture"
+label = "Snapshot of the readings at the first trouble code"
 default = true
-doc = "Stock: on the first stored DTC the ECU snapshots sensor values into RAM 0x340–0x34F. Off: the routine is replaced by RT (the snapshot is never taken; the DTC itself is still stored)."
+doc = "On, as the factory program has it: when the first trouble code (DTC) is stored, the engine computer takes a snapshot of what its sensors read at that moment. Off: the snapshot is never taken; the trouble code itself is still stored."
 
 [[features]]
 key = "FEATURE_EVAP_PURGE"
-label = "EVAP purge control"
+label = "Fuel vapour purge valve control"
 default = true
-doc = "Stock: the ECU drives the purge-cut solenoid (believed to be output P0.1) once warm. Off: a 3-byte jump patch keeps it on the cold/cranking path. The output pin and polarity are inferred from the code, not verified on hardware."
+doc = "On, as the factory program has it: once the engine is warm, the engine computer works the valve that lets fuel vapour from the tank into the engine. Off: the valve is handled as it is when the engine is cold or cranking. Which output drives the valve, and how, was worked out from the program and has not been checked on real hardware."
 
 [[options]]
 key = "DATALOG_PROTOCOL"
 label = "Datalog protocol"
 default = "stock"
-doc = "Which serial routine is assembled into the ROM, and so which logger can read it."
+doc = "Which of two ways of talking to a logger is built into the ROM, and so which logger can read it."
 
 [[options.choices]]
 name = "stock"
 value = 0
 label = "Factory"
-doc = "The routine the ROM came with: the dealer tester's protocol, 9470 baud on one wire."
+doc = "The way the ROM came with: the one the dealer's tester uses, 9470 baud on one wire."
 
 [[options.choices]]
 name = "hre-stream"
 value = 1
 label = "HRE stream"
-doc = "Frames with a sequence number, the ECU's time and a check, 38400 baud on two wires. All values of a frame are copied in one go."
+doc = "The readings are sent in frames, each with a sequence number, the engine computer's time and a check, at 38400 baud on two wires. All the readings of a frame are copied in one go."

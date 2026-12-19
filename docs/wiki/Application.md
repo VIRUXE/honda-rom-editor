@@ -4,21 +4,21 @@ The editor is one window: a menu bar, a list of what the open ROM holds, a page 
 
 ![The main window with a fuel map selected: its cells first, in colours from blue for the smallest value to red for the largest; beside them the table as a surface and as a graph; under them the keys, what the table is and how to read it](https://raw.githubusercontent.com/VIRUXE/honda-rom-editor/main/docs/assets/shell.png)
 
-Run it with `dotnet run --project src/HRE.App`, or start `HondaRomEditor.exe`. A ROM file given on the command line is opened.
+Run it with `dotnet run --project src/HRE.App`, or start `HondaRomEditor.exe`. A ROM file or a tune given on the command line is opened.
 
-> Early version. It opens ROM files, lets you change their tables and settings, and saves them with the checksum corrected. It cannot log the engine or work with an emulator yet.
+> Early version. It opens ROM files and tunes, lets you change their tables and settings, saves ROM files with the checksum corrected, and builds the ROM of a tune for the ECU you pick. It cannot log the engine or work with an emulator yet.
 
 ## Starting
 
 ![The start page: a button to open a file, the note about this early version, what a ROM is, which ROMs can be opened](https://raw.githubusercontent.com/VIRUXE/honda-rom-editor/main/docs/assets/start.png)
 
-With no file open the page has the whole window. It offers, top to bottom: the button **Open a file...**, which has the keyboard focus; the files opened lately; what this version cannot do yet; what a ROM is; and the kinds of ROM this version can open.
+With no file open the page has the whole window. It offers, top to bottom: the button **Open a file...**, which has the keyboard focus, and beside it **Start a new tune**; the files opened lately; what this version cannot do yet; what a ROM is; and the kinds of ROM this version can open.
 
 ## Opening a file
 
-Three ways lead to the same thing: **File > Open...** (Ctrl+O) or the button on the start page; dropping a file anywhere on the window; **File > Recent files** or the list on the start page.
+A tune (a `.hre` file) opens like a ROM, and the window then works on the tune; see [Tunes](#tunes). Three ways lead to the same thing: **File > Open...** (Ctrl+O) or the button on the start page; dropping a file anywhere on the window; **File > Recent files** or the list on the start page.
 
-The program finds out by itself what kind of ROM the file is (see [[Supported ROMs]]). It is never asked of the user.
+The program finds out by itself what kind of file it is, and what kind of ROM (see [[Supported ROMs]]). It is never asked of the user.
 
 A file that is not opened leaves the window as it was and is explained above the page, with a button for the way on:
 
@@ -152,6 +152,8 @@ While a number is being typed into a cell, or in the notes, Ctrl+Z takes back th
 
 While there are changes that are not saved, the title bar says "(changes not saved)" after the name of the file and the status bar says "Changes not saved".
 
+A tune is saved the same way, to its `.hre` file, with the kept copy named `<name>.hre.bak`; a new tune asks for a name. The checksum does not come into it: a tune holds no ROM. **File > Export ROM...** (Ctrl+Shift+E) writes the ROM of the open tune, built for the ECU picked and with its checksum corrected, to a `.bin` file; a file that is there is replaced and no copy is kept, because the file dialog asked. See [[Tunes]].
+
 A file that cannot be written is explained above the page, with the button **Save as...**; the changes stay in the window:
 
 | What is wrong | What the window says |
@@ -162,6 +164,10 @@ A file that cannot be written is explained above the page, with the button **Sav
 | Anything else | "... could not be saved", with what Windows said in the technical details |
 
 Closing the file, opening another one and closing the window ask first when there are changes that are not saved: "Save the changes to ...?", with **Save**, **Don't save** and **Cancel**. Enter saves, Esc goes back to the ROM. When the save does not go through, the ROM stays open. This is the only question the program asks.
+
+## Tunes
+
+A tune is the changes you made, kept apart from the ECU it will run in, in a `.hre` file. **File > New tune** (Ctrl+N), or **Start a new tune** on the start page, starts one; **File > Open...** opens one. While a tune is open, a bar under the menu shows the file name and the ECU list (Alt+U), with whether the tune fits the ECU picked, in words, a symbol and a colour. The list has **Features** and **Notes** besides the tables, and **File > Export ROM...** (Ctrl+Shift+E) writes the ROM built for the ECU picked. How a tune is kept, what each state means and what is not in yet is on the page [[Tunes]].
 
 ## Technical details
 
@@ -179,10 +185,13 @@ Every value on a page is a field that can be reached with Tab, selected and copi
 |---|---|
 | Alt, then the underlined letter | Opens a menu; every command has a letter |
 | Ctrl+O, Ctrl+W | Open a file, close it |
+| Ctrl+N | New tune |
 | Ctrl+S, Ctrl+Shift+S | Save; save as another file |
+| Ctrl+Shift+E | Export the ROM of the open tune |
+| Alt+U | Moves to the ECU list of an open tune |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+E | Change the selected cells of a table: set, add or percent |
-| F6, Shift+F6 | Moves between the list and the page |
+| F6, Shift+F6 | Moves between the list and the page; with a tune open, the ECU list too |
 | Tab, Shift+Tab | Moves through the cells, the pictures, the fields and the buttons of the page, and to the divider, which the arrow keys move |
 | Page Up, Page Down, Ctrl+Home, Ctrl+End | Scroll the page. In the cells of a table Page Up and Page Down raise and lower the selected cells by the larger step, and Ctrl+Home and Ctrl+End move between cells |
 | Arrow keys, Shift, a number, Enter, Esc, F2, +, -, Page Up, Page Down, Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+E, Ctrl+I, Ctrl+M | In the cells of a table: see [The cells of a table](#the-cells-of-a-table) |
@@ -202,12 +211,12 @@ While a command is highlighted in a menu, the status bar says what it does.
 |---|---|
 | File | The name of the open file; the full path when pointed at. "No file open" otherwise |
 | Changes | "Changes not saved", while there are any |
-| Kind of ROM | What the file was recognised as |
+| Kind of ROM | What the file was recognised as; for a tune, the program it is made on ("P28-230 program") |
 | Checksum | "Checksum correct", "Checksum wrong" or "No checksum" (some kinds of ROM have none), with a symbol and a colour that say the same. It is the checksum of the file, as it was opened or last saved: changing a table does not make it wrong, and saving makes it correct |
 
 ## What is remembered
 
-The place and size of the window, the width of the list, the text size, whether technical details are shown, whether notes are kept in a file beside the ROM, and the eight files opened last. They are kept in `%AppData%\HondaRomEditor\settings.json`; deleting the file brings the defaults back. A place that is no longer on any screen is not restored.
+The place and size of the window, the width of the list, the text size, whether technical details are shown, whether notes are kept in a file beside the ROM, and the eight files opened last, ROMs and tunes. The ECU of each tune file, and the ECU picked last, are remembered too: a tune that was opened before comes back on its ECU, and a tune with none remembered starts on the one picked last. They are kept in `%AppData%\HondaRomEditor\settings.json`; deleting the file brings the defaults back. A place that is no longer on any screen is not restored.
 
 ## Windows contrast themes
 

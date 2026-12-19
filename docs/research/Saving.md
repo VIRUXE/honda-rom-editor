@@ -51,3 +51,15 @@ The question is a window of the editor, not `MessageBox` or `TaskDialog`, which 
 ## Ctrl+Z while a number is typed
 
 Menu shortcuts are handled before the focused control sees the key, so Ctrl+Z would undo the last change to the ROM while the user is correcting a number in a cell. The Undo command therefore hands the key to the cell's text field while a cell is being edited (`TextBox.Undo`), and Redo does nothing then.
+
+## Saving a tune
+
+A tune is a small text file, so it is saved the same way as a ROM, with these differences (`TuneSession.Save`):
+
+1. The text of the tune goes to `<name>.hre.tmp` in the same folder, and `File.Replace` (or `File.Move`, when the file is new) puts it in the place of the file in one step. The first time a file is replaced, the file as it was is kept as `<name>.hre.bak`; a copy that is already there is never overwritten. A refused step deletes the temporary file and leaves the tune in the window as it was.
+2. The tune takes the version of its program on saving (`base_version`), so a tune made on an older version of the program is saved as made on the current one. The tune says so when it is opened.
+3. The notes are written with plain line endings (`\n`), whatever the text field held, so the same tune gives the same file on every machine.
+4. There is no checksum: a tune holds no ROM, only what differs from the program.
+5. Saving does not end the undo list, and picking an ECU is not a change, so it is neither saved nor asked about. The ECU picked is remembered by the editor, for the tune's file, in its settings.
+
+**File > Export ROM...** (`TuneSession.Export`) writes the ROM on screen, with its checksum corrected, through the same kind of temporary file. A file that is there is replaced, and no copy of it is kept: the file dialog already asked. It is refused, with the reason told on the page, for an ECU the program cannot be built for, while the ROM is still being built, for a name Windows does not accept, and for a file another program holds or the user may not write.
