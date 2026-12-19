@@ -20,7 +20,7 @@ open = [
     "The oxygen sensor the program uses for closed loop is read from a board input whose wiring on this board is not known. Closed loop and oxygen sensor readings may be wrong, so watch the fuel trim on a bench first.",
     "The factory program pulses one more output of the main processor, and what that output drives on this board is not known. This build does not pulse it. Whatever it drives will not work with this build.",
     "The output a P28 uses for the oxygen sensor heater is switched the P28 way, not the way the factory P07 program switches it. Whether it drives the heater on this board is not known. If the oxygen sensor is slow to start reading after a cold start, this is the likely reason.",
-    "One output the factory program switches while driving is held off by this build. On this car it may be the upshift lamp, so that lamp may stay dark.",
+    "One output the factory program switches while driving is held at one level by this build. On this car it may be the upshift lamp, so that lamp may stay dark or stay lit.",
     "One input on the board decides whether the program behaves as for an automatic gearbox. Its level on this board is not known; if the car behaves as an automatic, this input is the likely reason.",
     "Knock control is off in this program and the editor offers no switch for it. If a later version adds one, it must stay off on this board: the program would read the power steering switch as the knock board's signal.",
     "With the factory datalog protocol the ECU may answer at a different speed or not at all on this board, because that choice is read from a board input used differently here. The HRE stream is not affected.",
