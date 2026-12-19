@@ -35,16 +35,19 @@ public static class TuneBuilder {
         var imagePath = Path.Combine(buildDirectory, romBase.Id + ".bin");
         var assembledPath = imagePath + ".asm";
         var mapPath = Path.Combine(buildDirectory, romBase.Id + ".map.json");
+        // Whatever an earlier build left here is not this build's: after a failure the folder holds no image.
+        File.Delete(imagePath);
+        File.Delete(mapPath);
 
         AssembleResult assembly;
         try {
             assembly = await assembler.AssembleAsync(romBase.EntryPath, assembledPath, mapPath, defines, manifest.RomSize, cancel);
         } catch {
-            File.Delete(assembledPath);
+            TryDelete(assembledPath);
             throw;
         }
         if (!assembly.Succeeded) {
-            File.Delete(assembledPath);
+            TryDelete(assembledPath);
             return new BuildResult { Diagnostics = assembly.Diagnostics, Problems = lacking };
         }
 
@@ -52,7 +55,7 @@ public static class TuneBuilder {
         try {
             assembled = RomImage.Load(assembledPath);
         } finally {
-            File.Delete(assembledPath);
+            TryDelete(assembledPath);
         }
         var map = SymbolMap.FromJson(await File.ReadAllTextAsync(mapPath, cancel));
         var (defs, resolveProblems) = ParamDefinitions.Resolve(romBase.Definitions, map);
@@ -68,6 +71,15 @@ public static class TuneBuilder {
         }
         image.Save(imagePath);
         return result with { Image = image };
+    }
+
+    /// <summary>Deletes the intermediate file; a failure to do so must not hide the error that made it unneeded.</summary>
+    private static void TryDelete(string path) {
+        try {
+            File.Delete(path);
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+            // The leftover is only a temporary file.
+        }
     }
 
     /// <summary>What the tune sets that the base has no feature or option for: features first, then options, each in key order.</summary>

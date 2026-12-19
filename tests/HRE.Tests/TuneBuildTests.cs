@@ -111,18 +111,63 @@ public class TuneBuildTests {
         Assert.True(Checksum.IsValid(built.Image!));
     }
 
+    /// <summary>Everything a tune holds, as the text of its file: a copy by value, to compare after a build.</summary>
+    private static string Contents(Tune tune) => TuneFile.Render(tune);
+
     [AssemblerFact]
     public async Task AnEditOnAMissingSymbolFailsWithTheReason() {
         var romBase = RomBase.Open(MiniBasePath);
         var tune = Untouched(romBase) with { Overlay = new Overlay([new OverlayEdit("no_such_symbol", 0, 1)]) };
-        var before = tune with { };
+        var before = Contents(tune);
         var result = await TuneBuilder.BuildAsync(romBase, tune, "a", Tools.Assembler!, NewFolder("missing_symbol"));
         Assert.False(result.Succeeded);
         Assert.Null(result.Image);
         Assert.Contains(result.Problems, p => p.Contains("no_such_symbol"));
         Assert.NotNull(result.Assembled);
-        Assert.Equal(before, tune);
-        Assert.Equal(before.Overlay.Edits, tune.Overlay.Edits);
+        Assert.Equal(before, Contents(tune));
+    }
+
+    [AssemblerFact]
+    public async Task AnEditPastTheEndOfTheRomFailsWithTheReason() {
+        var romBase = RomBase.Open(MiniBasePath);
+        var tune = Untouched(romBase) with { Overlay = new Overlay([new OverlayEdit("rev_limit", 0x8000, 1)]) };
+        var before = Contents(tune);
+        var result = await TuneBuilder.BuildAsync(romBase, tune, "a", Tools.Assembler!, NewFolder("past_the_end"));
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Image);
+        Assert.Contains(result.Problems, p => p.Contains("rev_limit"));
+        Assert.NotNull(result.Assembled);
+        Assert.Equal(before, Contents(tune));
+    }
+
+    [AssemblerFact]
+    public async Task AFailedBuildLeavesNoOlderRomBehind() {
+        var romBase = RomBase.Open(MiniBasePath);
+        var folder = NewFolder("no_older_rom");
+        var image = Path.Combine(folder, romBase.Id + ".bin");
+        await Build(romBase, Untouched(romBase), "a", folder);
+        Assert.True(File.Exists(image));
+
+        var badEdit = Untouched(romBase) with { Overlay = new Overlay([new OverlayEdit("no_such_symbol", 0, 1)]) };
+        var failedOverlay = await TuneBuilder.BuildAsync(romBase, badEdit, "b", Tools.Assembler!, folder);
+        Assert.Null(failedOverlay.Image);
+        Assert.False(File.Exists(image));
+
+        await Build(romBase, Untouched(romBase), "a", folder);
+        Assert.True(File.Exists(image));
+
+        // A source that stops assembling: the same copy of the base with a broken line added.
+        var source = NewFolder("no_older_rom_source");
+        BuildTests.CopyDirectory(MiniBasePath, source);
+        var copy = RomBase.Open(source);
+        var out2 = Path.Combine(source, "out");
+        await Build(copy, Untouched(copy), "a", out2);
+        Assert.True(File.Exists(Path.Combine(out2, copy.Id + ".bin")));
+        File.AppendAllText(Path.Combine(source, "main.asm"), "\n                FOO BAR\n");
+        var failedSource = await TuneBuilder.BuildAsync(RomBase.Open(source), Untouched(copy), "a", Tools.Assembler!, out2);
+        Assert.Null(failedSource.Image);
+        Assert.False(File.Exists(Path.Combine(out2, copy.Id + ".bin")));
+        Assert.False(File.Exists(Path.Combine(out2, copy.Id + ".map.json")));
     }
 
     [AssemblerFact]
