@@ -41,6 +41,14 @@ public class EcuTests {
         Assert.Throws<HreFormatException>(() => Ecus.Parse($"id = \"{id}\"\nname = \"A\"\ndoc = \"d\"\ntested = false\n"));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("doc = \"  \"\n")]
+    public void AnEcuSaysWhatItIs(string docLine) {
+        var e = Assert.Throws<HreFormatException>(() => Ecus.Parse("id = \"a\"\nname = \"A\"\ntested = false\n" + docLine));
+        Assert.Contains("doc", e.Message);
+    }
+
     [Fact]
     public void ARepeatedIdIsReportedNotFatal() {
         var dir = Directory.CreateTempSubdirectory("hre-ecu-").FullName;

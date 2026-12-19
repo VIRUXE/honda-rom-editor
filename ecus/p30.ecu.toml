@@ -1,4 +1,5 @@
 id = "p30"
 name = "P30"
+doc = "The code on the case label reads 37820-P30."
 tested = false
 differs = ["Not studied yet: what differs from the P28 board is not written down."]

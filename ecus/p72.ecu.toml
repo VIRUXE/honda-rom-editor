@@ -1,4 +1,5 @@
 id = "p72"
 name = "P72"
+doc = "The code on the case label reads 37820-P72."
 tested = false
 differs = ["Has a knock sensor and intake runner control, which this program does not drive yet."]

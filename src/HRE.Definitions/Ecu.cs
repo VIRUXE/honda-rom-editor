@@ -21,7 +21,8 @@ public static class Ecus {
         }
         var name = TomlReader.String(root, "name");
         if (string.IsNullOrWhiteSpace(name)) throw new HreFormatException("`name` must not be empty");
-        var doc = TomlReader.String(root, "doc", "");
+        var doc = TomlReader.String(root, "doc");
+        if (string.IsNullOrWhiteSpace(doc)) throw new HreFormatException("`doc` must not be empty");
         var tested = TomlReader.Bool(root, "tested");
         var testedBy = TomlReader.OptionalString(root, "tested_by");
         if (tested && string.IsNullOrWhiteSpace(testedBy)) throw new HreFormatException("`tested` is true, so `tested_by` must say who tested it");
