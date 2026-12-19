@@ -155,9 +155,9 @@ value = 141
 - There is one ECU per code on the case label, as issue 141 has the tuner pick it, and two
   where one code was sold with two different boards (the P07). ECUs that need no different
   code build the same ROM. The builds for ECUs other than `p28` and `p07-lean` come with issue 141.
-- A base says which ECUs it builds for with an option whose key is `ECU`, the same way it
-  says which datalog protocols it has. Its choices are named by ECU id. The source tests
-  `IF ECU == n`.
+- A base says which ECUs it builds for in its `project.toml`, one `[[ecus]]` entry each: the
+  ECU's `id`, the `value` that stands for it in the source, and the points still `open`. The
+  first entry is the ECU the base was written for. The source tests `IF ECU == n`.
 - The ECU is not written into the `.hre`. The window has an ECU selector, always visible next
   to the file name, listing the ECUs the base builds for. The editor remembers in its own
   settings which ECU each tune file was last used with, and starts a tune it has not seen with
@@ -175,8 +175,8 @@ value = 141
   this ECU" that says one of three things:
   - *Fits.* The base builds for this ECU and nothing is open.
   - *Fits, with open points.* The base builds for it, but something is not handled yet. Each
-    point is listed in plain words: a difference of the board the build does not cover (from
-    the base's `project.toml`, per ECU: `open = ["..."]`), or a feature or option the tune has
+    point is listed in plain words: a difference of the board the build does not cover (the
+    `open` points of the base's entry for that ECU), or a feature or option the tune has
     switched on that this ECU's build lacks.
   - *Cannot be built yet.* The base has no build for this ECU. The page says so, lists what is
     known to differ on that board (the ECU file's `differs`, plain words), and shows the tune
