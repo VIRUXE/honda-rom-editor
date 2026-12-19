@@ -1,0 +1,4 @@
+id = "p30"
+name = "P30"
+tested = false
+differs = ["Not studied yet: what differs from the P28 board is not written down."]

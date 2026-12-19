@@ -1,0 +1,17 @@
+id = "p07-lean"
+name = "P07 / P1G (lean burn, two processors)"
+doc = "Board 02D01560. It has a second processor (M66201) next to the main one, for the factory wideband sensor. A P07 without the second processor is a P28 for this purpose, so pick P28 for it."
+tested = false
+notices = [
+    "An external wideband goes on pin D12. Pin D14 belongs to the second processor and cannot be read.",
+    "The factory lean-burn mode is not part of this program.",
+]
+differs = [
+    "The starter signal is read from pin P4.0 instead of the input buffer.",
+    "The VTEC pressure switch is read from a different input bit of the extra port chip.",
+    "The A/C request is read from a different input bit of the extra port chip.",
+    "Two further inputs are read from different input bits.",
+    "The crank phase output leaves through the extra port chip instead of pin P4.0.",
+    "Two output ports start with different values (FBh and C8h instead of EBh and 44h).",
+    "D10 (the electrical load) is read on analog channel 5 instead of through the analog multiplexer.",
+]
