@@ -7,6 +7,19 @@ public static class BuildFolders {
     /// <summary>A folder of its own inside <paramref name="root"/>; it is not created, the builder does that.</summary>
     public static string NewFolder(string root) => Path.Combine(root, Guid.NewGuid().ToString("N"));
 
+    /// <summary>
+    /// Marks the folder as in use now, so that <see cref="CleanUp"/> at the start of another copy
+    /// of the program leaves it, however long ago it was made. Does nothing when the folder is not
+    /// there yet: the builder makes it, new. Never throws.
+    /// </summary>
+    public static void Touch(string folder) {
+        try {
+            if (Directory.Exists(folder)) Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow);
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException) {
+            // Only a later clean-up could suffer, and only after a day.
+        }
+    }
+
     /// <summary>Deletes the folder and everything in it. Never throws; a file held open is left.</summary>
     public static void Delete(string folder) {
         try {

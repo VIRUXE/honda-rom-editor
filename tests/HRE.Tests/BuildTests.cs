@@ -67,6 +67,31 @@ public class DiagnosticsTests {
             Directory.Delete(folder, true);
         }
     }
+
+    /// <summary>
+    /// A stand-in for the assembler that never ends and holds a file open while it runs (a command
+    /// script that loops inside the command interpreter itself, so no other program holds it). Once
+    /// a cancelled run has returned, the file can be deleted at once: the program was waited for.
+    /// </summary>
+    [Fact]
+    public async Task ACancelledRunReturnsOnlyOnceTheAssemblerHasLetGoOfItsFiles() {
+        if (!OperatingSystem.IsWindows()) return;
+        var folder = Directory.CreateTempSubdirectory("hre_cancel_").FullName;
+        try {
+            var held = Path.Combine(folder, "held.txt");
+            var script = Path.Combine(folder, "never-ends.cmd");
+            File.WriteAllText(script, "@(for /l %%i in (0,0,1) do @cd .) >\"%~dp0held.txt\"\r\n");
+            using var cancel = new CancellationTokenSource();
+            var run = new Rasm66kTool(script).AssembleAsync(Path.Combine(folder, "main.asm"), Path.Combine(folder, "out.bin"), Path.Combine(folder, "out.map.json"), new Dictionary<string, long>(), 0x8000, cancel.Token);
+            Assert.True(SpinWait.SpinUntil(() => File.Exists(held), TimeSpan.FromSeconds(10)), "the stand-in did not start");
+            await cancel.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
+            File.Delete(held);
+            Assert.False(File.Exists(held));
+        } finally {
+            TempFolders.Delete(folder);
+        }
+    }
 }
 
 [Trait("Category", "Tools")]

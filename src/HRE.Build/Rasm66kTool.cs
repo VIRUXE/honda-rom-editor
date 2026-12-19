@@ -22,6 +22,9 @@ public sealed class BuildToolException(string message, Exception? inner = null) 
 public sealed partial class Rasm66kTool(string executablePath) {
     public string ExecutablePath { get; } = executablePath;
 
+    /// <summary>How long a cancelled run is waited for after it was told to stop.</summary>
+    private static readonly TimeSpan KillPatience = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// Finds the assembler: <c>HRE_RASM66K</c>, then next to the application, then the PATH.
     /// Null when it is nowhere to be found.
@@ -82,6 +85,15 @@ public sealed partial class Rasm66kTool(string executablePath) {
             await process.WaitForExitAsync(cancel);
         } catch (OperationCanceledException) {
             try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            // Until it has gone it may hold the files it was writing, and the caller may be about
+            // to delete their folder. A process that will not go is left after a few seconds.
+            using (var patience = new CancellationTokenSource(KillPatience)) {
+                try {
+                    await process.WaitForExitAsync(patience.Token);
+                } catch (Exception e) when (e is OperationCanceledException or InvalidOperationException) {
+                    // Given up on, or never really started: nothing more to wait for.
+                }
+            }
             throw;
         }
         return (process.ExitCode, await stdout, await stderr);

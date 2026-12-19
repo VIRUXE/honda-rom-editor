@@ -21,6 +21,8 @@ public sealed class RomDocument(RomImage image, string notes = "") {
     /// <summary>
     /// When true the image cannot change: <see cref="Apply"/> changes nothing and returns false, so
     /// there is never a step to undo or redo. The notes can still be changed with <see cref="SetNotes"/>.
+    /// The checksum corrected on saving still takes the place of the image (<see cref="MarkSaved"/>):
+    /// that is what was written, not a change by the user.
     /// </summary>
     public bool IsReadOnly { get; init; }
 

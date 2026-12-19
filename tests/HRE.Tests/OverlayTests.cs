@@ -145,4 +145,48 @@ public class OverlayTests {
         var tracked = OverlayOps.Track(existing, Blank(), edited, Defs, map, 0x7FFF);
         Assert.Equal([E("other", 0, 7), E("tbl", 1, 1)], tracked.Edits);
     }
+
+    /// <summary>A table of two by two cells of two bytes each, low byte first, at 0x400.</summary>
+    private static readonly ParamDef[] WordTable = [
+        new() {
+            Category = "Fuel",
+            Name = "Wide",
+            Symbol = "wide",
+            Offset = 0x400,
+            Kind = new ParamKind.Table(2, 2),
+            Cell = CellFormat.U16LittleEndian,
+        },
+    ];
+
+    [Fact]
+    public void TrackingAWordCellFollowsBothItsBytesInTheOrderOfTheImage() {
+        var map = Map(Sym("wide", 0x400));
+        // The second cell (bytes 2 and 3) becomes 0x1234, stored low byte first.
+        var edited = Blank().With([(0x402, 0x34), (0x403, 0x12)]);
+        var tracked = OverlayOps.Track(Overlay.Empty, Blank(), edited, WordTable, map, 0x7FFF);
+        Assert.Equal([E("wide", 2, 0x34), E("wide", 3, 0x12)], tracked.Edits);
+    }
+
+    [Fact]
+    public void TrackingTheSameCellTwiceKeepsOneEditWithTheLastValue() {
+        var first = Blank().With(0x103, 9);
+        var once = OverlayOps.Track(Overlay.Empty, Blank(), first, Defs, Map(), 0x7FFF);
+        var twice = OverlayOps.Track(once, Blank(), first.With(0x103, 11), Defs, Map(), 0x7FFF);
+        Assert.Equal([E("tbl", 3, 11)], twice.Edits);
+    }
+
+    /// <summary>
+    /// An edit whose symbol the map does not resolve cannot be matched by address; when a fresh
+    /// edit names the same symbol and offset it still takes its place, so the tune never holds two
+    /// edits of one byte.
+    /// </summary>
+    [Fact]
+    public void TrackingReplacesAnEditOfTheSameSymbolAndOffsetEvenWhenTheMapLacksTheSymbol() {
+        var map = new SymbolMap(0x8000, "m", [Sym("word", 0x200)]);
+        var existing = new Overlay([E("tbl", 3, 7)]);
+        var edited = Blank().With(0x103, 9);
+        var tracked = OverlayOps.Track(existing, Blank(), edited, Defs, map, 0x7FFF);
+        Assert.Equal([E("tbl", 3, 9)], tracked.Edits);
+        TuneFile.Render(new Tune { Base = "b", BaseVersion = 1, Overlay = tracked });
+    }
 }

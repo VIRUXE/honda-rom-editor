@@ -86,6 +86,18 @@ public sealed class TuneSettingsTests : IDisposable {
     }
 
     [Fact]
+    public void ATouchedFolderIsKeptByTheCleanUp() {
+        var root = NewFolder();
+        var folder = Directory.CreateDirectory(Path.Combine(root, "open")).FullName;
+        Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow.AddDays(-3));
+        BuildFolders.Touch(folder);
+        Assert.Equal(0, BuildFolders.CleanUp(root, DateTime.UtcNow.AddDays(-1)));
+        Assert.True(Directory.Exists(folder));
+        BuildFolders.Touch(Path.Combine(root, "not made"));
+        Assert.False(Directory.Exists(Path.Combine(root, "not made")));
+    }
+
+    [Fact]
     public void DeletingAFolderWithAFileInUseDoesNotThrow() {
         var folder = Directory.CreateDirectory(Path.Combine(NewFolder(), "build")).FullName;
         using (new FileStream(Path.Combine(folder, "held.bin"), FileMode.Create, FileAccess.ReadWrite, FileShare.None)) {

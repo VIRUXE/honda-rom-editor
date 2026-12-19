@@ -81,7 +81,9 @@ public static class OverlayOps {
     /// address they resolve to, so an edit written under another name for the same byte is the same
     /// edit. An existing edit:
     /// <list type="bullet">
-    /// <item>is replaced when <paramref name="fresh"/> has an edit for its address;</item>
+    /// <item>is replaced when <paramref name="fresh"/> has an edit for its address, or one under the
+    /// same symbol and offset (whether or not the map has the symbol), so two edits of one byte never
+    /// come out;</item>
     /// <item>inside a span the definitions cover, is dropped when the ROM byte no longer holds its
     /// value (the cell was edited back to the assembled value) and kept when it still does;</item>
     /// <item>elsewhere, or under a symbol the map does not have, is kept.</item>
@@ -90,7 +92,9 @@ public static class OverlayOps {
     public static Overlay Fold(Overlay existing, Overlay fresh, IEnumerable<ParamDef> defs, SymbolMap map, RomImage rom) {
         var spans = defs.SelectMany(Parts).Select(p => p.Span).ToList();
         var replaced = fresh.Edits.Select(e => Address(e, map)).OfType<long>().ToHashSet();
+        var named = fresh.Edits.Select(e => (e.Symbol, e.Offset)).ToHashSet();
         var kept = existing.Edits.Where(e => {
+            if (named.Contains((e.Symbol, e.Offset))) return false;
             if (Address(e, map) is not { } at) return true;
             if (replaced.Contains(at)) return false;
             if (at <= int.MaxValue && spans.Any(s => s.Contains((int)at))) return at < rom.Length && rom[(int)at] == e.Value;
