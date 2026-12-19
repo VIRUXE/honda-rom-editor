@@ -6,7 +6,7 @@
                 IF HRE_STREAM
 ; ---- HRE stream v1 ----
 ; RAM. The factory routine's own bytes (378h to 37Eh) are free once it is gone; 3D8h to 3F5h are
-; named by no instruction of the factory program and stayed zero on the emulator (README.md).
+; named by no instruction of the factory program and stayed zero on the emulator.
 HRE_LEFT        EQU     00378h                 ; r0: bytes still to hand to the port, plus one; zero when nothing is going out
 HRE_ASKED       EQU     00379h                 ; r1: bit 0 one frame, bit 1 the ID frame, bit 2 streaming
 HRE_PERIOD      EQU     0037Ah                 ; r2: the least time from frame to frame, in 256 ticks

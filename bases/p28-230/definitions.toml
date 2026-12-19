@@ -1,5 +1,4 @@
-# P28-230 parameters, bound to the aliases in aliases.inc. Evidence, encodings and what is
-# left out: README.md, "Calibration layout".
+# P28-230 parameters, bound to the aliases in aliases.inc.
 #
 # The ROM stores its breakpoints as bytes (log-rpm, linear-rpm and MAP codes), not as the
 # editor's 16-bit words, so every axis below is a fixed list converted to rpm / kPa.

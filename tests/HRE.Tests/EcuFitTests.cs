@@ -3,9 +3,19 @@ using HRE.Definitions;
 namespace HRE.Tests;
 
 /// <summary>Whether a base builds for an ECU, and whether a tune is from an older base.</summary>
-public class EcuFitTests {
-    private static RomBase BaseWith(string ecusToml, int version = 1) {
-        var root = Path.Combine(Path.GetTempPath(), "hre_ecufit_tests", $"{Environment.ProcessId}_{Guid.NewGuid():N}", "mybase");
+public sealed class EcuFitTests : IDisposable {
+    private const string OneEcu = "[[ecus]]\nid = \"p28\"\nvalue = 0\n";
+
+    private readonly List<string> made = [];
+
+    public void Dispose() {
+        foreach (var folder in made) TempFolders.Delete(folder);
+    }
+
+    private RomBase BaseWith(string ecusToml, int version = 1) {
+        var temporary = Directory.CreateTempSubdirectory("hre_ecufit_");
+        made.Add(temporary.FullName);
+        var root = Path.Combine(temporary.FullName, "mybase");
         Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(root, "project.toml"),
             $"name = \"X\"\nentry = \"main.asm\"\nconfig = \"config.inc\"\ndefinitions = \"definitions.toml\"\noverlay = \"overlay.toml\"\noutput = \"x.bin\"\nrom_size = 32768\nversion = {version}\n{ecusToml}");
@@ -45,11 +55,36 @@ public class EcuFitTests {
 
     [Fact]
     public void ATuneFromAnOlderBaseIsOlder() {
-        var b = BaseWith("", 3);
+        var b = BaseWith(OneEcu, 3);
         Assert.Equal(BaseAge.Older, b.AgeOf(new Tune { Base = "mybase", BaseVersion = 2 }));
         Assert.Equal(BaseAge.Same, b.AgeOf(new Tune { Base = "mybase", BaseVersion = 3 }));
         Assert.Equal(BaseAge.Newer, b.AgeOf(new Tune { Base = "mybase", BaseVersion = 4 }));
         Assert.Throws<ArgumentException>(() => b.AgeOf(new Tune { Base = "other", BaseVersion = 3 }));
+    }
+
+    [Fact]
+    public void ABaseWithoutEcusCannotBeOpened() {
+        var error = Assert.Throws<ProjectException>(() => BaseWith(""));
+        Assert.Equal(ProjectErrorKind.Format, error.Kind);
+        Assert.Contains("a base must list at least one ECU in [[ecus]]", error.Message);
+    }
+
+    [Fact]
+    public void ABaseIsWrittenForItsFirstEcu() {
+        var b = BaseWith("[[ecus]]\nid = \"p30\"\nvalue = 1\n[[ecus]]\nid = \"p28\"\nvalue = 0\n");
+        Assert.Equal("p30", b.WrittenFor.Id);
+        Assert.Equal(1, b.WrittenFor.Value);
+    }
+
+    [Fact]
+    public void ARelativePathGivesABaseWithARootedFolder() {
+        var relative = Path.GetRelativePath(Environment.CurrentDirectory, Workspace.P28Base);
+        Assert.False(Path.IsPathRooted(relative), "the test needs a relative path");
+        var b = RomBase.Open(relative);
+        Assert.True(Path.IsPathRooted(b.Root));
+        Assert.True(Path.IsPathRooted(b.EntryPath));
+        Assert.Equal(Path.GetFullPath(Workspace.P28Base), b.Root);
+        Assert.Equal("p28-230", b.Id);
     }
 
     [Fact]

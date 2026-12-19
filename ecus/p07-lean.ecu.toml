@@ -8,8 +8,8 @@ notices = [
 ]
 differs = [
     "The starter signal is read from pin P4.0 instead of the input buffer.",
-    "The VTEC pressure switch is read from a different input bit of the extra port chip.",
-    "The A/C request is read from a different input bit of the extra port chip.",
+    "The VTEC pressure switch is read from the extra port chip instead of the input buffer.",
+    "The A/C request is read from the extra port chip instead of the input buffer.",
     "Two further inputs are read from different input bits.",
     "The crank phase output leaves through the extra port chip instead of pin P4.0.",
     "Two output ports start with different values (FBh and C8h instead of EBh and 44h).",

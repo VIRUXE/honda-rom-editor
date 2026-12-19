@@ -22,7 +22,7 @@ doc = "Stock: on the first stored DTC the ECU snapshots sensor values into RAM 0
 key = "FEATURE_EVAP_PURGE"
 label = "EVAP purge control"
 default = true
-doc = "Stock: the ECU drives the purge-cut solenoid (believed to be output P0.1) once warm. Off: a 3-byte jump patch keeps it on the cold/cranking path. The output pin and polarity are inferred from the code, not verified on hardware — see this base's README.md."
+doc = "Stock: the ECU drives the purge-cut solenoid (believed to be output P0.1) once warm. Off: a 3-byte jump patch keeps it on the cold/cranking path. The output pin and polarity are inferred from the code, not verified on hardware."
 
 [[options]]
 key = "DATALOG_PROTOCOL"

@@ -98,7 +98,7 @@ public sealed record ProjectManifest {
 
     /// <summary>Every ECU has its own name and its own number, and the key the source tests for it is not a feature or an option.</summary>
     private void CheckEcus() {
-        if (Ecus.Any(e => e.Id.Length == 0)) throw new HreFormatException("an ECU has an empty id");
+        foreach (var ecu in Ecus) global::HRE.Definitions.Ecus.CheckId(ecu.Id);
         if (Ecus.GroupBy(e => e.Id).FirstOrDefault(g => g.Count() > 1) is { } id) throw new HreFormatException($"the ECU {id.Key} is listed twice");
         if (Ecus.GroupBy(e => e.Value).FirstOrDefault(g => g.Count() > 1) is { } value) throw new HreFormatException($"two ECUs have the value {value.Key}");
         if (Features.Select(f => f.Key).Concat(Options.Select(o => o.Key)).Contains(EcuKey)) {
@@ -172,6 +172,7 @@ public sealed class Project {
             var defines = new SortedDictionary<string, long>(StringComparer.Ordinal);
             foreach (var (key, on) in flags) defines[key] = on ? 1 : 0;
             foreach (var option in Manifest.Options) defines[option.Key] = option.Choice(choices[option.Key])!.Value;
+            if (Manifest.Ecus.Count > 0) defines[ProjectManifest.EcuKey] = Manifest.Ecus[0].Value;
             return defines;
         }
     }
@@ -189,6 +190,8 @@ public sealed class Project {
             choices[option.Key] = Parsed(configPath, "", _ => Chosen(option, config));
             config.Remove(option.Key);
         }
+        // The ECU number comes from the manifest, so a line for it in the config file is not a flag.
+        config.Remove(ProjectManifest.EcuKey);
         var flags = new SortedDictionary<string, bool>(StringComparer.Ordinal);
         foreach (var (key, value) in config) flags[key] = value != 0;
         foreach (var f in manifest.Features) flags.TryAdd(f.Key, f.Default);

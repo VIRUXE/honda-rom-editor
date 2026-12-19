@@ -142,4 +142,16 @@ public class TuneFileTests {
             Directory.Delete(dir, true);
         }
     }
+
+    [Fact]
+    public void ATuneWithTwoEditsOnTheSameByteCannotBeWritten() {
+        var tune = new Tune {
+            Base = "p28-230",
+            BaseVersion = 1,
+            Overlay = new Overlay([new OverlayEdit("tbl_fuel_low", 12, 141), new OverlayEdit("tbl_fuel_low", 12, 142)]),
+        };
+        var error = Assert.Throws<ArgumentException>(() => TuneFile.Render(tune));
+        Assert.Contains("tbl_fuel_low", error.Message);
+        Assert.Contains("12", error.Message);
+    }
 }

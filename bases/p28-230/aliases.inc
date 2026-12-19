@@ -1,5 +1,5 @@
 ; friendly names for generated labels (NAME EQU tbl_xxxx)
-; Bound by definitions.toml. Layout and encodings: README.md, "Calibration layout".
+; Bound by definitions.toml.
 
 ; Main maps: 20 rows (RPM) x 10 columns (MAP), one byte per cell, row-major.
 fuel_low_cam            EQU tbl_7032            ; 200 cells, then 10 column multipliers at 70FA
@@ -7,7 +7,7 @@ fuel_high_cam           EQU tbl_7104            ; 200 cells, then 10 column mult
 ign_low_cam             EQU tbl_724e            ; 0.25 deg per count, -6 deg offset
 ign_high_cam            EQU tbl_7316
 
-; Not editable as words: little-endian period / log-rpm byte codes (see README).
+; Not editable as words: little-endian period / log-rpm byte codes.
 rev_limit_high_cam      EQU tbl_6385 + 2        ; fuel cut, crank period: rpm = 1875000 / period
 vtec_window_low         EQU tbl_6432            ; disengage, engage (load-dependent window)
 vtec_window_high        EQU tbl_6432 + 2        ; disengage, engage (any-load window)
@@ -16,7 +16,6 @@ vtec_window_high        EQU tbl_6432 + 2        ; disengage, engage (any-load wi
 HRE_STREAM              EQU DATALOG_PROTOCOL == 1
                         ASSERT DATALOG_PROTOCOL <= 1, "DATALOG_PROTOCOL has no routine of that number"
 
-; The two sets of enabled interrupts the factory program switches between (README.md, "Datalog
-; protocol"). The HRE stream sends from the transmit interrupt, bit 2, which the factory never enables.
+; The two sets of enabled interrupts the factory program switches between. The HRE stream sends from the transmit interrupt, bit 2, which the factory never enables.
 IE_NORMAL               EQU 02BABh + HRE_STREAM * 4
 IE_FALLBACK             EQU 0A9A3h + HRE_STREAM * 4

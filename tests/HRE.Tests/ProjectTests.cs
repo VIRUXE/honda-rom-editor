@@ -300,4 +300,30 @@ public class ProjectTests {
         var error = Assert.Throws<HreFormatException>(() => ProjectManifest.Parse(BareManifest + tail));
         Assert.Contains(named, error.Message);
     }
+
+    [Theory]
+    [InlineData("P28")]
+    [InlineData("p 28")]
+    [InlineData("p28_2")]
+    [InlineData("")]
+    public void AnEcuIdOfABaseIsAsStrictAsAnEcuFilesId(string id) {
+        Assert.Throws<HreFormatException>(() => ProjectManifest.Parse(BareManifest + $"[[ecus]]\nid = \"{id}\"\nvalue = 0\n"));
+    }
+
+    [Fact]
+    public void TheFolderProjectDefinesTheFirstEcuOfItsManifest() {
+        var dir = Fixtures.CopyMiniProject("defines_ecu");
+        Assert.DoesNotContain(ProjectManifest.EcuKey, Project.Open(dir).Defines.Keys);
+        File.AppendAllText(Path.Combine(dir, "project.toml"), "\n[[ecus]]\nid = \"p28\"\nvalue = 5\n\n[[ecus]]\nid = \"p30\"\nvalue = 6\n");
+        var p = Project.Open(dir);
+        Assert.Equal(5, p.Defines[ProjectManifest.EcuKey]);
+        Assert.Equal(1, p.Defines["FEATURE_X"]);
+        // Saved into config.inc and read again, the number is still the manifest's, not a feature.
+        p.SetFlag("FEATURE_X", false);
+        p.Save();
+        var again = Project.Open(dir);
+        Assert.Equal(5, again.Defines[ProjectManifest.EcuKey]);
+        Assert.DoesNotContain(ProjectManifest.EcuKey, again.Flags.Keys);
+        Assert.Equal(0, again.Defines["FEATURE_X"]);
+    }
 }

@@ -92,7 +92,13 @@ public static class TuneFile {
         };
     }
 
+    /// <summary>The text of the tune's file.</summary>
+    /// <exception cref="ArgumentException">Two edits change the same byte: the file would not be read back.</exception>
     public static string Render(Tune tune) {
+        var seen = new HashSet<(string, uint)>();
+        foreach (var e in tune.Overlay.Edits) {
+            if (!seen.Add((e.Symbol, e.Offset))) throw new ArgumentException($"two edits change the same byte: `{e.Symbol}` at offset {e.Offset}", nameof(tune));
+        }
         var sb = new StringBuilder();
         sb.Append("hre = ").Append(FormatVersion).Append('\n');
         sb.Append("base = ").Append(TomlReader.Quote(tune.Base)).Append('\n');

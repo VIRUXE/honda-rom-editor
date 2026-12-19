@@ -14,12 +14,16 @@ public static class TuneBuilder {
     /// does not declare is left out and listed in <see cref="BuildResult.Problems"/>.
     /// </summary>
     /// <exception cref="ArgumentException">The tune is for another base, or the base does not list the ECU.</exception>
-    /// <exception cref="HreFormatException">The tune sets an option to a choice the base does not offer.</exception>
+    /// <exception cref="HreFormatException">The tune was made on a newer version of the base than the editor has, or it sets an option to a choice the base does not offer.</exception>
     public static async Task<BuildResult> BuildAsync(RomBase romBase, Tune tune, string ecuId, Rasm66kTool assembler, string buildDirectory, CancellationToken cancel = default) {
         if (tune.Base != romBase.Id) throw new ArgumentException($"the tune is for the base {tune.Base}, not {romBase.Id}", nameof(tune));
+        if (romBase.AgeOf(tune) == BaseAge.Newer) {
+            throw new HreFormatException($"This tune was made on version {tune.BaseVersion} of {romBase.Id}, and this editor has version {romBase.Manifest.Version}. Update the editor to open it.");
+        }
         var manifest = romBase.Manifest;
         var ecu = manifest.Ecus.FirstOrDefault(e => e.Id == ecuId) ?? throw new ArgumentException($"the base {romBase.Id} has no ECU {ecuId}", nameof(ecuId));
 
+        buildDirectory = Path.GetFullPath(buildDirectory);
         var defines = new Dictionary<string, long>(StringComparer.Ordinal) { [ProjectManifest.EcuKey] = ecu.Value };
         foreach (var feature in manifest.Features) {
             defines[feature.Key] = tune.Features.GetValueOrDefault(feature.Key, feature.Default) ? 1 : 0;

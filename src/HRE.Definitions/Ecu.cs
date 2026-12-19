@@ -13,12 +13,18 @@ public sealed record EcuDef(string Id, string Name, string Doc, bool Tested, str
 public static class Ecus {
     public const string FileSuffix = ".ecu.toml";
 
-    public static EcuDef Parse(string text) {
-        var root = TomlReader.ParseRoot(text);
-        var id = TomlReader.String(root, "id");
+    /// <summary>The one rule for an ECU's id, in an ECU file and in a base's list of ECUs.</summary>
+    /// <exception cref="HreFormatException">The id is empty or has anything but lower-case letters, digits and <c>-</c>.</exception>
+    internal static void CheckId(string id) {
         if (id.Length == 0 || !id.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-')) {
             throw new HreFormatException($"`id` = `{id}` must be lower-case letters, digits and `-`");
         }
+    }
+
+    public static EcuDef Parse(string text) {
+        var root = TomlReader.ParseRoot(text);
+        var id = TomlReader.String(root, "id");
+        CheckId(id);
         var name = TomlReader.String(root, "name");
         if (string.IsNullOrWhiteSpace(name)) throw new HreFormatException("`name` must not be empty");
         var doc = TomlReader.String(root, "doc");

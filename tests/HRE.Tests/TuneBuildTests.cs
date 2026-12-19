@@ -5,16 +5,23 @@ using HRE.Definitions;
 namespace HRE.Tests;
 
 [Trait("Category", "Tools")]
-public class TuneBuildTests {
+public sealed class TuneBuildTests : IDisposable {
+    private readonly List<string> made = [];
+
     private const int EcuByte = 0x120;
     private const int ChecksumByte = 0x7FFF;
 
     private static string MiniBasePath => Path.Combine(AppContext.BaseDirectory, "fixtures", "minibase");
 
-    private static string NewFolder(string name) {
-        var dir = Path.Combine(Path.GetTempPath(), "hre_project_tests", $"tune_{name}_{Environment.ProcessId}");
-        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
-        return dir;
+    /// <summary>A path inside a new temporary folder; the folder is deleted when the test is over, the path itself is not created.</summary>
+    private string NewFolder(string name) {
+        var root = Directory.CreateTempSubdirectory("hre_tune_");
+        made.Add(root.FullName);
+        return Path.Combine(root.FullName, name);
+    }
+
+    public void Dispose() {
+        foreach (var folder in made) TempFolders.Delete(folder);
     }
 
     private static Tune Untouched(RomBase romBase) => new() { Base = romBase.Id, BaseVersion = romBase.Manifest.Version };
@@ -168,6 +175,25 @@ public class TuneBuildTests {
         Assert.Null(failedSource.Image);
         Assert.False(File.Exists(Path.Combine(out2, copy.Id + ".bin")));
         Assert.False(File.Exists(Path.Combine(out2, copy.Id + ".map.json")));
+    }
+
+    [AssemblerFact]
+    public async Task ATuneFromANewerBaseIsRefused() {
+        var romBase = RomBase.Open(MiniBasePath);
+        Assert.Equal(2, romBase.Manifest.Version);
+        var tune = Untouched(romBase) with { BaseVersion = 3 };
+        var folder = NewFolder("newer_base");
+        var error = await Assert.ThrowsAsync<HreFormatException>(() => TuneBuilder.BuildAsync(romBase, tune, "a", Tools.Assembler!, folder));
+        Assert.Equal("This tune was made on version 3 of minibase, and this editor has version 2. Update the editor to open it.", error.Message);
+        Assert.False(Directory.Exists(folder));
+    }
+
+    [AssemblerFact]
+    public async Task ATuneFromAnOlderBaseStillBuilds() {
+        var romBase = RomBase.Open(MiniBasePath);
+        var tune = Untouched(romBase) with { BaseVersion = 1 };
+        var built = await Build(romBase, tune, "a", NewFolder("older_base"));
+        Assert.True(Checksum.IsValid(built.Image!));
     }
 
     [AssemblerFact]

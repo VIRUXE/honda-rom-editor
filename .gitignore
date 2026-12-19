@@ -485,3 +485,7 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# A build run on a shipped base is never part of it
+bases/**/build/
+bases/**/*.bin

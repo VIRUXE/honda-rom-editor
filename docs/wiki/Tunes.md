@@ -39,7 +39,7 @@ value = 141
 | Key | Meaning |
 |---|---|
 | `hre` | Format version of the file. A file with a higher number than the editor knows is refused. |
-| `base` | The id of the base. An unknown base is refused. |
+| `base` | The id of the base. The editor refuses a tune whose base it does not have. |
 | `base_version` | The version of the base the tune was last built on. |
 | `notes` | Your own words about the tune. Optional. |
 | `[features]` | Features switched on or off, `true` or `false`. A feature not named has the base's default. |

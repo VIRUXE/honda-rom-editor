@@ -39,29 +39,6 @@ public sealed class WorkspaceFactAttribute : FactAttribute {
 
 [Trait("Category", "Corpus")]
 public class WorkspaceTests {
-    [Fact]
-    public void OpensTheP28Project() {
-        var p = Project.Open(Workspace.P28Base);
-        Assert.Equal("P28-230", p.Manifest.Name);
-        Assert.Equal(0x8000, p.Manifest.RomSize);
-        Assert.Equal(64, p.Manifest.BaseSha256!.Length);
-        Assert.Equal(["FEATURE_DTC_FREEZE_FRAME", "FEATURE_EVAP_PURGE"], p.Manifest.Features.Select(f => f.Key));
-        Assert.All(p.Manifest.Features, f => Assert.True(p.Flags[f.Key]));
-        // The datalog protocol: the factory routine, which stays the default, or the HRE stream.
-        var protocol = Assert.Single(p.Manifest.Options);
-        Assert.Equal(ProjectManifest.DatalogProtocolKey, protocol.Key);
-        Assert.Equal(["stock", "hre-stream"], protocol.Choices.Select(c => c.Name));
-        Assert.Equal("stock", protocol.Default);
-        Assert.Equal("stock", p.DatalogProtocol);
-        Assert.Equal(7, p.Definitions.Params.Count);
-        Assert.Equal(4, p.Definitions.Params.Count(d => d.Kind == "table"));
-        Assert.All(p.Definitions.Params.Where(d => d.Kind == "table"), d => {
-            Assert.Equal<(RomValue, RomValue)>((20, 10), (d.Rows, d.Cols));
-            Assert.IsType<AxisSpec.Fixed>(d.RowAxis);
-            Assert.IsType<AxisSpec.Fixed>(d.ColAxis);
-        });
-    }
-
     [WorkspaceFact("hondaecu/test-roms/hondabase/ecu-roms/37820-P28-L50.bin")]
     public void StockP28MatchesTheProjectBaseHashAndChecksum() {
         var p = Project.Open(Workspace.P28Base);
