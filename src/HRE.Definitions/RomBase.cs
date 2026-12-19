@@ -20,6 +20,12 @@ public sealed class RomBase {
 
     public string EntryPath => Path.Combine(Root, Manifest.Entry);
 
+    /// <summary>The tune's base version against this base's: <see cref="BaseAge.Older"/> means the tune was made on an older base.</summary>
+    public BaseAge AgeOf(Tune tune) {
+        if (tune.Base != Id) throw new ArgumentException($"the tune is for the base {tune.Base}, not {Id}", nameof(tune));
+        return tune.BaseVersion.CompareTo(Manifest.Version) switch { < 0 => BaseAge.Older, > 0 => BaseAge.Newer, _ => BaseAge.Same };
+    }
+
     public static RomBase Open(string root) {
         var manifestPath = Path.Combine(root, "project.toml");
         var manifest = Project.Parsed(manifestPath, Project.Read(manifestPath), ProjectManifest.Parse);
