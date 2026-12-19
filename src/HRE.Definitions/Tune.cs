@@ -57,14 +57,15 @@ public static class TuneFile {
         // a \r\n inside the notes becomes \n. A \r written as an escape (\r) is kept.
         text = text.Replace("\r\n", "\n");
         var root = TomlReader.ParseRoot(text);
-        foreach (var key in root.Keys) {
-            if (key == "ecu") throw new HreFormatException("`ecu` is not allowed: a tune does not name an ECU, the ECU is picked when the ROM is built");
-            if (!KnownKeys.Contains(key)) throw new HreFormatException($"unknown key `{key}`");
-        }
+        // The format version comes first: a newer format may add keys this one does not know.
         if (!root.ContainsKey("hre")) throw new HreFormatException("missing `hre`: this does not look like a tune file");
         var version = TomlReader.Integer(root, "hre", 0, int.MaxValue);
         if (version > FormatVersion) throw new HreFormatException($"this tune was made by a newer version of the editor (`hre` = {version}, this one reads up to {FormatVersion})");
         if (version < 1) throw new HreFormatException($"`hre` = {version} is not a format version this editor knows");
+        foreach (var key in root.Keys) {
+            if (key == "ecu") throw new HreFormatException("`ecu` is not allowed: a tune does not name an ECU, the ECU is picked when the ROM is built");
+            if (!KnownKeys.Contains(key)) throw new HreFormatException($"unknown key `{key}`");
+        }
 
         var features = new SortedDictionary<string, bool>(StringComparer.Ordinal);
         foreach (var (key, value) in TomlReader.OptionalTable(root, "features") ?? []) {

@@ -75,6 +75,8 @@ public class TuneFileTests {
         var e = Assert.Throws<HreFormatException>(() => TuneFile.Parse("hre = 2\nbase = \"x\"\nbase_version = 1\n"));
         Assert.Contains("newer version of the editor", e.Message);
         Assert.Throws<HreFormatException>(() => TuneFile.Parse("base = \"x\"\nbase_version = 1\n"));
+        var withNewKey = Assert.Throws<HreFormatException>(() => TuneFile.Parse("hre = 2\nbase = \"x\"\nbase_version = 1\nsomething_new = 1\n"));
+        Assert.Contains("newer version of the editor", withNewKey.Message);
     }
 
     [Fact]
