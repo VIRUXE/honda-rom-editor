@@ -25,8 +25,16 @@ label_52de:     LB      A, P2                  ; 52DE 0 208 180 F524
                 ANDB    A, #007h               ; 52E2 0 208 180 D607
                 EXTND                          ; 52E4 1 208 180 F8
                 MOV     X1, A                  ; 52E5 1 208 180 50
+                IF ECU_P07
+                J       p07_load_scan          ; the P07 / P1G board has the electrical load detector on ADC channel 5
+                NOP
+                NOP
+                ELSE
                 LB      A, ADCR1H              ; 52E6 0 208 180 F563
                 STB     A, 003c6h[X1]          ; 52E8 0 208 180 D0C603
+                ENDIF
+                ASSERT  $ == 052EBh, "load input in the scan patch size changed"
+label_52eb:
                 LB      A, ADCR0H              ; 52EB 0 208 180 F561
                 STB     A, 003beh[X1]          ; 52ED 0 208 180 D0BE03
                 AND     IE, #002a0h            ; 52F0 0 208 180 B51AD0A002

@@ -68,6 +68,23 @@ p07_crank_phase_tooth:
                 MOV     DP, #02f00h            ; 82C55 port C
                 STB     A, [DP]
                 J       label_067a
+
+; The electrical load in the multiplexer scan (jumped to from 52E6h, where the P28 stores ADCR1H into
+; 3C6h[X1]): the P07 / P1G board has the electrical load detector on ADC channel 5, so for index 0 the
+; cell 3C6h gets ADCR5H; every other index gets ADCR1H as on the P28. Main program only (52BBh is called
+; from 245Dh at start and 5F8Ch in the main loop). On entry X1 = A = the index 0..7 (word, DD 1). Leaves
+; X1, DP, the carry and the half carry alone; A, DD 0 and the zero flag come from the byte stored, as
+; after the stock LB A,ADCR1H / STB A,003C6h[X1]. No RAM besides 3C6h-3CDh. Then on to 52EBh.
+p07_load_scan:
+                L       A, X1
+                JNE     p07_load_scan_mux
+                LB      A, ADCR5H
+                SJ      p07_load_scan_store
+p07_load_scan_mux:
+                LB      A, ADCR1H
+p07_load_scan_store:
+                STB     A, 003c6h[X1]
+                J       label_52eb
 p07_code_end:
                 DS      P07_BLOCK_END - $, 0FFh
                 ELSE

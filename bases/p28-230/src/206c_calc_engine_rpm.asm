@@ -30,7 +30,13 @@ label_2082:     CMPB    A, off(0012dh)         ; 2082 0 100 280 C72D
                 ANDB    A, #040h               ; 2098 0 100 280 D640
                 MB      C, 0a0h.5              ; 209A 0 100 280 C5A02D
                 JLT     label_20b9             ; 209D 0 100 280 CA1A
+                IF ECU_P07
+                NOP                            ; port A bit 6 is another switch on the P07 / P1G board, and its program has no heater check
+                NOP
+                ELSE
                 JNE     label_20ca             ; 209F 0 100 280 CE29
+                ENDIF
+                ASSERT  $ == 020A1h, "heater check (heater commanded off) patch size changed"
                 RB      P1.2                   ; 20A1 0 100 280 C5220A
                 AND     IE, #002a0h            ; 20A4 0 100 280 B51AD0A002
                 RB      PSWH.0                 ; 20A9 0 100 280 A208
@@ -42,7 +48,14 @@ label_2082:     CMPB    A, off(0012dh)         ; 2082 0 100 280 C72D
                 ST      A, IE                  ; 20B5 1 100 280 D51A
                 SJ      label_20bb             ; 20B7 1 100 280 CB02
                                                ; 20B9 from 209D (DD0,100,280)
-label_20b9:     JEQ     label_20ca             ; 20B9 0 100 280 C90F
+label_20b9:
+                IF ECU_P07
+                NOP                            ; port A bit 6 is another switch on the P07 / P1G board, and its program has no heater check
+                NOP
+                ELSE
+                JEQ     label_20ca             ; 20B9 0 100 280 C90F
+                ENDIF
+                ASSERT  $ == 020BBh, "heater check (heater commanded on) patch size changed"
                                                ; 20BB from 20B7 (DD1,100,280)
 label_20bb:     XORB    PSWH, #080h            ; 20BB 0 100 280 A2F080
                 MB      0a0h.5, C              ; 20BE 0 100 280 C5A03D

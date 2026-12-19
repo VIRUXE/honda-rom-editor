@@ -27,13 +27,13 @@ public sealed partial class P07BuildTests {
     /// <summary>Every place where the P07 build differs from the P28 build. Each task adds its own.</summary>
     internal static readonly IReadOnlyList<Place> Places = [
         new(0x220E, 0x2212, "starter at restart"),
-        new(0x22FC, 0x22FF, "P4IO"),
-        new(0x3868, 0x386B, "P4IO self-test"),
+        new(0x22FF, 0x22FF, "P4IO"),
+        new(0x386B, 0x386B, "P4IO self-test"),
         new(0x2581, 0x2584, "switch byte at start"),
         new(0x2940, 0x2943, "switch byte in the loop"),
         new(0x51F6, 0x51F9, "port A at start"),
         new(0x290A, 0x290D, "port A in the loop"),
-        new(0x789A, 0x78D5, "P07 routines"),
+        new(0x789A, 0x78E4, "P07 routines"),
         new(0x2297, 0x229A, "port B start"),
         new(0x229D, 0x22A0, "port C start"),
         new(0x22E5, 0x22E8, "P4 start"),
@@ -47,6 +47,10 @@ public sealed partial class P07BuildTests {
         new(0x2744, 0x2747, "port B bit 6 (toggle)"),
         new(0x274A, 0x274C, "port B bit 6 (set)"),
         new(0x2752, 0x2754, "port B bit 6 (clear)"),
+        new(0x0B16, 0x0B17, "load input once a revolution"),
+        new(0x52E6, 0x52EA, "load input in the scan"),
+        new(0x209F, 0x20A0, "heater check (heater commanded off)"),
+        new(0x20B9, 0x20BA, "heater check (heater commanded on)"),
     ];
 
     /// <summary>Both images of an unchanged tune, and the symbol map of the P07 build.</summary>
@@ -280,15 +284,113 @@ public sealed partial class P07BuildTests {
         var portA = Address(map, "p07_port_a");
         var inInt1 = Address(map, "p07_crank_phase_int1");
         var inTooth = Address(map, "p07_crank_phase_tooth");
+        var inScan = Address(map, "p07_load_scan");
         var end = Address(map, "p07_code_end");
         Assert.Equal(BlockStart, switchByte);
-        Assert.True(switchByte < portA && portA < inInt1 && inInt1 < inTooth && inTooth < end,
-            "the P07 block is not in the order p07_switch_byte, p07_port_a, p07_crank_phase_int1, p07_crank_phase_tooth, p07_code_end");
+        Assert.True(switchByte < portA && portA < inInt1 && inInt1 < inTooth && inTooth < inScan && inScan < end,
+            "the P07 block is not in the order p07_switch_byte, p07_port_a, p07_crank_phase_int1, p07_crank_phase_tooth, p07_load_scan, p07_code_end");
         Assert.Equal("RT", Instruction(p07, portA - 1), ignoreCase: true);
         Assert.Equal("RT", Instruction(p07, inInt1 - 1), ignoreCase: true);
         Assert.StartsWith("J ", Instruction(p07, inTooth - 3), StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("J ", Instruction(p07, inScan - 3), StringComparison.OrdinalIgnoreCase);
         Assert.StartsWith("J ", Instruction(p07, end - 3), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(Places.Single(p => p.Name == "P07 routines").Last, end - 1);
+    }
+
+    /// <summary>The instructions read back from <paramref name="first"/> to <paramref name="last"/>, as one line each.</summary>
+    private static string Listed(RomImage image, int first, int last) =>
+        string.Join("\n", Instructions(image, first, last).Select(i => $"{i.Key:X4} {i.Value}"));
+
+    [AssemblerFact]
+    public async Task TheP07RoutinesComputeWhatTheBoardNeeds() {
+        var (_, p07, map) = await BuildBoth();
+        Assert.Equal(BlockStart, Address(map, "p07_switch_byte"));
+        Assert.Equal(0x78B0, Address(map, "p07_port_a"));
+        // The switch byte: port A bits 6, 1, 3 and 4 and P4.0 become bits 5, 4, 2, 1 and 0; bit 3 is 0.
+        // Port A with bit 3 replaced by bit 2.
+        string[] expected = [
+            "789A MOV DP, #00f00h",
+            "789D CLRB A",
+            "789E MB C, [DP].6",
+            "78A0 ROLB A",
+            "78A1 MB C, [DP].1",
+            "78A3 ROLB A",
+            "78A4 SLLB A",
+            "78A5 MB C, [DP].3",
+            "78A7 ROLB A",
+            "78A8 MB C, [DP].4",
+            "78AA ROLB A",
+            "78AB MB C, P4.0",
+            "78AE ROLB A",
+            "78AF RT",
+            "78B0 MOV DP, #00f00h",
+            "78B3 LB A, [DP]",
+            "78B4 ANDB A, #0f7h",
+            "78B6 MB C, ACC.2",
+            "78B9 JGE label_78bd",
+            "78BB ORB A, #008h",
+            "78BD RT",
+        ];
+        Assert.Equal(string.Join("\n", expected), Listed(p07, 0x789A, 0x78BD), ignoreCase: true);
+    }
+
+    [AssemblerFact]
+    public async Task TheLoadInputComesFromChannelFive() {
+        var (p28, p07, map) = await BuildBoth();
+        // Once a revolution: ADC channel 5 into 3C6h, in place.
+        Assert.Equal("MOV DP, #003c6h", Instruction(p07, 0x0B13), ignoreCase: true);
+        Assert.Equal("LB A, ADCR5H", Instruction(p07, 0x0B16), ignoreCase: true);
+        Assert.Equal("STB A, [DP]", Instruction(p07, 0x0B18), ignoreCase: true);
+        Assert.Equal("LB A, ADCR1H", Instruction(p28, 0x0B16), ignoreCase: true);
+
+        // The multiplexer scan: jumps to the piece, NOP padding, and the piece comes back to 52EBh.
+        var piece = Address(map, "p07_load_scan");
+        Assert.Equal("MOV X1, A", Instruction(p07, 0x52E5), ignoreCase: true);
+        Assert.Equal($"J label_{piece:x4}", Instruction(p07, 0x52E6), ignoreCase: true);
+        // The padding after the jump is never executed; the disassembler shows it as data, so its bytes are read.
+        Assert.All(p07.Bytes[0x52E9..0x52EB].ToArray(), b => Assert.Equal(0x00, b));
+        Assert.Equal("LB A, ADCR0H", Instruction(p07, 0x52EB), ignoreCase: true);
+        Assert.Equal("LB A, ADCR1H", Instruction(p28, 0x52E6), ignoreCase: true);
+        Assert.Equal("STB A, 003c6h[X1]", Instruction(p28, 0x52E8), ignoreCase: true);
+
+        // The piece: index 0 (X1 = 0) stores ADC channel 5, every other index ADCR1H as on the P28.
+        string[] expected = [
+            $"{piece:X4} L A, X1",
+            $"{piece + 1:X4} JNE label_{piece + 7:x4}",
+            $"{piece + 3:X4} LB A, ADCR5H",
+            $"{piece + 5:X4} SJ label_{piece + 9:x4}",
+            $"{piece + 7:X4} LB A, ADCR1H",
+            $"{piece + 9:X4} STB A, 003c6h[X1]",
+            $"{piece + 12:X4} J label_52eb",
+        ];
+        Assert.Equal(string.Join("\n", expected), Listed(p07, piece, piece + 12), ignoreCase: true);
+        Assert.Equal(Address(map, "p07_code_end"), piece + 15);
+    }
+
+    [AssemblerFact]
+    public async Task TheHeaterCheckCannotSetItsFault() {
+        const int SetsTheFault = 0x20CA;
+        var (p28, p07, _) = await BuildBoth();
+        // The two branches to the SC before MB 09bh.2, C are NOPs; the comparison's other instructions stay.
+        foreach (var at in new[] { 0x209F, 0x20A0, 0x20B9, 0x20BA }) Assert.Equal("NOP", Instruction(p07, at), ignoreCase: true);
+        Assert.Equal("JNE label_20ca", Instruction(p28, 0x209F), ignoreCase: true);
+        Assert.Equal("JEQ label_20ca", Instruction(p28, 0x20B9), ignoreCase: true);
+        Assert.Equal("MOV DP, #00f00h", Instruction(p07, 0x2094), ignoreCase: true);
+        Assert.Equal("MB C, 0a0h.5", Instruction(p07, 0x209A), ignoreCase: true);
+        Assert.Equal("JLT label_20b9", Instruction(p07, 0x209D), ignoreCase: true);
+        Assert.Equal("RB P1.2", Instruction(p07, 0x20A1), ignoreCase: true);
+        Assert.Equal("XORB PSWH, #080h", Instruction(p07, 0x20BB), ignoreCase: true);
+        Assert.Equal("MOVB off(00194h), #019h", Instruction(p07, 0x20C3), ignoreCase: true);
+        Assert.Equal("RC", Instruction(p07, 0x20C7), ignoreCase: true);
+        Assert.Equal("SJ label_20cb", Instruction(p07, 0x20C8), ignoreCase: true);
+        Assert.Equal("MB 09bh.2, C", Instruction(p07, 0x20CB), ignoreCase: true);
+
+        // Nothing in the P07 build branches to the SC any more, and the SJ before it means no fall-through:
+        // every pass through the routine writes 9Bh.2 from the RC.
+        static bool BranchesToTheSc(string instruction) => Regex.IsMatch(instruction, @"\blabel_20ca\b", RegexOptions.IgnoreCase);
+        Assert.Contains(Instructions(p28, 0, p28.Length - 1), i => BranchesToTheSc(i.Value));
+        Assert.DoesNotContain(Instructions(p07, 0, p07.Length - 1), i => BranchesToTheSc(i.Value));
+        Assert.Equal(0x85, p07.Bytes[SetsTheFault]);
     }
 
     [AssemblerFact]

@@ -153,7 +153,12 @@ label_0b05:     MB      off(00233h).6, C       ; 0B05 0 200 180 C4333E
                 STB     A, [DP]                ; 0B10 0 200 180 D2
                 STB     A, 0c2h                ; 0B11 0 200 180 D5C2
                 MOV     DP, #003c6h            ; 0B13 0 200 180 62C603
+                IF ECU_P07
+                LB      A, ADCR5H              ; the P07 / P1G board has the electrical load detector on ADC channel 5
+                ELSE
                 LB      A, ADCR1H              ; 0B16 0 200 180 F563
+                ENDIF
+                ASSERT  $ == 00B18h, "load input once a revolution patch size changed"
                 STB     A, [DP]                ; 0B18 0 200 180 D2
                 L       A, 0f4h                ; 0B19 1 200 180 E5F4
                 ST      A, IE                  ; 0B1B 1 200 180 D51A
