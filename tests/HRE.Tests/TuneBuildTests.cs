@@ -177,6 +177,19 @@ public sealed class TuneBuildTests : IDisposable {
         Assert.False(File.Exists(Path.Combine(out2, copy.Id + ".map.json")));
     }
 
+    [Fact]
+    public void WhatTheBaseLacksIsListedInPlainWords() {
+        var romBase = RomBase.Open(MiniBasePath);
+        var tune = Untouched(romBase) with {
+            Features = new Dictionary<string, bool> { ["FEATURE_FROM_THE_FUTURE"] = true },
+            Options = new Dictionary<string, string> { ["NEW_OPTION"] = "x" },
+        };
+        Assert.Equal([
+            "This tune switches on FEATURE_FROM_THE_FUTURE, which this program does not have.",
+            "This tune sets NEW_OPTION, which this program does not have.",
+        ], TuneBuilder.LackingSettings(romBase.Manifest, tune));
+    }
+
     [AssemblerFact]
     public async Task ATuneFromANewerBaseIsRefused() {
         var romBase = RomBase.Open(MiniBasePath);

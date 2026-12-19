@@ -45,6 +45,28 @@ public class DiagnosticsTests {
         Assert.Empty(Rasm66kTool.ParseDiagnostics("  \n"));
         Assert.Equal("src/a.asm:12:3: warning: label is never used", diagnostics[0].ToString());
     }
+
+    [Fact]
+    public void TheAssemblerIsLookedForInThreePlaces() {
+        var name = OperatingSystem.IsWindows() ? "rasm66k.exe" : "rasm66k";
+        var folder = Directory.CreateTempSubdirectory("hre_locate_").FullName;
+        var before = Environment.GetEnvironmentVariable("HRE_RASM66K");
+        try {
+            var chosen = Path.Combine(folder, name);
+            Environment.SetEnvironmentVariable("HRE_RASM66K", chosen);
+            var candidates = Rasm66kTool.Candidates();
+            Assert.Equal(chosen, candidates[0]);
+            Assert.Equal(Path.Combine(AppContext.BaseDirectory, name), candidates[1]);
+            var onPath = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(onPath.Select(dir => Path.Combine(dir, name)), candidates.Skip(2));
+
+            Environment.SetEnvironmentVariable("HRE_RASM66K", "  ");
+            Assert.Equal(Path.Combine(AppContext.BaseDirectory, name), Rasm66kTool.Candidates()[0]);
+        } finally {
+            Environment.SetEnvironmentVariable("HRE_RASM66K", before);
+            Directory.Delete(folder, true);
+        }
+    }
 }
 
 [Trait("Category", "Tools")]

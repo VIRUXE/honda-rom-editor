@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\HRE.Core\HRE.Core.csproj" />
     <ProjectReference Include="..\HRE.Definitions\HRE.Definitions.csproj" />
+    <ProjectReference Include="..\HRE.Build\HRE.Build.csproj" />
   </ItemGroup>
 
   <ItemGroup>

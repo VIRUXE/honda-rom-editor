@@ -174,4 +174,28 @@ public class CoreTests {
         Assert.Equal((true, written[^1]), (doc.IsDirty, doc.Image[doc.Image.Length - 1]));
         Assert.Throws<ArgumentOutOfRangeException>(() => doc.MarkSaved(new RomImage(new byte[4])));
     }
+
+    [Fact]
+    public void AReadOnlyDocumentTakesNoChangeButTakesNotes() {
+        var doc = new RomDocument(Demo()) { IsReadOnly = true };
+        var original = doc.Image;
+        var changes = 0;
+        doc.Changed += () => changes++;
+        Assert.False(doc.Apply("raise", [(0x6000, 50)]));
+        Assert.Same(original, doc.Image);
+        Assert.False(doc.IsDirty);
+        Assert.False(doc.CanUndo);
+        Assert.False(doc.Undo());
+        Assert.False(doc.Redo());
+        Assert.Equal(0, changes);
+        doc.SetNotes("words");
+        Assert.Equal(("words", true), (doc.Notes, doc.IsDirty));
+    }
+
+    [Fact]
+    public void ADocumentCanBeChangedUnlessSaidOtherwise() {
+        var doc = new RomDocument(Demo());
+        Assert.False(doc.IsReadOnly);
+        Assert.True(doc.Apply("raise", [(0x6000, 50)]));
+    }
 }

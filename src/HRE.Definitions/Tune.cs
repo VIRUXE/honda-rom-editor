@@ -92,6 +92,19 @@ public static class TuneFile {
         };
     }
 
+    /// <summary>
+    /// The integer <c>hre</c> at the top of a TOML text, read without reading the rest; null when
+    /// the text is not TOML, has no <c>hre</c>, or its <c>hre</c> is not an integer. Never throws.
+    /// </summary>
+    public static long? FormatVersionOf(string text) {
+        try {
+            var root = TomlReader.ParseRoot(text.Replace("\r\n", "\n"));
+            return root.TryGetValue("hre", out var value) ? value switch { long l => l, int i => i, _ => null } : null;
+        } catch (HreFormatException) {
+            return null;
+        }
+    }
+
     /// <summary>The text of the tune's file.</summary>
     /// <exception cref="ArgumentException">Two edits change the same byte: the file would not be read back.</exception>
     public static string Render(Tune tune) {

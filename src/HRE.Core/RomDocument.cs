@@ -18,6 +18,12 @@ public sealed class RomDocument(RomImage image, string notes = "") {
 
     public RomImage Image { get; private set; } = image;
 
+    /// <summary>
+    /// When true the image cannot change: <see cref="Apply"/> changes nothing and returns false, so
+    /// there is never a step to undo or redo. The notes can still be changed with <see cref="SetNotes"/>.
+    /// </summary>
+    public bool IsReadOnly { get; init; }
+
     /// <summary>What the user wrote about this tune.</summary>
     public string Notes { get; private set; } = notes;
 
@@ -60,6 +66,7 @@ public sealed class RomDocument(RomImage image, string notes = "") {
     /// returns false, recording nothing, when no byte changes. Throws when a write is outside the image.
     /// </summary>
     public bool Apply(string label, IEnumerable<(int Address, byte Value)> writes) {
+        if (IsReadOnly) return false;
         var updated = Image.With(writes);
         if (ReferenceEquals(updated, Image)) return false;
         var edits = new List<RomEdit>();

@@ -87,7 +87,7 @@ public static class TuneBuilder {
     }
 
     /// <summary>What the tune sets that the base has no feature or option for: features first, then options, each in key order.</summary>
-    private static List<string> LackingSettings(ProjectManifest manifest, Tune tune) {
+    public static IReadOnlyList<string> LackingSettings(ProjectManifest manifest, Tune tune) {
         var problems = new List<string>();
         foreach (var (key, on) in tune.Features.OrderBy(p => p.Key, StringComparer.Ordinal)) {
             if (manifest.Features.All(f => f.Key != key)) problems.Add($"This tune switches {(on ? "on" : "off")} {key}, which this program does not have.");

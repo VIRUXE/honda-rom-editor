@@ -14,6 +14,7 @@ public sealed class SwitchBox : ThemedCheckBox {
         Def = def;
         Text = def.Name;
         AccessibleName = def.Name;
+        if (document.IsReadOnly) AutoCheck = false;
         Reload();
         document.Changed += Reload;
     }
@@ -26,6 +27,7 @@ public sealed class SwitchBox : ThemedCheckBox {
 
     /// <summary>Turns the switch on or off in the document, as one step that can be undone.</summary>
     public void Turn(bool on) {
+        if (Document.IsReadOnly) return;
         if (ParamAccess.IsOn(Document.Image, Def) == on) return;
         Document.Apply($"Turn {Def.Name} {(on ? "on" : "off")}", ParamAccess.SwitchWrites(Document.Image, Def, on));
         Announced?.Invoke($"{Def.Name}: {(on ? "on" : "off")}");

@@ -154,4 +154,14 @@ public class TuneFileTests {
         Assert.Contains("tbl_fuel_low", error.Message);
         Assert.Contains("12", error.Message);
     }
+
+    [Fact]
+    public void TheFormatVersionIsReadWithoutReadingTheRest() {
+        Assert.Equal(2, TuneFile.FormatVersionOf("hre = 2\nfuture_key = 1"));
+        Assert.Throws<HreFormatException>(() => TuneFile.Parse("hre = 2\nfuture_key = 1"));
+        Assert.Equal(1, TuneFile.FormatVersionOf("hre = 1\r\nbase = \"x\""));
+        Assert.Null(TuneFile.FormatVersionOf("base = \"x\""));
+        Assert.Null(TuneFile.FormatVersionOf("hre = \"1\""));
+        Assert.Null(TuneFile.FormatVersionOf("not toml {"));
+    }
 }

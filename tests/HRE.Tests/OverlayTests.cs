@@ -112,4 +112,37 @@ public class OverlayTests {
         var folded = Fold([E("tbl", 3, 7)], [], Map(), Blank().With(0x103, 7));
         Assert.Equal([E("tbl", 3, 7)], folded);
     }
+
+    [Fact]
+    public void SortedOrdersBySymbolThenOffset() {
+        var sorted = OverlayOps.Sorted(new Overlay([E("word", 1, 1), E("tbl", 5, 2), E("Zed", 0, 4), E("tbl", 2, 3)]));
+        Assert.Equal([E("Zed", 0, 4), E("tbl", 2, 3), E("tbl", 5, 2), E("word", 1, 1)], sorted.Edits);
+    }
+
+    [Fact]
+    public void TrackingAnEditAddsItUnderItsSymbol() {
+        var edited = Blank().With(0x103, 9);
+        var tracked = OverlayOps.Track(Overlay.Empty, Blank(), edited, Defs, Map(), 0x7FFF);
+        Assert.Equal([E("tbl", 3, 9)], tracked.Edits);
+    }
+
+    [Fact]
+    public void TrackingAnEditTakenBackGivesTheOverlayBack() {
+        var existing = new Overlay([E("word", 1, 7), E("tbl", 2, 5)]);
+        var applied = OverlayOps.Apply(existing, Blank(), Map());
+        var changed = applied.With(0x104, 3);
+        var tracked = OverlayOps.Track(existing, Blank(), changed, Defs, Map(), 0x7FFF);
+        Assert.Equal([E("tbl", 2, 5), E("tbl", 4, 3), E("word", 1, 7)], tracked.Edits);
+        var back = OverlayOps.Track(tracked, Blank(), changed.With(0x104, applied[0x104]), Defs, Map(), 0x7FFF);
+        Assert.Equal(OverlayOps.Sorted(existing).Edits, back.Edits);
+    }
+
+    [Fact]
+    public void TrackingKeepsEditsOutsideTheTables() {
+        var existing = new Overlay([E("other", 0, 7)]);
+        var map = Map(Sym("other", 0x300));
+        var edited = OverlayOps.Apply(existing, Blank(), map).With(0x101, 1);
+        var tracked = OverlayOps.Track(existing, Blank(), edited, Defs, map, 0x7FFF);
+        Assert.Equal([E("other", 0, 7), E("tbl", 1, 1)], tracked.Edits);
+    }
 }

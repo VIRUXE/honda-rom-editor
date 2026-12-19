@@ -23,6 +23,7 @@ public sealed class SettingBox : NumericUpDown {
         Increment = Exact(ValueEdit.Step(def));
         (Minimum, Maximum) = (Exact(min), Exact(max));
         TextAlign = HorizontalAlignment.Right;
+        if (document.IsReadOnly) ReadOnly = true;
         ready = true;
         Reload();
         document.Changed += Reload;

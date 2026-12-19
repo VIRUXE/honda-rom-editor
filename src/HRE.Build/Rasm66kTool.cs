@@ -26,11 +26,20 @@ public sealed partial class Rasm66kTool(string executablePath) {
     /// Finds the assembler: <c>HRE_RASM66K</c>, then next to the application, then the PATH.
     /// Null when it is nowhere to be found.
     /// </summary>
-    public static Rasm66kTool? Locate() {
+    public static Rasm66kTool? Locate() =>
+        Candidates().FirstOrDefault(File.Exists) is { } path ? new Rasm66kTool(path) : null;
+
+    /// <summary>
+    /// The paths <see cref="Locate"/> tries, in its order: <c>HRE_RASM66K</c> when set and not
+    /// blank, the file next to the application, then the file in each folder of the PATH.
+    /// </summary>
+    public static IReadOnlyList<string> Candidates() {
         var name = OperatingSystem.IsWindows() ? "rasm66k.exe" : "rasm66k";
-        var candidates = new List<string?> { Environment.GetEnvironmentVariable("HRE_RASM66K"), Path.Combine(AppContext.BaseDirectory, name) };
+        var candidates = new List<string>();
+        if (Environment.GetEnvironmentVariable("HRE_RASM66K") is { } set && !string.IsNullOrWhiteSpace(set)) candidates.Add(set);
+        candidates.Add(Path.Combine(AppContext.BaseDirectory, name));
         candidates.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).Select(dir => Path.Combine(dir, name)));
-        return candidates.FirstOrDefault(File.Exists) is { } path ? new Rasm66kTool(path) : null;
+        return candidates;
     }
 
     /// <summary>

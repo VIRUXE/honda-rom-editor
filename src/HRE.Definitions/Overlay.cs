@@ -99,6 +99,17 @@ public static class OverlayOps {
         return new Overlay([.. kept, .. fresh.Edits]);
     }
 
+    /// <summary>The same edits ordered by symbol (ordinal), then by offset.</summary>
+    public static Overlay Sorted(Overlay overlay) =>
+        new([.. overlay.Edits.OrderBy(e => e.Symbol, StringComparer.Ordinal).ThenBy(e => e.Offset)]);
+
+    /// <summary>
+    /// The edits of a tune after the image on screen changed. <paramref name="assembled"/> is the
+    /// image as built before any edit, <paramref name="edited"/> the image on screen.
+    /// </summary>
+    public static Overlay Track(Overlay existing, RomImage assembled, RomImage edited, IReadOnlyList<ParamDef> defs, SymbolMap map, int? checksumAt) =>
+        Sorted(Fold(existing, FromDiff(assembled, edited, defs, checksumAt), defs, map, edited));
+
     /// <summary>Where an edit writes: its symbol's value plus its offset, when the symbol exists and is not negative.</summary>
     private static long? Address(OverlayEdit e, SymbolMap map) =>
         map.Get(e.Symbol) is { Value: >= 0 } symbol ? symbol.Value + e.Offset : null;

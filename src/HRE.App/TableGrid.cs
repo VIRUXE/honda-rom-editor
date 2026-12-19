@@ -54,6 +54,7 @@ public sealed class TableGrid : DataGridView {
         RowCount = table.Rows;
         ContextMenuStrip = BuildMenu();
         ApplyTheme();
+        if (document.IsReadOnly) ReadOnly = true;
         Reload();
         document.Changed += Reload;
     }

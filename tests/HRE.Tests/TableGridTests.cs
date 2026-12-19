@@ -334,4 +334,28 @@ public class TableGridTests {
             Directory.Delete(folder, recursive: true);
         }
     });
+
+    [Fact]
+    public void TheCellsOfAReadOnlyDocumentCannotBeChanged() => OnUiThread(() => {
+        var session = AppShellTests.MiniSession();
+        var image = session.Document.Image;
+        var document = new RomDocument(image) { IsReadOnly = true };
+        var (fuel, limiter) = (session.Defs[0], session.Defs[2]);
+        var flag = fuel with { Kind = new ParamKind.Switch(0xFF), Offset = 0x100 };
+
+        using var grid = new TableGrid(document, fuel);
+        Assert.True(grid.ReadOnly);
+        grid.CurrentCell = grid[0, 0];
+        grid.NudgeMore(1);
+        Assert.Same(image, document.Image);
+
+        using var box = new SettingBox(document, limiter);
+        Assert.True(box.ReadOnly);
+
+        using var turn = new SwitchBox(document, flag);
+        Assert.False(turn.AutoCheck);
+        var before = turn.Checked;
+        turn.Turn(!before);
+        Assert.Same(image, document.Image);
+    });
 }
