@@ -695,8 +695,15 @@ public sealed class TuneWindowTests : IDisposable {
         var rom = Path.Combine(folder, "mytune-a.bin");
         Assert.True(form.ExportTo(rom));
         var notice = FirstNotice(form);
-        Assert.Equal((Severity.Good, "ROM exported", $"Written to {rom}. It is built for the Board A."), (notice.Severity, notice.Heading, notice.Body));
+        Assert.Equal((Severity.Good, "ROM exported", $"Written to {rom}. It is built for the Board A. Not run on a real engine computer yet."), (notice.Severity, notice.Heading, notice.Body));
         Assert.Equal("Features", form.Page.Page?.Title);
+
+        // Board B was run on a real engine computer: nothing more is said.
+        form.PickEcu("b");
+        BuiltFor(form, "b");
+        var tested = Path.Combine(folder, "mytune-b.bin");
+        Assert.True(form.ExportTo(tested));
+        Assert.Equal($"Written to {tested}. It is built for the Board B.", FirstNotice(form).Body);
     });
 
     [Fact]
@@ -911,14 +918,28 @@ public sealed class TuneWindowTests : IDisposable {
         Settle();
 
         // The file, the ECU, the list, the state, that it is not run yet and the build: each whole, none over another, the row as tall as they need.
-        var parts = form.TuneBar.Controls.Cast<Control>().ToList();
-        Assert.All(parts, part => Assert.True(part.Visible, part.Name));
-        Assert.All(parts, part => Assert.True(form.TuneBar.ClientRectangle.Contains(part.Bounds), $"`{part.Name}` is cut off"));
-        Assert.All(parts.OfType<Label>(), label => Assert.True(label.Width >= label.PreferredWidth && label.Height >= label.PreferredHeight, $"`{label.Text}` is cut off"));
-        Assert.All(parts.SelectMany((a, i) => parts.Skip(i + 1).Select(b => (a, b))), pair =>
-            Assert.False(pair.a.Bounds.IntersectsWith(pair.b.Bounds), $"`{pair.a.Name}` and `{pair.b.Name}` overlap"));
-        Assert.True(form.EcuList.Width > TextRenderer.MeasureText("Board B - Fits, with open points", form.EcuList.Font).Width + form.EcuList.Font.Height);
-        Assert.True(form.TuneBar.Bottom <= form.Tree.Parent!.Parent!.Top);
+        void HoldsAll() {
+            var parts = form.TuneBar.Controls.Cast<Control>().ToList();
+            Assert.All(parts, part => Assert.True(part.Visible, part.Name));
+            Assert.All(parts, part => Assert.True(form.TuneBar.ClientRectangle.Contains(part.Bounds), $"`{part.Name}` is cut off"));
+            Assert.All(parts.OfType<Label>(), label => Assert.True(label.Width >= label.PreferredWidth && label.Height >= label.PreferredHeight, $"`{label.Text}` is cut off"));
+            Assert.All(parts.SelectMany((a, i) => parts.Skip(i + 1).Select(b => (a, b))), pair =>
+                Assert.False(pair.a.Bounds.IntersectsWith(pair.b.Bounds), $"`{pair.a.Name}` and `{pair.b.Name}` overlap"));
+            Assert.True(form.EcuList.Width > TextRenderer.MeasureText("Board B - Fits, with open points", form.EcuList.Font).Width + form.EcuList.Font.Height);
+            Assert.True(form.TuneBar.Bottom <= form.Tree.Parent!.Parent!.Top);
+        }
+        HoldsAll();
+        gate.Release();
+        BuiltFor(form, "a");
+
+        // The longest state, of the ECU that cannot be built, with that nobody has run it and the build of the ECU it is shown as.
+        gate.Hold();
+        form.PickEcu("b");
+        form.PickEcu("c");
+        Settle();
+        Assert.Equal("Cannot be built yet", form.FitLabel.Text);
+        Assert.Equal("Building the ROM for the Board A...", form.BuildLabel.Text);
+        HoldsAll();
         gate.Release();
         BuiltFor(form, "a");
     });
@@ -1391,5 +1412,246 @@ public sealed class TuneWindowTests : IDisposable {
         form.Activate();
         Settle();
         Assert.True(again.Focused);
+    });
+
+    [Fact]
+    public void AChangeMadeInTheDialogWhileABuildEndsReachesTheTuneTheFileAndTheRom() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        var path = FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain);
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(path);
+        Built(form);
+        Assert.True(form.SelectParam("Fuel Map (Low Cam)"));
+        var tune = form.CurrentTune!;
+        var grid = form.Page.Grid!;
+        var left = grid.Document;
+        grid.ClearSelection();
+        grid[0, 0].Selected = true;
+        grid.CurrentCell = grid[0, 0];
+
+        // Another ECU is picked; back in the cells, Ctrl+E opens the dialog, and the build ends while it is open.
+        gate.Hold();
+        form.PickEcu("b");
+        PumpUntil(() => gate.Started == 2);
+        var asked = false;
+        grid.AskDialog = dialog => {
+            asked = true;
+            dialog.Type("5");
+            gate.Release();
+            PumpUntil(() => !form.IsBuilding && tune.Shown!.EcuId == "b");
+            // The page was made anew for the new ROM under the dialog: these cells are gone from it.
+            Assert.NotSame(grid, form.Page.Grid);
+            dialog.Confirm();
+            return dialog.DialogResult;
+        };
+        Item(form, "&Change selected cells...").PerformClick();
+        Assert.True(asked);
+        var value = left.Image[FakeTuneBuilds.TblFuel];
+        Assert.NotEqual(0x40, value);
+
+        // The change is in the tune, and the ROM is built again with it.
+        BuiltFor(form, "b");
+        Assert.Contains(new OverlayEdit("tbl_fuel", 0, value), tune.Current.Overlay.Edits);
+        Assert.True(tune.IsDirty);
+        Assert.Equal("mytune.hre (changes not saved) - Honda ROM Editor", form.Text);
+        Assert.Equal(value, tune.Shown!.Document!.Image[FakeTuneBuilds.TblFuel]);
+        var shown = form.Page.Grid!;
+        Assert.Same(tune.Shown.Document, shown.Document);
+        Assert.Equal(TableEdit.CellText(left.Image, shown.Def, 0, 0), shown[0, 0].FormattedValue);
+
+        var rom = Path.Combine(folder, "mytune-b.bin");
+        Assert.True(form.ExportTo(rom));
+        Assert.Equal(value, File.ReadAllBytes(rom)[FakeTuneBuilds.TblFuel]);
+        Assert.True(form.SaveTo(path));
+        Assert.Contains(new OverlayEdit("tbl_fuel", 0, value), TuneFile.Parse(File.ReadAllText(path)).Overlay.Edits);
+    });
+
+    [Fact]
+    public void ANumberTypedIntoACellAndNotEnteredWhenABuildEndsIsKept() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        Assert.True(form.SelectParam("Fuel Map (Low Cam)"));
+        var tune = form.CurrentTune!;
+        var grid = form.Page.Grid!;
+        var left = grid.Document;
+        grid.Focus();
+        grid.ClearSelection();
+        grid.CurrentCell = grid[0, 0];
+        Settle();
+
+        gate.Hold();
+        form.PickEcu("b");
+        PumpUntil(() => gate.Started == 2);
+        // 5 is typed into the cell, and Enter is not pressed yet.
+        Assert.True(grid.TypeChar('5'));
+        Assert.True(grid.IsCurrentCellInEditMode);
+        Assert.Equal(0x40, left.Image[FakeTuneBuilds.TblFuel]);
+
+        gate.Release();
+        PumpUntil(() => form.Page.Grid != grid);
+        BuiltFor(form, "b");
+        Assert.Equal(5, left.Image[FakeTuneBuilds.TblFuel]);
+        Assert.Contains(new OverlayEdit("tbl_fuel", 0, 5), tune.Current.Overlay.Edits);
+        Assert.Equal(5, tune.Shown!.Document!.Image[FakeTuneBuilds.TblFuel]);
+        Assert.Equal("5", form.Page.Grid![0, 0].FormattedValue);
+        Assert.Equal("mytune.hre (changes not saved) - Honda ROM Editor", form.Text);
+    });
+
+    [Fact]
+    public void PickingAnEcuThatCannotBeBuiltMakesTheTableReadOnlyAtOnce() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "b" });
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        Assert.True(form.SelectParam("Fuel Map (Low Cam)"));
+        Assert.False(form.Page.Grid!.ReadOnly);
+
+        // Shown as built for Board B; Board C is built as Board A, which takes a while.
+        gate.Hold();
+        form.PickEcu("c");
+        Assert.True(form.IsBuilding);
+        Assert.Equal("b", form.CurrentTune!.Shown!.EcuId);
+        Assert.True(form.Page.Grid!.ReadOnly);
+        Assert.Equal("Read only while the Board C is picked", FirstNotice(form).Heading);
+        Assert.False(Item(form, "&Change selected cells...").Enabled);
+        Assert.False(form.CurrentTune.IsDirty);
+        gate.Release();
+        BuiltFor(form, "a");
+        Assert.True(form.Page.Grid!.ReadOnly);
+        Assert.False(form.CurrentTune.IsDirty);
+    });
+
+    [Fact]
+    public void ABuildThatFailsAfterAFeatureIsSwitchedIsToldOnTheFeaturesPage() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        var fake = context.Build!;
+        // The build stops whenever Feature X is off.
+        var failing = context with {
+            Build = (romBase, tune, ecu, buildFolder, cancel) => tune.Features.GetValueOrDefault("FEATURE_X", true)
+                ? fake(romBase, tune, ecu, buildFolder, cancel)
+                : Task.FromException<BuildResult>(new BuildToolException("rasm66k.exe ended with code 3")),
+        };
+        using var form = Window(failing, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        form.Tree.SelectedNode = Entry(form, "Features");
+        Assert.DoesNotContain(form.Page.Page!.Blocks.OfType<PageBlock.Notice>(), n => n.Severity == Severity.Problem);
+
+        var tune = form.CurrentTune!;
+        form.Page.Controls.OfType<ThemedCheckBox>().Single(b => b.Text == "Feature X").AccessibilityObject.DoDefaultAction();
+        PumpUntil(() => !tune.Current.Features.GetValueOrDefault("FEATURE_X", true) && !form.IsBuilding && tune.BuildFailure is not null);
+        Settle();
+        Assert.Equal(ListPage.Features, form.Tree.SelectedNode?.Tag);
+        Assert.Equal("Features", form.Page.Page?.Title);
+        Assert.Equal("The ROM for the Board A could not be built", FirstNotice(form).Heading);
+        Assert.Contains(form.Page.Controls.OfType<Button>(), b => b.Text == "Report a problem");
+        // It is the notice the first page shows.
+        Assert.Equal(Details.Tune(tune).Blocks.OfType<PageBlock.Notice>().First(n => n.Severity == Severity.Problem), FirstNotice(form));
+    });
+
+    [Fact]
+    public void WithoutTheAssemblerNoNewTuneIsOfferedAndTheMenuSaysWhy() => AppShellTests.OnUiThread(() => {
+        var (_, _, context) = Setup();
+        using var form = Window(context with { Build = null }, new AppSettings { LastEcu = "a" });
+        var newTune = Item(form, "&New tune");
+        Assert.False(newTune.Enabled);
+        Assert.Equal("Not available: Honda ROM Editor did not find the program rasm66k, which it needs to build the ROM of a tune", newTune.AccessibleDescription);
+        Assert.Equal(Details.NewTuneUnavailable, newTune.AccessibleDescription);
+        Assert.DoesNotContain(form.Page.Page!.Blocks.OfType<PageBlock.Actions>().SelectMany(a => a.Items), a => a.Command == PageCommand.NewTune);
+        form.NewTune();
+        Assert.Null(form.CurrentTune);
+
+        // With it, the item is there and says what it does.
+        using var built = Window(context, new AppSettings { LastEcu = "a" });
+        Assert.True(Item(built, "&New tune").Enabled);
+        Assert.Equal("Start a tune on the program that comes with Honda ROM Editor, with nothing changed", Item(built, "&New tune").AccessibleDescription);
+    });
+
+    [Fact]
+    public void AfterTheWindowClosesTheBuildOfItsTuneEndsAndItsFolderGoes() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        _ = form.Handle;
+        Assert.True(form.WhenTunesClosed().IsCompleted);
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var tune = form.CurrentTune!;
+
+        gate.Hold();
+        tune.PickEcu("b");
+        PumpUntil(() => gate.Started == 2);
+        form.Close();
+        // As the program does once its window has closed: no message is handled while it waits.
+        Assert.True(form.WhenTunesClosed().Wait(TimeSpan.FromSeconds(5)), "the build of the tune did not end");
+        Assert.Equal(1, gate.Cancelled);
+        Assert.False(Directory.Exists(tune.BuildFolder));
+        gate.Release();
+    });
+
+    [Fact]
+    public void AnotherEntryPickedWhileACellIsTypedInKeepsTheNumberAndThrowsNothing() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        Assert.True(form.SelectParam("Fuel Map (Low Cam)"));
+        var grid = form.Page.Grid!;
+        grid.Focus();
+        grid.ClearSelection();
+        grid.CurrentCell = grid[0, 0];
+        Settle();
+        Assert.True(grid.TypeChar('5'));
+        Assert.True(grid.IsCurrentCellInEditMode);
+
+        // The list changes while the field for typing is still up, as a command of the menu can change it.
+        Assert.True(form.SelectParam("Rev Limiter"));
+        Settle();
+        Assert.True(grid.IsDisposed);
+        Assert.Equal("Rev Limiter", form.Page.Page?.Title);
+        Assert.Contains(new OverlayEdit("tbl_fuel", 0, 5), form.CurrentTune!.Current.Overlay.Edits);
+        Assert.Equal("mytune.hre (changes not saved) - Honda ROM Editor", form.Text);
+
+        // A ROM file's table the same way.
+        form.OpenFile(MiniRomIn(folder));
+        Assert.True(form.SelectParam("Fuel Map"));
+        var cells = form.Page.Grid!;
+        cells.Focus();
+        cells.ClearSelection();
+        cells.CurrentCell = cells[0, 0];
+        Settle();
+        var before = form.Session!.Document.Image;
+        Assert.True(cells.TypeChar('9'));
+        Assert.True(form.ShowNotes());
+        Settle();
+        Assert.True(cells.IsDisposed);
+        Assert.NotSame(before, form.Session.Document.Image);
+        Assert.Equal("9", TableEdit.CellText(form.Session.Document.Image, cells.Def, 0, 0));
+    });
+
+    [Fact]
+    public void AGridDisposedWhileACellIsTypedInEndsTheTypingFirst() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        Assert.True(form.SelectParam("Fuel Map (Low Cam)"));
+        var grid = form.Page.Grid!;
+        grid.Focus();
+        grid.ClearSelection();
+        grid.CurrentCell = grid[0, 0];
+        Settle();
+        // Not a number: nothing is changed, and no field for typing is left up.
+        Assert.True(grid.TypeChar('.'));
+        Assert.True(grid.IsCurrentCellInEditMode);
+        grid.Dispose();
+        Assert.True(grid.IsDisposed);
+        Assert.False(form.CurrentTune!.IsDirty);
     });
 }

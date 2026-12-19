@@ -67,12 +67,11 @@ public static class TuneBuilder {
         problems.AddRange(resolveProblems);
         var result = new BuildResult { Assembled = assembled, Map = map, Defs = defs, Problems = problems, Diagnostics = assembly.Diagnostics };
 
-        RomImage image;
-        try {
-            image = Checksum.Fix(OverlayOps.Apply(tune.Overlay, assembled, map));
-        } catch (OverlayException e) {
-            return result with { Problems = [.. problems, e.Message] };
+        // Every edit that cannot be written is listed, not only the first.
+        if (OverlayOps.Misfits(tune.Overlay, assembled, map) is { Count: > 0 } misfits) {
+            return result with { Problems = [.. problems, .. misfits.Select(m => m.Message)], Misfits = misfits };
         }
+        var image = Checksum.Fix(OverlayOps.Apply(tune.Overlay, assembled, map));
         image.Save(imagePath);
         return result with { Image = image };
     }

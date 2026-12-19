@@ -9,6 +9,9 @@ public static partial class Details {
     /// <summary>What is said of an ECU nobody has run a tune on yet, wherever the ECU is named.</summary>
     public const string Untested = "Not run on a real engine computer yet";
 
+    /// <summary>What File > New tune says while it cannot be used: why, in plain words.</summary>
+    public const string NewTuneUnavailable = "Not available: Honda ROM Editor did not find the program rasm66k, which it needs to build the ROM of a tune";
+
     /// <summary>How a program fits an ECU, in words: the state is never left to a colour or a symbol.</summary>
     public static string FitWords(FitState state) => state switch {
         FitState.Fits => "Fits",
@@ -33,6 +36,26 @@ public static partial class Details {
 
     private static string UntestedSuffix(EcuDef ecu) => ecu.Tested ? "" : $". {Untested}.";
 
+    /// <summary>A sentence that names an ECU, ended, and followed by <see cref="Untested"/> when nobody has run a tune on that ECU yet.</summary>
+    public static string WithUntested(string sentence, EcuDef ecu) => ecu.Tested ? $"{sentence}." : $"{sentence}. {Untested}.";
+
+    /// <summary>The title of the dialog that asks where to export the ROM: the ECU it is for, and whether nobody has run a tune on it yet.</summary>
+    public static string ExportTitle(EcuDef ecu) => ecu.Tested ? $"Export the ROM for the {ecu.Name}" : $"Export the ROM for the {ecu.Name} (not run on a real engine computer yet)";
+
+    /// <summary>What is said when another ECU is picked and its ROM is being built.</summary>
+    public static string BuildingTold(TuneSession s) => WithUntested($"Building the ROM for the {s.BuildEcu.Name}", s.BuildEcu);
+
+    /// <summary>What is said once the ROM for the ECU picked is on screen, or when it was already.</summary>
+    public static string ShownTold(TuneSession s) => s.Fit.State == FitState.CannotBuild
+        ? $"{WithUntested($"Cannot be built for the {s.Ecu.Name} yet", s.Ecu)} {WithUntested($"Shown as built for the {s.BuildEcu.Name}", s.BuildEcu)}"
+        : WithUntested($"Built for the {s.Ecu.Name}. {FitWords(s.Fit.State)}", s.Ecu);
+
+    /// <summary>What is said when an ECU is picked and nothing can be built on this computer.</summary>
+    public static string PickedUnbuiltTold(TuneSession s) => $"{WithUntested($"{s.Ecu.Name} picked", s.Ecu)} The ROM cannot be built on this computer.";
+
+    /// <summary>What is said once a ROM is exported.</summary>
+    public static string ExportedTold(ExportResult.Written written, TuneSession s) => WithUntested($"Exported {Path.GetFileName(written.Path)} for the {s.Ecu.Name}", s.Ecu);
+
     /// <summary>The first page of a tune: whether it fits the ECU picked, what is left open, and what the tune holds.</summary>
     public static DetailPage Tune(TuneSession s) {
         var manifest = s.Base.Manifest;
@@ -50,23 +73,7 @@ public static partial class Details {
             blocks.Add(new PageBlock.Section("Where rasm66k was looked for", [.. s.Context.AssemblerPlaces.Select(p => new DetailRow("", p))], Technical: true));
         }
 
-        if (s.BuildFailure is { } failure) {
-            blocks.Add(new PageBlock.Notice(Severity.Problem, $"The ROM for the {ecu.Name} could not be built", FailureBody(s, failure)));
-            blocks.Add(ReportActions());
-            blocks.Add(new PageBlock.Section("What went wrong", [new("", failure.Message)], Technical: true));
-        }
-
-        if (shown is { Document: null }) {
-            if (shown.Result.Assembled is null) {
-                blocks.Add(new PageBlock.Notice(Severity.Problem, "The program of this tune could not be built",
-                    "The program that comes with Honda ROM Editor did not build. This is a fault in Honda ROM Editor; please report it with the technical details."));
-                blocks.Add(ReportActions());
-                blocks.Add(new PageBlock.Section("What the assembler said", [.. shown.Result.Diagnostics.Select(d => new DetailRow("", d.ToString()))], Technical: true));
-            } else {
-                blocks.Add(new PageBlock.Notice(Severity.Problem, "Some changed values of this tune do not fit this program",
-                    "They point at places the program does not have, so the ROM was not built. Your tune was not changed; the values are listed under the technical details."));
-            }
-        }
+        blocks.AddRange(BuildProblem(s));
 
         if (s.IsBuilding) {
             blocks.Add(new PageBlock.Notice(Severity.Info, $"Building the ROM for the {s.BuildEcu.Name}",
@@ -151,6 +158,40 @@ public static partial class Details {
         return new DetailPage(s.FileName, $"Tune made on the {manifest.Name} program", blocks);
     }
 
+    /// <summary>
+    /// Why the last build gave no ROM, when it gave none: what went wrong in plain words, the way on,
+    /// and what was said, for the technical section. The first page and the Features page both
+    /// start with it. Empty after a build that gave a ROM, and while none has ended.
+    /// </summary>
+    public static IReadOnlyList<PageBlock> BuildProblem(TuneSession s) {
+        var blocks = new List<PageBlock>();
+        if (s.BuildFailure is { } failure) {
+            blocks.Add(new PageBlock.Notice(Severity.Problem, $"The ROM for the {s.Ecu.Name} could not be built", FailureBody(s, failure)));
+            blocks.Add(ReportActions());
+            blocks.Add(new PageBlock.Section("What went wrong", [new("", failure.Message)], Technical: true));
+        }
+        if (s.Shown is not { Document: null } shown) return blocks;
+        if (shown.Result.Assembled is null) {
+            blocks.Add(new PageBlock.Notice(Severity.Problem, "The program of this tune could not be built",
+                "The program that comes with Honda ROM Editor did not build. This is a fault in Honda ROM Editor; please report it with the technical details."));
+            blocks.Add(ReportActions());
+            blocks.Add(new PageBlock.Section("What the assembler said", [.. shown.Result.Diagnostics.Select(d => new DetailRow("", d.ToString()))], Technical: true));
+            return blocks;
+        }
+        blocks.Add(new PageBlock.Notice(Severity.Problem, "Some changed values of this tune do not fit this program",
+            "They point at places the program does not have, so the ROM was not built. Your tune was not changed. You can still save it: these values are kept in the file. A newer version of Honda ROM Editor may know them."));
+        if (shown.Result.Misfits.Count > 0) blocks.Add(new PageBlock.Section("Changed values that do not fit", [.. shown.Result.Misfits.Select(m => new DetailRow("", MisfitWords(m)))]));
+        return blocks;
+    }
+
+    /// <summary>A changed value that does not fit, as the tune file names it, and why.</summary>
+    private static string MisfitWords(OverlayMisfit misfit) {
+        var (name, at, value) = (misfit.Edit.Symbol, misfit.Edit.Offset.ToString(Format), misfit.Edit.Value.ToString(Format));
+        return misfit.Kind == OverlayErrorKind.UnknownSymbol
+            ? $"{name}, byte {at}, set to {value}: this program has no place of that name."
+            : $"{name}, byte {at}, set to {value}: that place is past the end of the ROM.";
+    }
+
     /// <summary>The page of the notes kept in the tune.</summary>
     public static DetailPage TuneNotes(TuneSession s) {
         var document = s.Shown?.Document ?? throw new InvalidOperationException("the notes of a tune are shown only while a ROM of it is on screen");
@@ -160,7 +201,8 @@ public static partial class Details {
     /// <summary>The page of the features and options of the tune's program.</summary>
     public static DetailPage Features(TuneSession s) {
         var manifest = s.Base.Manifest;
-        var blocks = new List<PageBlock> {
+        // A switch whose build went wrong is told here too, where it was switched.
+        var blocks = new List<PageBlock>(BuildProblem(s)) {
             new PageBlock.Paragraph("Each one changes the program that is built into the ROM. Switching one builds the ROM again, and is a change to the tune that you save."),
         };
         if (!s.CanBuild) blocks.Add(new PageBlock.Paragraph("They cannot be switched while the ROM cannot be built on this computer."));
@@ -245,7 +287,7 @@ public static partial class Details {
 
     /// <summary>What to show after a ROM was exported: where it is, and the ECU it is for.</summary>
     public static IReadOnlyList<PageBlock> Exported(ExportResult.Written written, TuneSession s) => [
-        new PageBlock.Notice(Severity.Good, "ROM exported", $"Written to {written.Path}. It is built for the {s.Ecu.Name}."),
+        new PageBlock.Notice(Severity.Good, "ROM exported", WithUntested($"Written to {written.Path}. It is built for the {s.Ecu.Name}", s.Ecu)),
         new PageBlock.Actions([new("Dismiss", PageCommand.Dismiss)]),
     ];
 

@@ -19,6 +19,9 @@ public sealed record BuildResult {
     /// <summary>Definitions that could not be resolved, and an overlay that could not be applied.</summary>
     public IReadOnlyList<string> Problems { get; init; } = [];
 
+    /// <summary>Every edit of the overlay that could not be written, which is why there is no <see cref="Image"/>; empty otherwise.</summary>
+    public IReadOnlyList<OverlayMisfit> Misfits { get; init; } = [];
+
     public IReadOnlyList<Diagnostic> Diagnostics { get; init; } = [];
 
     public bool Succeeded => Image is not null;
@@ -46,12 +49,10 @@ public static class ProjectBuilder {
         var (defs, problems) = ParamDefinitions.Resolve(project.Definitions, map);
         var result = new BuildResult { Assembled = assembled, Map = map, Defs = defs, Problems = problems, Diagnostics = assembly.Diagnostics };
 
-        RomImage image;
-        try {
-            image = Checksum.Fix(OverlayOps.Apply(project.Overlay, assembled, map));
-        } catch (OverlayException e) {
-            return result with { Problems = [.. problems, e.Message] };
+        if (OverlayOps.Misfits(project.Overlay, assembled, map) is { Count: > 0 } misfits) {
+            return result with { Problems = [.. problems, .. misfits.Select(m => m.Message)], Misfits = misfits };
         }
+        var image = Checksum.Fix(OverlayOps.Apply(project.Overlay, assembled, map));
         image.Save(project.OutputPath);
         return result with { Image = image };
     }

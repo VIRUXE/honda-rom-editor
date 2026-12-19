@@ -93,7 +93,8 @@ public sealed class TuneView {
 /// <summary>
 /// A tune opened from a file, or started new: the tune as last saved and as it is now, the program
 /// it is made on, the ECU picked, and the build on screen. Every change of the image on screen is
-/// turned back into edits of the tune; a change of the ECU, a feature or an option builds again.
+/// turned back into edits of the tune, and so is a change of an image it replaced since the last
+/// build ended; a change of the ECU, a feature or an option builds again.
 /// The tune is the truth: a build that ends after the tune changed is thrown away and asked for
 /// again, so no edit is lost to it. Used from the window's thread; builds run elsewhere and come
 /// back through the <see cref="SynchronizationContext"/> current when the session was made.
@@ -112,8 +113,19 @@ public sealed class TuneSession : IDisposable {
 
     private readonly AppSettings settings;
     private readonly TuneBuildQueue queue;
-    private RomDocument? watched;
+
+    /// <summary>The documents whose changes go into the tune: the one on screen, and those it replaced since the last build ended.</summary>
+    private readonly Dictionary<RomDocument, Followed> followed = new(ReferenceEqualityComparer.Instance);
+
     private bool disposed;
+
+    /// <summary>A document followed into the tune: the build it holds, the image as it was after its last change, and what was subscribed to it.</summary>
+    private sealed class Followed(TuneView view, RomImage seen) {
+        public TuneView View { get; } = view;
+        public RomImage Seen { get; set; } = seen;
+        public Action? Changed { get; set; }
+        public Action? NotesChanged { get; set; }
+    }
 
     private TuneSession(string? path, Tune tune, RomBase romBase, BaseAge age, TuneContext context, AppSettings settings) {
         Path = path;
@@ -276,7 +288,9 @@ public sealed class TuneSession : IDisposable {
     /// had been picked yet: then the pick is remembered, as it was the user's. When the build is
     /// for the same ECU as before (an ECU the program cannot be built for falls back to the one it
     /// was written for) and the image on screen is that of the tune, nothing is built: the image is
-    /// shown again at once, read only or not as the new ECU wants. After <see cref="Dispose"/>, does nothing.
+    /// shown again at once, read only or not as the new ECU wants. An ECU the program cannot be built
+    /// for makes the image on screen read only at once in any case, while its build runs. After
+    /// <see cref="Dispose"/>, does nothing.
     /// </summary>
     /// <exception cref="ArgumentException">The id is not one of <see cref="Choices"/>.</exception>
     public void PickEcu(string ecuId) {
@@ -297,8 +311,16 @@ public sealed class TuneSession : IDisposable {
                 Job = shown.Job,
                 Result = shown.Result,
                 Document = new RomDocument(document.Image, Current.Notes) { IsReadOnly = Fit.State == FitState.CannotBuild },
-            });
+            }, buildEnded: false);
             return;
+        }
+        if (Fit.State == FitState.CannotBuild && Shown is { Document: { IsReadOnly: false } editable } before) {
+            // Another image is to be built, but this ECU cannot be changed from the moment it is picked.
+            Show(new TuneView {
+                Job = before.Job,
+                Result = before.Result,
+                Document = new RomDocument(editable.Image, Current.Notes) { IsReadOnly = true },
+            }, buildEnded: false);
         }
         if (CanBuild) RequestBuild();
     }
@@ -422,14 +444,20 @@ public sealed class TuneSession : IDisposable {
     /// <summary>Completes when no build runs or waits; after <see cref="Dispose"/>, when the stopped build has returned.</summary>
     public Task WhenIdle() => queue.WhenIdle();
 
-    /// <summary>Stops the build that runs, lets go of the build on screen and, once the build has returned, deletes the build folder. Does not wait.</summary>
+    /// <summary>
+    /// Completes once the session is closed, the build it stopped has returned and the build folder
+    /// is gone; null until <see cref="Dispose"/>. Never faults: a folder that cannot be deleted is left for a later start.
+    /// </summary>
+    public Task? Closed { get; private set; }
+
+    /// <summary>Stops the build that runs, lets go of the build on screen and, once the build has returned, deletes the build folder. Does not wait: <see cref="Closed"/> tells when that is done.</summary>
     public void Dispose() {
         if (disposed) return;
         disposed = true;
         queue.Dispose();
-        Watch(null);
+        foreach (var document in followed.Keys.ToList()) Unfollow(document);
         var folder = BuildFolder;
-        _ = queue.WhenIdle().ContinueWith(_ => BuildFolders.Delete(folder), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        Closed = queue.WhenIdle().ContinueWith(_ => BuildFolders.Delete(folder), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
     /// <summary>The build, away from the window: the folder is marked in use, then the program is built in it.</summary>
@@ -455,7 +483,7 @@ public sealed class TuneSession : IDisposable {
         }
         if (done.Failure is { } failure) {
             BuildFailure = failure;
-            Show(null);
+            Show(null, buildEnded: true);
             return;
         }
         var result = done.Result!;
@@ -464,38 +492,58 @@ public sealed class TuneSession : IDisposable {
             Job = done.Job,
             Result = result,
             Document = result.Image is { } image ? new RomDocument(image, Current.Notes) { IsReadOnly = Fit.State == FitState.CannotBuild } : null,
-        });
+        }, buildEnded: true);
     }
 
-    private void Show(TuneView? view) {
+    /// <summary>
+    /// Puts a build on screen. The document it replaces is still followed until the next build
+    /// ends: a change made in it as it went (a dialog that was open over its table, a number being
+    /// typed into a cell) still reaches the tune. When a build has ended, the documents replaced
+    /// before it are let go.
+    /// </summary>
+    private void Show(TuneView? view, bool buildEnded) {
+        if (buildEnded) {
+            foreach (var old in followed.Keys.Where(d => !ReferenceEquals(d, Shown?.Document)).ToList()) Unfollow(old);
+        }
         // The session follows the new document before anyone else hears of it, so its handlers run first.
-        Watch(view?.Document);
+        if (view?.Document is { } document) Follow(document, view);
         Shown = view;
         ShownChanged?.Invoke();
     }
 
-    private void Watch(RomDocument? document) {
-        if (watched is not null) {
-            watched.Changed -= OnImageChanged;
-            watched.NotesChanged -= OnNotesChanged;
-        }
-        watched = document;
-        if (watched is not null) {
-            watched.Changed += OnImageChanged;
-            watched.NotesChanged += OnNotesChanged;
-        }
+    private void Follow(RomDocument document, TuneView view) {
+        var entry = new Followed(view, document.Image);
+        entry.Changed = () => OnImageChanged(document, entry);
+        entry.NotesChanged = () => OnNotesChanged(document);
+        document.Changed += entry.Changed;
+        document.NotesChanged += entry.NotesChanged;
+        followed[document] = entry;
     }
 
-    /// <summary>A cell changed, or a change was undone or done again: the edits of the tune follow the image on screen.</summary>
-    private void OnImageChanged() {
-        if (Shown is not { Document: { } document, Result: { Assembled: { } assembled, Map: { } map } result }) return;
-        Current = Current with { Overlay = OverlayOps.Track(Current.Overlay, assembled, document.Image, result.Defs, map, ChecksumAt) };
+    private void Unfollow(RomDocument document) {
+        if (!followed.Remove(document, out var entry)) return;
+        document.Changed -= entry.Changed;
+        document.NotesChanged -= entry.NotesChanged;
+    }
+
+    /// <summary>
+    /// A cell changed, or a change was undone or done again: the bytes it touched become edits of
+    /// the tune, measured against the build of that document. A change of a document the one on
+    /// screen replaced is not in the image on screen: the ROM is built again with it.
+    /// </summary>
+    private void OnImageChanged(RomDocument document, Followed entry) {
+        var before = entry.Seen;
+        entry.Seen = document.Image;
+        if (entry.View.Result is not { Assembled: { } assembled, Map: { } map } result) return;
+        Current = Current with { Overlay = OverlayOps.TrackChange(Current.Overlay, before, document.Image, assembled, result.Defs, map, ChecksumAt) };
         TuneChanged?.Invoke();
+        if (!ReferenceEquals(document, Shown?.Document) && CanBuild) RequestBuild();
     }
 
-    private void OnNotesChanged() {
-        if (watched is null) return;
-        Current = Current with { Notes = watched.Notes.ReplaceLineEndings("\n") };
+    /// <summary>The notes typed on screen; a document that was replaced no longer has the notes of the tune.</summary>
+    private void OnNotesChanged(RomDocument document) {
+        if (!ReferenceEquals(document, Shown?.Document)) return;
+        Current = Current with { Notes = document.Notes.ReplaceLineEndings("\n") };
         TuneChanged?.Invoke();
     }
 

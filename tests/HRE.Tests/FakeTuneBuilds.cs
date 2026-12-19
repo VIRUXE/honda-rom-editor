@@ -156,12 +156,10 @@ internal static class FakeTuneBuilds {
         Directory.CreateDirectory(buildFolder);
         var imagePath = Path.Combine(buildFolder, romBase.Id + ".bin");
         File.Delete(imagePath);
-        RomImage image;
-        try {
-            image = Checksum.Fix(OverlayOps.Apply(tune.Overlay, assembled, map));
-        } catch (OverlayException e) {
-            return result with { Problems = [.. problems, e.Message] };
+        if (OverlayOps.Misfits(tune.Overlay, assembled, map) is { Count: > 0 } misfits) {
+            return result with { Problems = [.. problems, .. misfits.Select(m => m.Message)], Misfits = misfits };
         }
+        var image = Checksum.Fix(OverlayOps.Apply(tune.Overlay, assembled, map));
         image.Save(imagePath);
         return result with { Image = image };
     };

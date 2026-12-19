@@ -802,4 +802,117 @@ public sealed class TuneSessionTests : IDisposable {
         Assert.Equal(99, File.ReadAllBytes(path)[0x104]);
         Assert.Equal(0x55, File.ReadAllBytes(path)[fuel + 1]);
     });
+
+    [Fact]
+    public void AChangeToADocumentThatWasReplacedReachesTheTuneAndIsBuiltIn() => Isolated(() => {
+        var (folder, gate, context) = Setup();
+        var session = Opened(FakeTuneBuilds.WriteTune(folder, "replaced.hre", Plain), context, OnEcu("a"));
+        Idle(session);
+        var replaced = Document(session);
+        session.PickEcu("b");
+        Idle(session);
+        Assert.NotSame(replaced, Document(session));
+        Assert.Equal(2, gate.Started);
+
+        // A dialog that was open over the table of the ROM replaced is answered now: the change goes into the tune.
+        gate.Hold();
+        var changes = 0;
+        session.TuneChanged += () => changes++;
+        Assert.True(replaced.Apply("Change", [(FakeTuneBuilds.TblFuel + 2, 0x77)]));
+        Assert.Equal([Edit("tbl_fuel", 2, 0x77)], session.Current.Overlay.Edits);
+        Assert.True(session.IsDirty);
+        Assert.Equal(1, changes);
+        // The ROM on screen does not hold it: it is built again.
+        Assert.True(session.IsBuilding);
+
+        // A change on screen meanwhile is kept beside it.
+        Assert.True(Document(session).Apply("Change", [(FakeTuneBuilds.TblFuel + 1, 0x66)]));
+        Assert.Equal([Edit("tbl_fuel", 1, 0x66), Edit("tbl_fuel", 2, 0x77)], session.Current.Overlay.Edits);
+
+        gate.Release();
+        Idle(session);
+        Assert.Equal("b", session.Shown!.EcuId);
+        Assert.Equal(session.Current, session.Shown.Job.Tune);
+        Assert.Equal(0x77, ImageOf(session)[FakeTuneBuilds.TblFuel + 2]);
+        Assert.Equal(0x66, ImageOf(session)[FakeTuneBuilds.TblFuel + 1]);
+        Assert.Equal(0x22, ImageOf(session)[FakeTuneBuilds.EcuByte]);
+
+        // Once a build has ended after it, the document replaced is let go.
+        var tune = session.Current;
+        Assert.True(replaced.Apply("Change", [(FakeTuneBuilds.TblFuel + 3, 0x55)]));
+        Assert.Equal(tune, session.Current);
+        Assert.False(session.IsBuilding);
+    });
+
+    [Fact]
+    public void PickingAnEcuThatCannotBeBuiltMakesTheImageOnScreenReadOnlyAtOnce() => Isolated(() => {
+        var (folder, gate, context) = Setup();
+        // Shown as built for b: c is built as a, the ECU the program was written for.
+        var session = Opened(FakeTuneBuilds.WriteTune(folder, "other.hre", Plain), context, OnEcu("b"));
+        Idle(session);
+        Assert.False(Document(session).IsReadOnly);
+        gate.Hold();
+        session.PickEcu("c");
+        Assert.True(session.IsBuilding);
+        Assert.Equal("b", session.Shown!.EcuId);
+        Assert.True(Document(session).IsReadOnly);
+        Assert.False(Document(session).Apply("Change", [(FakeTuneBuilds.TblFuel, 0x77)]));
+        Assert.False(session.IsDirty);
+        gate.Release();
+        Idle(session);
+        Assert.Equal("a", session.Shown!.EcuId);
+        Assert.True(Document(session).IsReadOnly);
+
+        // And while another build runs.
+        var running = Opened(FakeTuneBuilds.WriteTune(folder, "running.hre", Plain), context, OnEcu("a"));
+        Idle(running);
+        gate.Hold();
+        running.PickEcu("b");
+        Until(() => gate.Started == 4, "the build for b to start");
+        Assert.False(Document(running).IsReadOnly);
+        running.PickEcu("c");
+        Assert.True(Document(running).IsReadOnly);
+        Assert.False(Document(running).Apply("Change", [(FakeTuneBuilds.TblFuel, 0x77)]));
+        Assert.False(running.IsDirty);
+        gate.Release();
+        Idle(running);
+        Assert.Equal("a", running.Shown!.EcuId);
+        Assert.True(Document(running).IsReadOnly);
+    });
+
+    [AssemblerFact]
+    public void AP28TuneEditedAndExportedForTheP07IsTheRomTheLibraryBuilds() => Isolated(() => {
+        var folder = NewFolder();
+        // The programs and ECUs as the application loads them, from the repository.
+        var context = AppStartup.LoadTunes(Workspace.RepositoryRoot) with { BuildRoot = Path.Combine(folder, "builds"), Build = TuneContext.With(Tools.Assembler!) };
+        var p28 = Assert.Single(context.Bases, b => b.Id == "p28-230");
+        var session = TuneSession.New(p28, context, OnEcu("p28"));
+        sessions.Add(session);
+        Idle(session);
+        Assert.Null(session.BuildFailure);
+        Assert.Equal("p28", session.Shown!.EcuId);
+
+        // A cell of a fuel table, raised as the window would.
+        var fuel = session.Shown.Defs.First(d => d.Category == "Fuel" && d.Kind is ParamKind.Table);
+        var document = Document(session);
+        var at = fuel.Offset;
+        var value = (byte)(document.Image[at] + 1);
+        Assert.True(document.Apply("Change", [(at, value)]));
+        Assert.Single(session.Current.Overlay.Edits);
+
+        session.PickEcu("p07-lean");
+        Idle(session);
+        Assert.Null(session.BuildFailure);
+        Assert.Equal("p07-lean", session.Shown!.EcuId);
+        var path = Path.Combine(folder, session.ExportName);
+        Assert.Equal(new ExportResult.Written(path, "p07-lean"), session.Export(path));
+
+        var expected = TuneBuilder.BuildAsync(p28, session.Current, "p07-lean", Tools.Assembler!, Path.Combine(folder, "library")).WaitAsync(TimeSpan.FromMinutes(1)).GetAwaiter().GetResult();
+        Assert.True(expected.Succeeded);
+        var exported = File.ReadAllBytes(path);
+        Assert.Equal(Checksum.Fix(expected.Image!).ToArray(), exported);
+        var fuelOnP07 = expected.Defs.Single(d => d.Name == fuel.Name);
+        Assert.Equal(value, exported[fuelOnP07.Offset]);
+        Assert.True(Checksum.IsValid(new RomImage(exported)));
+    });
 }

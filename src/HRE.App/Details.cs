@@ -121,7 +121,8 @@ public static partial class Details {
             blocks.Add(new PageBlock.Notice(Severity.Problem, "The ROM descriptions are missing", "Without them no file can be opened. They belong in the folder named packs next to the program. Install the program again."));
         }
         var first = new List<PageAction> { new("Open a file...", PageCommand.OpenFile, Primary: true) };
-        if (tunes is { Bases.Count: > 0 }) first.Add(new("Start a new tune", PageCommand.NewTune));
+        // Without the assembler a new tune could never be built, changed or saved.
+        if (tunes is { Bases.Count: > 0, Build: not null }) first.Add(new("Start a new tune", PageCommand.NewTune));
         blocks.Add(new PageBlock.Actions(first));
         blocks.Add(new PageBlock.Paragraph("Or drag a file from a folder and drop it anywhere in this window."));
         if (recentFiles.Count > 0) {

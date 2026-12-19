@@ -94,6 +94,9 @@ internal static partial class Program {
         var tunes = AppStartup.LoadTunes();
         if (noAssembler) tunes = tunes with { Build = null };
         using var form = new MainForm(packs, errors, settings, tunes) { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40) };
+        // The list tells what is chosen in it only once it is a window; made now, as the window tests make it, so that
+        // making it later does not choose its first entry again and clear a notice already above the page.
+        _ = form.Tree.Handle;
         if (size is { } wanted) {
             form.MaximumSize = wanted;
             form.Size = wanted;
@@ -115,8 +118,6 @@ internal static partial class Program {
             Console.WriteLine(form.ExportTo(export) ? $"exported {export}" : form.Page.Page?.Blocks is [PageBlock.Notice refused, ..] ? refused.Heading : "not exported");
         }
         if (pageName is not null) {
-            // The list tells what is chosen in it only once it is a window.
-            _ = form.Tree.Handle;
             var entry = form.Tree.Nodes.Cast<TreeNode>().FirstOrDefault(n => n.Text == pageName);
             if (entry is null) {
                 Console.Error.WriteLine($"no entry named `{pageName}` in the list");

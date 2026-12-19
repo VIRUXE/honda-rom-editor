@@ -375,7 +375,7 @@ public sealed partial class TuneDetailsTests : IDisposable {
         Assert.Null(odd.Shown!.Document);
         var oddPage = Details.Tune(odd);
         Assert.Equal(new PageBlock.Notice(Severity.Problem, "Some changed values of this tune do not fit this program",
-            "They point at places the program does not have, so the ROM was not built. Your tune was not changed; the values are listed under the technical details."), Notices(oddPage.Blocks).First(n => n.Severity == Severity.Problem));
+            "They point at places the program does not have, so the ROM was not built. Your tune was not changed. You can still save it: these values are kept in the file. A newer version of Honda ROM Editor may know them."), Notices(oddPage.Blocks).First(n => n.Severity == Severity.Problem));
         var reported = Section(oddPage, "Other things the build reported");
         Assert.True(reported.Technical);
         Assert.Contains("nosuch", Assert.Single(reported.Rows).Value);
@@ -935,5 +935,90 @@ public sealed partial class TuneDetailsTests : IDisposable {
         view.Controls.OfType<ThemedCheckBox>().Single().Checked = false;
         Radios(view).Single(r => r.Text == "Third routine").Checked = true;
         Assert.Equal(["FEATURE_X False", "DATALOG_PROTOCOL third"], raised);
+    });
+
+    [Fact]
+    public void EveryChangedValueThatDoesNotFitIsListedWithWhatCanBeDone() => Isolated(() => {
+        var (folder, _, context) = Setup();
+        var odd = Opened(FakeTuneBuilds.WriteTune(folder, "odd.hre", Plain
+            + "\n[[edit]]\nsymbol = \"nosuch\"\noffset = 0\nvalue = 1\n"
+            + "\n[[edit]]\nsymbol = \"tbl_fuel\"\noffset = 2\nvalue = 9\n"
+            + "\n[[edit]]\nsymbol = \"rev_limit\"\noffset = 40000\nvalue = 7\n"), context);
+        Idle(odd);
+        Assert.Null(odd.Shown!.Document);
+        var page = Details.Tune(odd);
+        var notice = Notices(page.Blocks).First(n => n.Severity == Severity.Problem);
+        Assert.Equal("Some changed values of this tune do not fit this program", notice.Heading);
+        // A way on: the tune can still be saved, the values stay in it, and a newer version may know them.
+        Assert.Contains("You can still save it", notice.Body);
+        Assert.Contains("kept in the file", notice.Body);
+        Assert.Contains("A newer version of Honda ROM Editor may know them", notice.Body);
+        // Both that do not fit, and only those, in plain words.
+        Assert.Equal([
+            "nosuch, byte 0, set to 1: this program has no place of that name.",
+            "rev_limit, byte 40000, set to 7: that place is past the end of the ROM.",
+        ], Lines(page, "Changed values that do not fit"));
+        Assert.False(Section(page, "Changed values that do not fit").Technical);
+        // What the library said of each stays in the technical section.
+        var reported = Section(page, "Other things the build reported");
+        Assert.True(reported.Technical);
+        Assert.Equal(2, reported.Rows.Count);
+        Assert.Contains("nosuch", reported.Rows[0].Value);
+        Assert.Contains("rev_limit", reported.Rows[1].Value);
+        AssertPlain(PlainText(page), "a tune with two values that do not fit");
+        Assert.True(!ProblemWords().IsMatch(PlainText(page)), "the page says error, invalid, failed or exception");
+        // The same notice opens the Features page.
+        Assert.Equal(notice, Assert.IsType<PageBlock.Notice>(Details.Features(odd).Blocks[0]));
+    });
+
+    [Fact]
+    public void ABuildThatFailsIsToldAboveTheFeaturesPageToo() => Isolated(() => {
+        var (_, _, context) = Setup();
+        var failing = Started(context with { Build = Failing(new BuildToolException("rasm66k.exe ended with code 3")) }, "b");
+        Idle(failing);
+        var features = Details.Features(failing);
+        Assert.Contains(Sections(features.Blocks), s => s is { Heading: "What went wrong", Technical: true });
+        Assert.Equal("The ROM for the Board B could not be built", Assert.IsType<PageBlock.Notice>(features.Blocks[0]).Heading);
+        Assert.Equal(Notices(Details.Tune(failing).Blocks).First(n => n.Severity == Severity.Problem), features.Blocks[0]);
+        Assert.Contains(new PageAction("Report a problem", PageCommand.OpenLink, Details.ReportUrl), features.Blocks.OfType<PageBlock.Actions>().SelectMany(a => a.Items));
+        AssertPlain(PlainText(features), "the features after a build that failed");
+
+        // A build that gave a ROM has nothing to tell there.
+        var fine = Started(context, "b");
+        Idle(fine);
+        Assert.Empty(Details.BuildProblem(fine));
+        Assert.IsType<PageBlock.Paragraph>(Details.Features(fine).Blocks[0]);
+    });
+
+    [Fact]
+    public void AnUntestedEcuIsSaidSoOnExportAndInWhatIsAnnounced() => Isolated(() => {
+        var (folder, _, context) = Setup();
+        const string Suffix = "Not run on a real engine computer yet.";
+        var onA = Started(context, "a");
+        Idle(onA);
+        var written = new ExportResult.Written(Path.Combine(folder, "tune-a.bin"), "a");
+        Assert.Equal(new PageBlock.Notice(Severity.Good, "ROM exported", $"Written to {written.Path}. It is built for the Board A. {Suffix}"), Details.Exported(written, onA)[0]);
+        Assert.Equal($"Exported tune-a.bin for the Board A. {Suffix}", Details.ExportedTold(written, onA));
+        Assert.Equal("Export the ROM for the Board A (not run on a real engine computer yet)", Details.ExportTitle(FakeTuneBuilds.EcuA));
+        Assert.Equal($"Built for the Board A. Fits. {Suffix}", Details.ShownTold(onA));
+        Assert.Equal($"Building the ROM for the Board A. {Suffix}", Details.BuildingTold(onA));
+        Assert.Equal($"Board A picked. {Suffix} The ROM cannot be built on this computer.", Details.PickedUnbuiltTold(Started(context with { Build = null }, "a")));
+
+        // Board C cannot be built and is shown as built for Board A: neither has been run on a real engine computer.
+        var onC = Started(context, "c");
+        Idle(onC);
+        Assert.Equal($"Cannot be built for the Board C yet. {Suffix} Shown as built for the Board A. {Suffix}", Details.ShownTold(onC));
+
+        // Board B was: nothing more is said.
+        var onB = Started(context, "b");
+        Idle(onB);
+        var tested = new ExportResult.Written(Path.Combine(folder, "tune-b.bin"), "b");
+        Assert.Equal($"Written to {tested.Path}. It is built for the Board B.", ((PageBlock.Notice)Details.Exported(tested, onB)[0]).Body);
+        Assert.Equal("Exported tune-b.bin for the Board B.", Details.ExportedTold(tested, onB));
+        Assert.Equal("Export the ROM for the Board B", Details.ExportTitle(FakeTuneBuilds.EcuB));
+        Assert.Equal("Built for the Board B. Fits, with open points.", Details.ShownTold(onB));
+        Assert.Equal("Building the ROM for the Board B.", Details.BuildingTold(onB));
+        Assert.Equal($"Board A picked. {Suffix}", Details.WithUntested("Board A picked", FakeTuneBuilds.EcuA));
+        Assert.Equal("Board B picked.", Details.WithUntested("Board B picked", FakeTuneBuilds.EcuB));
     });
 }

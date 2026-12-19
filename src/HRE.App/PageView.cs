@@ -34,6 +34,7 @@ public sealed class PageView : Panel {
     private ThemedCheckBox? notesPlace;
     private Label? note;
     private bool arranging;
+    private bool finishing;
 
     public PageView() {
         AutoScroll = true;
@@ -223,10 +224,21 @@ public sealed class PageView : Panel {
 
     /// <summary>Creates the controls of the page anew: after the page, the colours or the font changed.</summary>
     public void Rebuild() {
+        // A page asked for while what was typed is being taken in is the one made below, once it has been.
+        if (finishing) return;
+        // What is being typed into a table or a setting that goes with the old page is taken in, as
+        // leaving the cell would: a number half typed when a build ends is kept, not dropped.
+        finishing = true;
+        try {
+            if (grid is { IsCurrentCellInEditMode: true } typing && KeptGrid() != typing) typing.FinishTyping();
+            if (setting is { } field && KeptSetting() != field) field.FinishTyping();
+        } finally {
+            finishing = false;
+        }
         SuspendLayout();
         // The table or the setting of the page stays when the new page shows the same one: it has the selection and may have the focus.
-        var keptGrid = Page?.Blocks.OfType<PageBlock.Grid>().FirstOrDefault() is { } table && this.grid is { } grid && ReferenceEquals(grid.Document, table.Document) && grid.Param == table.Def ? grid : null;
-        var keptSetting = Page?.Blocks.OfType<PageBlock.Setting>().FirstOrDefault() is { } value && setting is { } box && ReferenceEquals(box.Document, value.Document) && box.Def == value.Def ? box : null;
+        var keptGrid = KeptGrid();
+        var keptSetting = KeptSetting();
         var keptSwitch = Page?.Blocks.OfType<PageBlock.Switch>().FirstOrDefault() is { } flag && switchBox is { } check && ReferenceEquals(check.Document, flag.Document) && check.Def == flag.Def ? check : null;
         // So do the notes, with what is selected in them; the choice of where they are kept goes with them.
         var keptNotes = Page?.Blocks.OfType<PageBlock.Notes>().FirstOrDefault() is { } notesBlock && notesBox is { } written && ReferenceEquals(written.Document, notesBlock.Document) ? written : null;
@@ -308,6 +320,14 @@ public sealed class PageView : Panel {
         ResumeLayout();
         Arrange();
     }
+
+    /// <summary>The table on the page when the page shows the same one, of the same document; null otherwise.</summary>
+    private TableGrid? KeptGrid() =>
+        Page?.Blocks.OfType<PageBlock.Grid>().FirstOrDefault() is { } table && grid is { } shown && ReferenceEquals(shown.Document, table.Document) && shown.Param == table.Def ? shown : null;
+
+    /// <summary>The field of the setting on the page when the page shows the same one, of the same document; null otherwise.</summary>
+    private SettingBox? KeptSetting() =>
+        Page?.Blocks.OfType<PageBlock.Setting>().FirstOrDefault() is { } value && setting is { } box && ReferenceEquals(box.Document, value.Document) && box.Def == value.Def ? box : null;
 
     protected override void OnClientSizeChanged(EventArgs e) {
         base.OnClientSizeChanged(e);

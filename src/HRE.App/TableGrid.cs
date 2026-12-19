@@ -227,8 +227,10 @@ public sealed class TableGrid : DataGridView {
     /// Changes every selected cell in one of the ways of the change dialog, as one step that can
     /// be undone, and says what came out after each cell was rounded to what it can hold.
     /// </summary>
-    public void Change(ChangeMode mode, float amount) {
-        var cells = SelectedRefs;
+    public void Change(ChangeMode mode, float amount) => Change(SelectedRefs, mode, amount);
+
+    /// <summary>Changes the given cells; the dialog hands in the cells that were selected when it opened.</summary>
+    private void Change(IReadOnlyList<CellRef> cells, ChangeMode mode, float amount) {
         if (ReadOnly || cells.Count == 0) return;
         var before = Document.Image;
         var writes = TableEdit.Change(before, Def, cells, mode, amount);
@@ -285,8 +287,10 @@ public sealed class TableGrid : DataGridView {
     /// undone: the selected cells, or all of them with <paramref name="wholeTable"/>. Cells less
     /// than <paramref name="threshold"/> from their neighbours are left alone.
     /// </summary>
-    public void Smooth(SmoothWay way, float threshold, bool wholeTable) {
-        var cells = wholeTable ? AllRefs : SelectedRefs;
+    public void Smooth(SmoothWay way, float threshold, bool wholeTable) => Smooth(wholeTable ? AllRefs : SelectedRefs, way, threshold);
+
+    /// <summary>Smooths the given cells; the dialog hands in the cells that were selected when it opened.</summary>
+    private void Smooth(IReadOnlyList<CellRef> cells, SmoothWay way, float threshold) {
         if (ReadOnly || cells.Count == 0) return;
         var plan = TableEdit.SmoothTargets(Document.Image, Def, cells, way, threshold);
         var words = way == SmoothWay.AlongRows ? " along the rows" : "";
@@ -312,15 +316,18 @@ public sealed class TableGrid : DataGridView {
 
     /// <summary>Opens the window that smooths the selected cells or the whole table, and remembers what was chosen in it.</summary>
     public void AskSmooth() {
-        if (ReadOnly || SelectedRefs.Count == 0) return;
+        var cells = SelectedRefs;
+        if (ReadOnly || cells.Count == 0) return;
         EndEdit();
         using var dialog = NewSmoothDialog();
+        // The ROM may be built again while the window is open, and these cells replaced on the page:
+        // the change still goes to their document, which the tune follows until it is built again.
         if (AskSmoothDialog(dialog) == DialogResult.OK && dialog.Threshold is { } threshold) {
             Smoothing.AlongRows = dialog.Way == SmoothWay.AlongRows;
             Smoothing.Thresholds[ThresholdUnit] = threshold;
-            Smooth(dialog.Way, threshold, dialog.WholeTable);
+            Smooth(dialog.WholeTable ? AllRefs : cells, dialog.Way, threshold);
         }
-        Focus();
+        if (!IsDisposed) Focus();
     }
 
     /// <summary>The smooth window for this table, on the neighbours and the threshold chosen last time; it always opens on the selected cells.</summary>
@@ -347,8 +354,10 @@ public sealed class TableGrid : DataGridView {
         if (ReadOnly || cells.Count == 0) return;
         EndEdit();
         using var dialog = NewChangeDialog();
-        if (AskDialog(dialog) == DialogResult.OK && dialog.Amount is { } amount) Change(dialog.Mode, amount);
-        Focus();
+        // The ROM may be built again while the window is open, and these cells replaced on the page:
+        // the change still goes to their document, which the tune follows until it is built again.
+        if (AskDialog(dialog) == DialogResult.OK && dialog.Amount is { } amount) Change(cells, dialog.Mode, amount);
+        if (!IsDisposed) Focus();
     }
 
     /// <summary>
@@ -664,7 +673,21 @@ public sealed class TableGrid : DataGridView {
         g.Restore(state);
     }
 
+    /// <summary>
+    /// Takes what is being typed into a cell as its value, as leaving the cell would; when it cannot
+    /// be taken, the typing is given up. Either way no field for typing is left up: a grid is
+    /// disposed or replaced only after this, as the standard grid cannot be disposed with one up.
+    /// </summary>
+    public void FinishTyping() {
+        if (!IsCurrentCellInEditMode) return;
+        if (EndEdit()) return;
+        CancelEdit();
+        EndEdit();
+    }
+
     protected override void Dispose(bool disposing) {
+        // Whoever disposes the grid may not have ended the typing first.
+        if (disposing && !IsDisposed) FinishTyping();
         if (disposing) {
             Document.Changed -= Reload;
             hitFont?.Dispose();

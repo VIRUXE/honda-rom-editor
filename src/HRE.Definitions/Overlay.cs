@@ -15,12 +15,19 @@ public sealed class Overlay(IReadOnlyList<OverlayEdit> edits) {
 
 public enum OverlayErrorKind { UnknownSymbol, OutOfRom }
 
-public sealed class OverlayException(OverlayErrorKind kind, string symbol, uint offset) : Exception(kind == OverlayErrorKind.UnknownSymbol
-    ? $"overlay refers to unknown symbol `{symbol}`"
-    : $"overlay edit {symbol}+{offset} is outside the ROM") {
+public sealed class OverlayException(OverlayErrorKind kind, string symbol, uint offset) : Exception(OverlayMisfit.Describe(kind, symbol, offset)) {
     public OverlayErrorKind Kind { get; } = kind;
     public string Symbol { get; } = symbol;
     public uint Offset { get; } = offset;
+}
+
+/// <summary>An edit that cannot be written into the image, and why; <see cref="Message"/> is what <see cref="OverlayException"/> says of it.</summary>
+public sealed record OverlayMisfit(OverlayEdit Edit, OverlayErrorKind Kind) {
+    public string Message => Describe(Kind, Edit.Symbol, Edit.Offset);
+
+    internal static string Describe(OverlayErrorKind kind, string symbol, uint offset) => kind == OverlayErrorKind.UnknownSymbol
+        ? $"overlay refers to unknown symbol `{symbol}`"
+        : $"overlay edit {symbol}+{offset} is outside the ROM";
 }
 
 public static class OverlayOps {
@@ -54,6 +61,19 @@ public static class OverlayOps {
             writes.Add(((int)at, e.Value));
         }
         return image.With(writes);
+    }
+
+    /// <summary>Every edit that <see cref="Apply"/> would refuse, in the order of the overlay; empty when all of them can be written.</summary>
+    public static IReadOnlyList<OverlayMisfit> Misfits(Overlay overlay, RomImage image, SymbolMap map) {
+        var misfits = new List<OverlayMisfit>();
+        foreach (var e in overlay.Edits) {
+            if (map.Get(e.Symbol) is not { } symbol) {
+                misfits.Add(new OverlayMisfit(e, OverlayErrorKind.UnknownSymbol));
+            } else if (symbol.Value < 0 || symbol.Value + e.Offset >= image.Length) {
+                misfits.Add(new OverlayMisfit(e, OverlayErrorKind.OutOfRom));
+            }
+        }
+        return misfits;
     }
 
     /// <summary>
@@ -113,6 +133,35 @@ public static class OverlayOps {
     /// </summary>
     public static Overlay Track(Overlay existing, RomImage assembled, RomImage edited, IReadOnlyList<ParamDef> defs, SymbolMap map, int? checksumAt) =>
         Sorted(Fold(existing, FromDiff(assembled, edited, defs, checksumAt), defs, map, edited));
+
+    /// <summary>
+    /// The edits of a tune after one change of an image built from it: <paramref name="before"/> is
+    /// the image as it was just before the change, <paramref name="after"/> as it is now, and
+    /// <paramref name="assembled"/> the image as built before any edit. Only the bytes the change
+    /// touched are looked at, so an edit of the tune that is not in that image (it was made
+    /// elsewhere since the image was built) is kept. For each byte touched inside the parts
+    /// <paramref name="defs"/> cover, every edit of the same address, or of the same symbol and
+    /// offset, gives way to one edit that holds the new value; none when the byte is back at its
+    /// assembled value. The checksum byte is skipped.
+    /// </summary>
+    public static Overlay TrackChange(Overlay existing, RomImage before, RomImage after, RomImage assembled, IReadOnlyList<ParamDef> defs, SymbolMap map, int? checksumAt) {
+        var fresh = new List<OverlayEdit>();
+        var touched = new HashSet<long>();
+        var named = new HashSet<(string, uint)>();
+        foreach (var (symbol, span) in defs.SelectMany(Parts)) {
+            for (var at = span.Start; at < span.End; at++) {
+                if (at == checksumAt || at >= before.Length || at >= after.Length || before[at] == after[at]) continue;
+                var offset = (uint)(at - span.Start);
+                touched.Add(at);
+                // One entry per (symbol, offset): two parameters sharing a span must not duplicate edits.
+                if (!named.Add((symbol, offset))) continue;
+                if (at >= assembled.Length || assembled[at] != after[at]) fresh.Add(new OverlayEdit(symbol, offset, after[at]));
+            }
+        }
+        if (touched.Count == 0) return Sorted(existing);
+        var kept = existing.Edits.Where(e => !named.Contains((e.Symbol, e.Offset)) && !(Address(e, map) is { } at && touched.Contains(at)));
+        return Sorted(new Overlay([.. kept, .. fresh]));
+    }
 
     /// <summary>Where an edit writes: its symbol's value plus its offset, when the symbol exists and is not negative.</summary>
     private static long? Address(OverlayEdit e, SymbolMap map) =>

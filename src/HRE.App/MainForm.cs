@@ -33,6 +33,9 @@ public sealed partial class MainForm : ThemedForm {
     /// <summary>What the kind of ROM in the status bar says when pointed at; the designer holds it, a tune says something else there.</summary>
     private readonly string? romKindTip;
 
+    /// <summary>What New tune says it does; the designer holds it, and it says why not while there is no assembler.</summary>
+    private readonly string? newTuneTip;
+
     private IReadOnlyList<PageBlock>? problem;
 
     /// <summary>The problem shown when the ROM of the tune was not ready; when it is still above the page as a build ends, it goes.</summary>
@@ -43,6 +46,9 @@ public sealed partial class MainForm : ThemedForm {
 
     /// <summary>An ECU was picked and what came of it is yet to be told, once its ROM is on screen.</summary>
     private bool pickToTell;
+
+    /// <summary>The closing of the tunes let go of that has not completed yet (see <see cref="WhenTunesClosed"/>).</summary>
+    private readonly List<Task> closing = [];
 
     private Font? bodyFont;
     private Font? barFont;
@@ -57,6 +63,7 @@ public sealed partial class MainForm : ThemedForm {
         AskAboutChanges = AskInDialog;
         InitializeComponent();
         romKindTip = statusKind.ToolTipText;
+        newTuneTip = newTuneItem.AccessibleDescription;
         // The name is the program's: the designer holds it too, in the title and the About command.
         Text = AppName;
         aboutItem.Text = $"&About {AppName}";
@@ -194,11 +201,12 @@ public sealed partial class MainForm : ThemedForm {
 
     /// <summary>
     /// Starts a tune on the program that comes with Honda ROM Editor, with nothing changed, in
-    /// place of what is open. Does nothing when no program came with it, or when what is open has
-    /// changes and the user chooses to go back to them.
+    /// place of what is open. Does nothing when no program came with it, when the assembler was not
+    /// found (its ROM could never be built, nor the tune saved), or when what is open has changes and
+    /// the user chooses to go back to them.
     /// </summary>
     public void NewTune() {
-        if (tunes.Bases.Count == 0 || !LeaveRom()) return;
+        if (tunes.Bases.Count == 0 || tunes.Build is null || !LeaveRom()) return;
         DropTune();
         Session = null;
         var tune = TuneSession.New(tunes.Bases[0], tunes, settings);
@@ -259,7 +267,7 @@ public sealed partial class MainForm : ThemedForm {
             return false;
         }
         using var dialog = new SaveFileDialog {
-            Title = $"Export the ROM for the {tune.Ecu.Name}",
+            Title = Details.ExportTitle(tune.Ecu),
             Filter = "ROM files (*.bin)|*.bin|All files (*.*)|*.*",
             DefaultExt = "bin",
             AddExtension = true,
@@ -285,7 +293,7 @@ public sealed partial class MainForm : ThemedForm {
                 problem = exportedNotice = Details.Exported(written, tune);
                 page.Revise(BuildPage());
                 PutFocusBack(focused);
-                Tell($"Exported {Path.GetFileName(written.Path)} for the {tune.Ecu.Name}.");
+                Tell(Details.ExportedTold(written, tune));
                 return true;
             case ExportResult.Refused refused:
                 var blocks = Details.Problem(refused, tune);
@@ -791,7 +799,9 @@ public sealed partial class MainForm : ThemedForm {
         saveItem.Enabled = saveAsItem.Enabled = Session is not null || CurrentTune is { CanBuild: true };
         notesItem.Enabled = Session is not null || CurrentTune?.Shown?.Document is not null;
         exportItem.Enabled = CurrentTune is { CanBuild: true, IsBuilding: false };
-        newTuneItem.Enabled = tunes.Bases.Count > 0;
+        // Without the assembler a new tune could never be built, changed or saved.
+        newTuneItem.Enabled = tunes.Bases.Count > 0 && tunes.Build is not null;
+        newTuneItem.AccessibleDescription = tunes.Bases.Count > 0 && tunes.Build is null ? Details.NewTuneUnavailable : newTuneTip;
         ShowCellCommands();
         var changed = CurrentTune is { } tune ? tune.IsDirty : document?.IsDirty == true;
         statusChanges.Available = changed;
@@ -963,6 +973,16 @@ public sealed partial class MainForm : ThemedForm {
         tune.EcuChanged += OnTuneEcu;
     }
 
+    /// <summary>
+    /// Completes when every tune the window let go of is closed: its build stopped and returned, its
+    /// build folder gone. The program waits a moment for it once the window has closed, so that the
+    /// end of the process does not cut that short.
+    /// </summary>
+    internal Task WhenTunesClosed() {
+        closing.RemoveAll(t => t.IsCompleted);
+        return Task.WhenAll(closing);
+    }
+
     /// <summary>Lets go of the open tune: its build stops and its build folder goes once the build has returned. Does not wait.</summary>
     private void DropTune() {
         if (CurrentTune is not { } tune) return;
@@ -974,18 +994,26 @@ public sealed partial class MainForm : ThemedForm {
         pickToTell = false;
         exportedNotice = null;
         tune.Dispose();
+        if (tune.Closed is { IsCompleted: false } closed) closing.Add(closed);
     }
 
-    /// <summary>A build ended: its tables are listed, and what was selected stays selected. When an ECU was picked, what came of it is told.</summary>
+    /// <summary>
+    /// A build ended: its tables are listed, and what was selected stays selected. A build that gave
+    /// no ROM is told as the page tells it; when an ECU was picked, what came of it is told once its
+    /// ROM is on screen.
+    /// </summary>
     private void OnTuneShown() {
         ShowSession(keepSelection: true);
-        if (!pickToTell || CurrentTune is not { } tune) return;
+        if (CurrentTune is not { } tune) return;
+        if (tune.Shown?.Document is null) {
+            pickToTell = false;
+            if (Details.BuildProblem(tune) is [PageBlock.Notice notice, ..]) Announce($"{notice.Heading}. {notice.Body}");
+            return;
+        }
+        // The image already on screen, made read only at once while the ROM for the ECU picked is built: told once that is on screen.
+        if (!pickToTell || tune.Shown.EcuId != tune.BuildEcu.Id) return;
         pickToTell = false;
-        // A build that gave no ROM is told on the page.
-        if (tune.Shown?.Document is null) return;
-        Announce(tune.Fit.State == FitState.CannotBuild
-            ? $"Cannot be built for the {tune.Ecu.Name} yet. Shown as built for the {tune.BuildEcu.Name}."
-            : $"Built for the {tune.Ecu.Name}. {Details.FitWords(tune.Fit.State)}.");
+        Announce(Details.ShownTold(tune));
     }
 
     /// <summary>
@@ -1035,15 +1063,13 @@ public sealed partial class MainForm : ThemedForm {
         // The ROM already on screen may have been shown again at once, and told.
         if (!pickToTell) return;
         if (tune.IsBuilding) {
-            Announce($"Building the ROM for the {tune.BuildEcu.Name}.");
+            Announce(Details.BuildingTold(tune));
             return;
         }
         pickToTell = false;
         // Nothing is built: the pick is still told, as opening a tune tells it.
-        if (!tune.CanBuild) Announce($"{tune.Ecu.Name} picked. The ROM cannot be built on this computer.");
-        else if (confirmed) Announce(tune.Fit.State == FitState.CannotBuild
-            ? $"Cannot be built for the {tune.Ecu.Name} yet. Shown as built for the {tune.BuildEcu.Name}."
-            : $"The ROM is built for the {tune.Ecu.Name}.");
+        if (!tune.CanBuild) Announce(Details.PickedUnbuiltTold(tune));
+        else if (confirmed) Announce(tune.Fit.State == FitState.CannotBuild ? Details.ShownTold(tune) : Details.WithUntested($"The ROM is built for the {tune.Ecu.Name}", tune.Ecu));
     }
 
     /// <summary>

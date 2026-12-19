@@ -32,6 +32,9 @@ public static class AppStartup {
 }
 
 internal static class Program {
+    /// <summary>How long the program waits, once its window has closed, for the build of the tune it let go of to end and its folder to go.</summary>
+    private static readonly TimeSpan ClosingPatience = TimeSpan.FromSeconds(5);
+
     /// <summary>Starts the editor. A tune or a ROM file given on the command line is opened.</summary>
     [STAThread]
     private static void Main(string[] args) {
@@ -47,5 +50,9 @@ internal static class Program {
         if (args is [{ Length: > 0 } path, ..]) form.OpenFile(path);
         Application.Run(form);
         SettingsFile.Save(settingsPath, settings);
+        // The window has closed and let go of its tune: the build it stopped and the deletion of its
+        // folder run elsewhere, and the end of the process would cut them short. A moment is given
+        // them; nothing is waited for when nothing was building.
+        form.WhenTunesClosed().Wait(ClosingPatience);
     }
 }
