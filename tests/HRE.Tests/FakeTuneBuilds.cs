@@ -76,6 +76,37 @@ internal static class FakeTuneBuilds {
 
     public static IReadOnlyList<EcuDef> Ecus { get; } = [EcuA, EcuB, EcuC];
 
+    /// <summary>
+    /// A copy of the minibase, made in <paramref name="folder"/>, with a second option whose choices
+    /// have the same texts as two of the first's ("Factory" and "Second routine"). The minibase
+    /// itself is left as it is.
+    /// </summary>
+    public static RomBase MiniBaseWithTwinOptions(string folder) {
+        var root = Path.Combine(folder, "minibase");
+        Directory.CreateDirectory(root);
+        foreach (var file in Directory.GetFiles(MiniBasePath)) File.Copy(file, Path.Combine(root, Path.GetFileName(file)));
+        File.AppendAllText(Path.Combine(root, "project.toml"), """
+
+            [[options]]
+            key = "IDLE_ROUTINE"
+            label = "Idle routine"
+            default = "stock"
+            doc = "Which routine holds the idle."
+
+            [[options.choices]]
+            name = "stock"
+            value = 0
+            label = "Factory"
+
+            [[options.choices]]
+            name = "second"
+            value = 1
+            label = "Second routine"
+
+            """);
+        return RomBase.Open(root);
+    }
+
     public static TuneContext Context(string buildRoot, BuildGate? gate = null) =>
         new([MiniBase], Ecus, buildRoot) { Build = Build(gate), AssemblerPlaces = ["C:\\nowhere\\rasm66k.exe"] };
 

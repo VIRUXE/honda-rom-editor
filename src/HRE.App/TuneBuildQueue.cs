@@ -42,6 +42,13 @@ public sealed record BuildDone(BuildJob Job, BuildResult? Result, Exception? Fai
 /// <see cref="ObjectDisposedException"/>. <see cref="WhenIdle"/> after <see cref="Dispose"/> completes when
 /// the cancelled job has ended, so the caller may then delete the build folder.</item>
 /// <item><see cref="WhenIdle"/> completes at once when idle.</item>
+/// <item>A handler of <see cref="Finished"/> that throws does not stop the queue: the pending job still
+/// starts, or the queue still turns idle (its waiters let go, <see cref="BusyChanged"/> raised), before the
+/// exception goes on. With a context, it goes on out of the posted callback, on the context's thread, as
+/// any exception there does (for the window, its handler of unhandled exceptions). Without a context, the
+/// callback ran on the pool thread where the build ended, inside the task the job was started with, which
+/// nobody waits for: the exception faults that task and is thrown nowhere; it is seen only by
+/// <see cref="TaskScheduler.UnobservedTaskException"/>, when that task is collected.</item>
 /// </list>
 /// The queue is meant to be used from the thread of its context: the events are in order there.
 /// </summary>

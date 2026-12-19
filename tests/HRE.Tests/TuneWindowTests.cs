@@ -531,6 +531,276 @@ public sealed class TuneWindowTests : IDisposable {
         Assert.False(tune.IsBuilding);
     });
 
+    private static ToolStripMenuItem UndoItem(MainForm form) =>
+        form.MainMenuStrip!.Items.Cast<ToolStripMenuItem>().SelectMany(t => t.DropDownItems.OfType<ToolStripMenuItem>()).Single(i => i.Text!.StartsWith("&Undo", StringComparison.Ordinal));
+
+    private static Panel Group(MainForm form, string name) => form.Page.Controls.OfType<Panel>().Single(p => p.AccessibleName == name);
+
+    [Fact]
+    public void OpeningTheOpenTuneAgainSavesItsChangesBeforeTheFileIsRead() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        var path = FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain);
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        var asked = new List<string>();
+        var answer = ChangesAnswer.Save;
+        form.AskAboutChanges = name => {
+            asked.Add(name);
+            return answer;
+        };
+        form.OpenFile(path);
+        Built(form);
+        Assert.True(form.CurrentTune!.Shown!.Document!.Apply("Change", [(FakeTuneBuilds.TblFuel, 0x77)]));
+
+        // Picked from the recent files and saved: the tune read again is the one with the change.
+        Item(form, "&Recent files").DropDownItems.OfType<ToolStripMenuItem>().Single().PerformClick();
+        Built(form);
+        Assert.Equal(["mytune.hre"], asked);
+        Assert.Contains("symbol = \"tbl_fuel\"", File.ReadAllText(path));
+        Assert.Equal(0x77, form.CurrentTune!.Shown!.Document!.Image[FakeTuneBuilds.TblFuel]);
+        Assert.False(form.CurrentTune.IsDirty);
+        Assert.Equal("mytune.hre - Honda ROM Editor", form.Text);
+
+        // Going back to the changes, the path written in other capitals: the tune stays as it was, with its change.
+        var tune = form.CurrentTune;
+        var saved = File.ReadAllText(path);
+        Assert.True(tune.Shown!.Document!.Apply("Change", [(FakeTuneBuilds.TblFuel + 1, 0x78)]));
+        answer = ChangesAnswer.Cancel;
+        form.OpenFile(path.ToUpperInvariant());
+        Assert.Equal(["mytune.hre", "mytune.hre"], asked);
+        Assert.Same(tune, form.CurrentTune);
+        Assert.True(tune.IsDirty);
+        Assert.Equal(0x78, tune.Shown!.Document!.Image[FakeTuneBuilds.TblFuel + 1]);
+        Assert.Equal(saved, File.ReadAllText(path));
+        Assert.Equal("mytune.hre (changes not saved) - Honda ROM Editor", form.Text);
+    });
+
+    [Fact]
+    public void TheKeyboardOnAChoiceStaysInItsOwnOptionWhenABuildEnds() => AppShellTests.OnUiThread(() => {
+        var folder = NewFolder();
+        var twin = FakeTuneBuilds.MiniBaseWithTwinOptions(folder);
+        var context = new TuneContext([twin], FakeTuneBuilds.Ecus, Path.Combine(folder, "builds")) { Build = FakeTuneBuilds.Build(null) };
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        form.Tree.SelectedNode = Entry(form, "Features");
+        var tune = form.CurrentTune!;
+        var changes = 0;
+        tune.TuneChanged += () => changes++;
+
+        // The second option offers a choice of the same text as the first: the keyboard is on that one.
+        var factory = Group(form, "Idle routine").Controls.OfType<ThemedRadioButton>().Single(r => r.Text == "Factory");
+        Assert.True(factory.Checked);
+        factory.Select();
+        Settle();
+        Assert.True(factory.Focused);
+
+        tune.PickEcu("b");
+        PumpUntil(() => !form.IsBuilding && tune.Shown!.EcuId == "b");
+        Settle();
+        Assert.True(Group(form, "Idle routine").ContainsFocus);
+        Assert.False(Group(form, "Datalog protocol").ContainsFocus);
+        Assert.Equal(0, changes);
+        Assert.Empty(tune.Current.Options);
+        Assert.False(tune.IsDirty);
+        foreach (var name in (string[])["Datalog protocol", "Idle routine"]) {
+            Assert.Equal(["Factory"], Group(form, name).Controls.OfType<ThemedRadioButton>().Where(r => r.Checked).Select(r => r.Text));
+        }
+    });
+
+    [Fact]
+    public void ATableKeepsItsEntryAndTheKeyboardWhenABuildEndsAndUndoStartsAgain() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        Assert.True(form.SelectParam("Fuel Map (Low Cam)"));
+        var grid = form.Page.Grid!;
+        grid.ClearSelection();
+        grid[0, 0].Selected = true;
+        grid.NudgeMore(1);
+        var value = form.CurrentTune!.Shown!.Document!.Image[FakeTuneBuilds.TblFuel];
+        Assert.True(UndoItem(form).Enabled);
+        grid.Focus();
+        Settle();
+        Assert.True(grid.Focused);
+
+        var tune = form.CurrentTune;
+        tune.SetFeature("FEATURE_X", false);
+        PumpUntil(() => !form.IsBuilding && tune.Shown!.Job.Tune.Equals(tune.Current));
+        Settle();
+        Assert.Equal("Fuel Map (Low Cam)", Assert.IsType<ParamDef>(form.Tree.SelectedNode?.Tag).Name);
+        // The table is that of the new build, with the change in it; what came before the build cannot be taken back.
+        Assert.NotSame(grid, form.Page.Grid);
+        Assert.True(form.Page.Grid!.Focused);
+        Assert.Equal(value, tune.Shown!.Document!.Image[FakeTuneBuilds.TblFuel]);
+        Assert.False(UndoItem(form).Enabled);
+        Assert.Equal("&Undo", UndoItem(form).Text);
+    });
+
+    [Fact]
+    public void SavingKeepsTheKeyboardOnTheControlOfThePageItWasOn() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        form.Tree.SelectedNode = Entry(form, "Features");
+        Assert.True(form.Page.FocusNamed("Feature X"));
+        Settle();
+
+        Item(form, "&Save").PerformClick();
+        Settle();
+        Assert.Equal("Saved mytune.hre", FirstNotice(form).Heading);
+        Assert.True(form.Page.Controls.OfType<ThemedCheckBox>().Single(b => b.Text == "Feature X").Focused);
+        Assert.False(form.CurrentTune!.IsDirty);
+    });
+
+    [Fact]
+    public void ARomFileThatCannotBeOpenedOverATuneOffersAnotherFile() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var tune = form.CurrentTune;
+
+        form.OpenFile(Path.Combine(folder, "gone.bin"));
+        Assert.Same(tune, form.CurrentTune);
+        Assert.Equal("gone.bin is no longer there", FirstNotice(form).Heading);
+        Assert.Contains("Choose another file...", form.Page.Controls.OfType<Button>().Select(b => b.Text));
+    });
+
+    [Fact]
+    public void AnExportedRomIsShownAboveThePage() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        form.Tree.SelectedNode = Entry(form, "Features");
+
+        var rom = Path.Combine(folder, "mytune-a.bin");
+        Assert.True(form.ExportTo(rom));
+        var notice = FirstNotice(form);
+        Assert.Equal((Severity.Good, "ROM exported", $"Written to {rom}. It is built for the Board A."), (notice.Severity, notice.Heading, notice.Body));
+        Assert.Equal("Features", form.Page.Page?.Title);
+    });
+
+    [Fact]
+    public void ATuneOpenedBeforeTheWindowIsShownLeavesTheKeyboardInTheList() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        form.Show();
+        Settle();
+        Assert.False(form.Page.ContainsFocus);
+        Assert.True(form.Tree.Focused);
+    });
+
+    [Fact]
+    public void AProblemThatOnlySaidTheBuildWasRunningGoesWhenItEnds() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var tune = form.CurrentTune!;
+
+        gate.Hold();
+        tune.PickEcu("b");
+        PumpUntil(() => gate.Started == 2);
+        Assert.False(form.ExportTo(Path.Combine(folder, "mytune-b.bin")));
+        Assert.Equal("The ROM of this tune is not ready", FirstNotice(form).Heading);
+        gate.Release();
+        PumpUntil(() => !form.IsBuilding && tune.Shown!.EcuId == "b");
+        Settle();
+        Assert.DoesNotContain(form.Page.Page!.Blocks.OfType<PageBlock.Notice>(), n => n.Heading == "The ROM of this tune is not ready");
+        Assert.Equal("mytune.hre", form.Page.Page.Title);
+
+        // Another problem stays across a build.
+        Assert.False(form.ExportTo(folder));
+        Assert.Equal("That is not a file name Windows accepts", FirstNotice(form).Heading);
+        tune.PickEcu("a");
+        PumpUntil(() => !form.IsBuilding && tune.Shown!.EcuId == "a");
+        Settle();
+        Assert.Equal("That is not a file name Windows accepts", FirstNotice(form).Heading);
+    });
+
+    [Fact]
+    public void ClosingTheWindowWithAnUnsavedTuneAsksFirst() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        var path = FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain);
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        _ = form.Handle;
+        var asked = new List<string>();
+        var answer = ChangesAnswer.Cancel;
+        form.AskAboutChanges = name => {
+            asked.Add(name);
+            return answer;
+        };
+        form.OpenFile(path);
+        Built(form);
+        var tune = form.CurrentTune!;
+        Assert.True(tune.Shown!.Document!.Apply("Change", [(FakeTuneBuilds.TblFuel, 0x77)]));
+
+        form.Close();
+        Assert.Equal(["mytune.hre"], asked);
+        Assert.False(form.IsDisposed);
+        Assert.Same(tune, form.CurrentTune);
+        Assert.True(tune.IsDirty);
+        Assert.True(Directory.Exists(tune.BuildFolder));
+
+        answer = ChangesAnswer.Discard;
+        form.Close();
+        Assert.Equal(["mytune.hre", "mytune.hre"], asked);
+        Assert.Null(form.CurrentTune);
+        PumpUntil(() => !Directory.Exists(tune.BuildFolder));
+        Assert.Equal(Plain, File.ReadAllText(path));
+    });
+
+    [Fact]
+    public void SaveWritesToTheOpenFileAndANewTuneGoesToSaveAs() => AppShellTests.OnUiThread(() => {
+        // The dialog of Save as has no stand-in in the tests: what is checked is where Save goes.
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        Assert.Null(form.SaveTarget);
+        Assert.False(form.Save());
+
+        form.NewTune();
+        Built(form);
+        Assert.Null(form.SaveTarget);
+        var path = Path.Combine(folder, "fresh.hre");
+        Assert.True(form.SaveTo(path));
+        Assert.Equal(path, form.SaveTarget);
+        Assert.True(form.Save());
+
+        var bin = MiniRomIn(folder);
+        form.OpenFile(bin);
+        Assert.Equal(bin, form.SaveTarget);
+    });
+
+    [Fact]
+    public void NothingOfATuneThatWasLeftReachesTheWindow() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        gate.Hold();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "first.hre", Plain));
+        PumpUntil(() => gate.Started == 1);
+        var left = form.CurrentTune!;
+
+        var second = FakeTuneBuilds.WriteTune(folder, "second.hre", Plain);
+        form.OpenFile(second);
+        PumpUntil(() => gate.Started == 2);
+        gate.Release();
+        Built(form);
+        PumpUntil(() => !Directory.Exists(left.BuildFolder));
+        Settle();
+        Assert.Equal(second, form.CurrentTune!.Path);
+        Assert.Equal("second.hre - Honda ROM Editor", form.Text);
+        Assert.Equal("second.hre", form.Page.Page?.Title);
+        Assert.Equal(["second.hre", "minibase program"], form.StatusTexts);
+        Assert.Null(left.Shown);
+    });
+
     [AssemblerFact]
     public void TheMiniBaseTuneOpensBuildsAndExportsInTheWindow() => AppShellTests.OnUiThread(() => {
         var folder = NewFolder();

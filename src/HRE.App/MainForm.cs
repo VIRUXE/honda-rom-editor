@@ -34,6 +34,9 @@ public sealed partial class MainForm : ThemedForm {
     private readonly string? romKindTip;
 
     private IReadOnlyList<PageBlock>? problem;
+
+    /// <summary>The problem shown when the ROM of the tune was not ready; when it is still above the page as a build ends, it goes.</summary>
+    private IReadOnlyList<PageBlock>? buildingProblem;
     private Font? bodyFont;
     private Font? barFont;
 
@@ -125,7 +128,7 @@ public sealed partial class MainForm : ThemedForm {
             case OpenResult.Refused refused:
                 if (refused.Problem == OpenProblem.NotFound) settings.Forget(refused.Path);
                 // The start page has its own button to open a file; one is enough.
-                problem = Details.Problem(refused, packs.Count == 0 ? 0 : packs.Min(p => p.RomSize), offerOpen: Session is not null);
+                problem = Details.Problem(refused, packs.Count == 0 ? 0 : packs.Min(p => p.RomSize), offerOpen: Session is not null || CurrentTune is not null);
                 ShowRecentFiles();
                 ShowPage();
                 page.FocusFirst();
@@ -141,9 +144,13 @@ public sealed partial class MainForm : ThemedForm {
     /// to go back to them.
     /// </summary>
     public void OpenTune(string path) {
+        // The tune that is open, asked for again: its changes are saved or given up before the file
+        // is read, or what is read would be the file without them, and a later save would lose them.
+        var left = IsOpenTune(path);
+        if (left && !LeaveRom()) return;
         switch (TuneSession.Open(path, tunes, settings)) {
             case TuneOpenResult.Opened opened:
-                if (!LeaveRom()) {
+                if (!left && !LeaveRom()) {
                     opened.Session.Dispose();
                     break;
                 }
@@ -180,7 +187,7 @@ public sealed partial class MainForm : ThemedForm {
         UseTune(tune);
         problem = null;
         ShowSession();
-        Announce($"New tune on the {tune.Base.Manifest.Name} program. Building the ROM for the {tune.BuildEcu.Name}.");
+        Announce(tune.CanBuild ? $"New tune on the {tune.Base.Manifest.Name} program. Building the ROM for the {tune.BuildEcu.Name}." : $"New tune on the {tune.Base.Manifest.Name} program. The ROM cannot be built on this computer.");
     }
 
     /// <summary>Closes the open ROM or tune. Returns false when it has changes and the user chose to go back to them.</summary>
@@ -197,7 +204,13 @@ public sealed partial class MainForm : ThemedForm {
     /// Saves the open ROM or tune to its file; a new tune, which has none yet, asks for one. Returns
     /// false when nothing was saved; the page then says why.
     /// </summary>
-    public bool Save() => CurrentTune is { } tune ? (tune.Path is { } path ? SaveTo(path) : SaveAs()) : Session is { } session && SaveTo(session.Path);
+    public bool Save() {
+        if (CurrentTune is null && Session is null) return false;
+        return SaveTarget is { } path ? SaveTo(path) : SaveAs();
+    }
+
+    /// <summary>The file <see cref="Save"/> writes to: that of the open ROM or tune; null for a new tune, which goes to Save as, and when nothing is open.</summary>
+    internal string? SaveTarget => CurrentTune is { } tune ? tune.Path : Session?.Path;
 
     /// <summary>Asks for a file name and saves the open ROM or tune there. Returns false when nothing was saved.</summary>
     public bool SaveAs() {
@@ -249,10 +262,17 @@ public sealed partial class MainForm : ThemedForm {
         page.FinishTyping();
         switch (tune.Export(path)) {
             case ExportResult.Written written:
+                // A page with no line under a table says nothing of it: the notice above the page does.
+                var focused = FocusInPage();
+                problem = Details.Exported(written, tune);
+                page.Revise(BuildPage());
+                PutFocusBack(focused);
                 Tell($"Exported {Path.GetFileName(written.Path)} for the {tune.Ecu.Name}.");
                 return true;
             case ExportResult.Refused refused:
-                ShowProblem(Details.Problem(refused, tune));
+                var blocks = Details.Problem(refused, tune);
+                ShowProblem(blocks);
+                if (refused.Problem == ExportProblem.NotReady) buildingProblem = blocks;
                 return false;
             default:
                 return false;
@@ -311,7 +331,10 @@ public sealed partial class MainForm : ThemedForm {
                 ShowRecentFiles();
                 ShowEditState();
                 ShowStatus();
+                // The page of a tune is made anew: the keyboard goes back where it was. A ROM file's page is as before.
+                var focused = CurrentTune is not null ? FocusInPage() : null;
                 page.Revise(BuildPage());
+                PutFocusBack(focused);
                 Tell(Details.Said(saved));
                 return true;
             case SaveResult.Refused refused:
@@ -354,7 +377,8 @@ public sealed partial class MainForm : ThemedForm {
 
     protected override void OnShown(EventArgs e) {
         base.OnShown(e);
-        if (Session is null) page.FocusFirst();
+        // With a file open, the keyboard starts in the list; a tune opened from the command line too.
+        if (Session is null && CurrentTune is null) page.FocusFirst();
     }
 
     protected override void OnDragEnter(DragEventArgs drgevent) {
@@ -606,7 +630,8 @@ public sealed partial class MainForm : ThemedForm {
                 tree.SelectedNode = NodeLike(selected) ?? overview;
             }
         }
-        if (keepSelection) problem = shownProblem;
+        // A problem that only said the build was still running is out of date once it has ended.
+        if (keepSelection) problem = ReferenceEquals(shownProblem, buildingProblem) ? null : shownProblem;
         // With no file open there is nothing to list: the page has the whole window.
         split.Panel1Collapsed = Session is null && CurrentTune is null;
         ShowEditState();
@@ -640,13 +665,20 @@ public sealed partial class MainForm : ThemedForm {
     }
 
     /// <summary>The accessible name of the control of the page that has the keyboard, or of the nearest named control around it; null when the page does not have it.</summary>
-    private string? FocusedInPage() {
+    private string? FocusedInPage() => FocusInPage()?.Name;
+
+    /// <summary>The control of the page that has the keyboard, and the name it is found again by (see <see cref="FocusedInPage"/>); null when the page does not have it.</summary>
+    private (Control Holder, string Name)? FocusInPage() {
         if (!page.ContainsFocus) return null;
         static IEnumerable<Control> All(Control parent) => parent.Controls.Cast<Control>().SelectMany(c => All(c).Prepend(c));
-        // A field being typed in, inside the cells, is named by the cells around it; a check box or a choice by its text.
-        for (var control = All(page).FirstOrDefault(c => c.Focused); control is not null && control != page; control = control.Parent) {
-            if (control.AccessibleName is { Length: > 0 } given) return given;
-            if (control is ButtonBase { Text.Length: > 0 } button) return button.Text;
+        var holder = All(page).FirstOrDefault(c => c.Focused);
+        // A field being typed in, inside the cells, is named by the cells around it; a check box by its text.
+        // A choice by the name of its group: two options may offer a choice of the same text, and the
+        // group puts the keyboard back on its chosen choice.
+        for (var control = holder; control is not null && control != page; control = control.Parent) {
+            if (control is RadioButton && control.Parent is { AccessibleName: { Length: > 0 } group }) return (holder!, group);
+            if (control.AccessibleName is { Length: > 0 } given) return (holder!, given);
+            if (control is ButtonBase { Text.Length: > 0 } button) return (holder!, button.Text);
         }
         return null;
     }
@@ -670,6 +702,16 @@ public sealed partial class MainForm : ThemedForm {
             ChangesAnswer.Discard => true,
             _ => false,
         };
+    }
+
+    /// <summary>Whether the file is that of the open tune: the same full path, capitals aside.</summary>
+    private bool IsOpenTune(string path) {
+        if (CurrentTune?.Path is not { } open) return false;
+        try {
+            return string.Equals(Path.GetFullPath(path), Path.GetFullPath(open), StringComparison.OrdinalIgnoreCase);
+        } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) {
+            return false;
+        }
     }
 
     private ChangesAnswer AskInDialog(string fileName) {
@@ -879,13 +921,29 @@ public sealed partial class MainForm : ThemedForm {
     /// <summary>The tune changed: the title, the commands and the page follow, except the notes, which are being typed.</summary>
     private void OnTuneChanged() {
         ShowEditState();
-        if (tree.SelectedNode?.Tag is not ListPage.Notes) page.Revise(BuildPage());
+        if (tree.SelectedNode?.Tag is not ListPage.Notes) ReviseKeepingFocus();
     }
 
     /// <summary>A build started or ended, or another ECU was picked: the first page of the tune says so.</summary>
     private void OnTuneBuilding() {
         ShowEditState();
-        if (tree.SelectedNode?.Tag is TuneSession) page.Revise(BuildPage());
+        if (tree.SelectedNode?.Tag is TuneSession) ReviseKeepingFocus();
+    }
+
+    /// <summary>Shows the page of the tune again; the keyboard goes back to the control of the page that had it, made anew.</summary>
+    private void ReviseKeepingFocus() {
+        var focused = FocusInPage();
+        page.Revise(BuildPage());
+        PutFocusBack(focused);
+    }
+
+    /// <summary>
+    /// Puts the keyboard back on the control of the page found by the name of the one that had it,
+    /// when that one went as the page was made anew; a control that was kept (a table, the notes,
+    /// a field being typed in) still has it, and is left alone.
+    /// </summary>
+    private void PutFocusBack((Control Holder, string Name)? focused) {
+        if (focused is { } before && (before.Holder.IsDisposed || !before.Holder.Focused)) page.FocusNamed(before.Name);
     }
 
     /// <summary>

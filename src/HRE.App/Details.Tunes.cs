@@ -243,6 +243,12 @@ public static partial class Details {
         ];
     }
 
+    /// <summary>What to show after a ROM was exported: where it is, and the ECU it is for.</summary>
+    public static IReadOnlyList<PageBlock> Exported(ExportResult.Written written, TuneSession s) => [
+        new PageBlock.Notice(Severity.Good, "ROM exported", $"Written to {written.Path}. It is built for the {s.Ecu.Name}."),
+        new PageBlock.Actions([new("Dismiss", PageCommand.Dismiss)]),
+    ];
+
     private static string CannotBuildHeading(EcuDef ecu) => $"Cannot be built for the {ecu.Name} yet";
 
     private static PageBlock.Actions ReportActions() => new([new("Report a problem", PageCommand.OpenLink, ReportUrl)]);
