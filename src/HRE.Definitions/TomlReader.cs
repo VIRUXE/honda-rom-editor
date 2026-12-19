@@ -69,6 +69,13 @@ internal static class TomlReader {
         return [.. array.Select(item => (byte)AsInteger(item, key, 0, 255))];
     }
 
+    /// <summary>An array of strings; empty when the key is absent.</summary>
+    public static IReadOnlyList<string> Strings(TomlTable table, string key) {
+        if (!table.TryGetValue(key, out var value)) return [];
+        if (value is not TomlArray array) throw new HreFormatException($"`{key}` must be an array of strings");
+        return [.. array.Select(item => AsString(item, key))];
+    }
+
     /// <summary>A float, also accepting an integer literal.</summary>
     public static float Number(TomlTable table, string key, float fallback) {
         if (!table.TryGetValue(key, out var value)) return fallback;

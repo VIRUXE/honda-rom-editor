@@ -13,8 +13,8 @@ public sealed class StreamRomFactAttribute : FactAttribute {
             Skip = "the rasm66k assembler was not found (set HRE_RASM66K)";
         } else if (VirtualEcu.Executable is null) {
             Skip = "the virtual ECU, hondaecu-cli, was not found (set HRE_HONDAECU)";
-        } else if (!File.Exists(Path.Combine(Workspace.P28Project, "project.toml"))) {
-            Skip = $"not in the workspace: {Workspace.P28Project}";
+        } else if (!File.Exists(Path.Combine(Workspace.P28Base, "project.toml"))) {
+            Skip = $"not in the workspace: {Workspace.P28Base}";
         }
     }
 }
@@ -307,7 +307,7 @@ public class HreStreamTests {
     public async Task TheStreamRomIsLogged() {
         var copy = Path.Combine(Path.GetTempPath(), "hre_project_tests", $"p28_stream_{Environment.ProcessId}");
         if (Directory.Exists(copy)) Directory.Delete(copy, recursive: true);
-        BuildTests.CopyDirectory(Workspace.P28Project, copy);
+        BuildTests.CopyDirectory(Workspace.P28Base, copy);
         var project = Project.Open(copy);
         project.SetChoice(ProjectManifest.DatalogProtocolKey, "hre-stream");
         var built = await ProjectBuilder.BuildAsync(project, Tools.Assembler!);

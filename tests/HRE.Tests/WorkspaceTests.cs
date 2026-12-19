@@ -8,16 +8,24 @@ namespace HRE.Tests;
 /// are not part of the repository. Set <c>HRE_WORKSPACE</c> to point somewhere else.
 /// </summary>
 internal static class Workspace {
+    /// <summary>The folder holding <c>HondaRomEditor.slnx</c>.</summary>
+    public static string RepositoryRoot { get; } = FindRepository() ?? AppContext.BaseDirectory;
+
     public static string Root { get; } = Environment.GetEnvironmentVariable("HRE_WORKSPACE") ?? FindParentOfRepository();
 
-    public static string P28Project => Path.Combine(Root, "hondaromeditor", "roms", "p28-230");
-    public static string P28Stock => Path.Combine(Root, "hondaecu", "P28-230.bin");
+    /// <summary>The P28-230 base the editor ships. Tests that save into it work on a copy.</summary>
+    public static string P28Base => Path.Combine(RepositoryRoot, "bases", "p28-230");
 
-    private static string FindParentOfRepository() {
+    /// <summary>The stock ROM the base assembles to. It is outside the repository, which holds no ROM image.</summary>
+    public static string P28Stock => Path.Combine(Root, "hondaecu", "test-roms", "hondabase", "ecu-roms", "37820-P28-L50.bin");
+
+    private static string FindParentOfRepository() => Directory.GetParent(RepositoryRoot)?.FullName ?? RepositoryRoot;
+
+    private static string? FindRepository() {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent) {
-            if (File.Exists(Path.Combine(dir.FullName, "HondaRomEditor.slnx"))) return dir.Parent?.FullName ?? dir.FullName;
+            if (File.Exists(Path.Combine(dir.FullName, "HondaRomEditor.slnx"))) return dir.FullName;
         }
-        return AppContext.BaseDirectory;
+        return null;
     }
 }
 
@@ -31,9 +39,9 @@ public sealed class WorkspaceFactAttribute : FactAttribute {
 
 [Trait("Category", "Corpus")]
 public class WorkspaceTests {
-    [WorkspaceFact("hondaromeditor/roms/p28-230/project.toml")]
+    [Fact]
     public void OpensTheP28Project() {
-        var p = Project.Open(Workspace.P28Project);
+        var p = Project.Open(Workspace.P28Base);
         Assert.Equal("P28-230", p.Manifest.Name);
         Assert.Equal(0x8000, p.Manifest.RomSize);
         Assert.Equal(64, p.Manifest.BaseSha256!.Length);
@@ -54,9 +62,9 @@ public class WorkspaceTests {
         });
     }
 
-    [WorkspaceFact("hondaromeditor/roms/p28-230/project.toml", "hondaecu/P28-230.bin")]
+    [WorkspaceFact("hondaecu/test-roms/hondabase/ecu-roms/37820-P28-L50.bin")]
     public void StockP28MatchesTheProjectBaseHashAndChecksum() {
-        var p = Project.Open(Workspace.P28Project);
+        var p = Project.Open(Workspace.P28Base);
         var stock = new RomImage(File.ReadAllBytes(Workspace.P28Stock).AsSpan(0, p.Manifest.RomSize));
         Assert.Equal(p.Manifest.BaseSha256, stock.Sha256());
         Assert.True(Checksum.IsValid(stock));

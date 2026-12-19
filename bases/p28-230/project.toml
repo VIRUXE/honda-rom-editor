@@ -1,0 +1,43 @@
+name = "P28-230"
+entry = "main.asm"
+config = "config.inc"
+definitions = "definitions.toml"
+overlay = "overlay.toml"
+output = "p28-230.bin"
+rom_size = 32768
+base_sha256 = "20b99338774dc41034229f6afd4c4a6ae8ac22339be26e5474b33ac3388c0d5a"
+version = 1
+
+[[ecus]]
+id = "p28"
+value = 0
+
+[[features]]
+key = "FEATURE_DTC_FREEZE_FRAME"
+label = "DTC freeze-frame capture"
+default = true
+doc = "Stock: on the first stored DTC the ECU snapshots sensor values into RAM 0x340–0x34F. Off: the routine is replaced by RT (the snapshot is never taken; the DTC itself is still stored)."
+
+[[features]]
+key = "FEATURE_EVAP_PURGE"
+label = "EVAP purge control"
+default = true
+doc = "Stock: the ECU drives the purge-cut solenoid (believed to be output P0.1) once warm. Off: a 3-byte jump patch keeps it on the cold/cranking path. The output pin and polarity are inferred from the code, not verified on hardware — see this base's README.md."
+
+[[options]]
+key = "DATALOG_PROTOCOL"
+label = "Datalog protocol"
+default = "stock"
+doc = "Which serial routine is assembled into the ROM, and so which logger can read it."
+
+[[options.choices]]
+name = "stock"
+value = 0
+label = "Factory"
+doc = "The routine the ROM came with: the dealer tester's protocol, 9470 baud on one wire."
+
+[[options.choices]]
+name = "hre-stream"
+value = 1
+label = "HRE stream"
+doc = "Frames with a sequence number, the ECU's time and a check, 38400 baud on two wires. All values of a frame are copied in one go."

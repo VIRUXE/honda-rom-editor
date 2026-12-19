@@ -324,7 +324,7 @@ public class VirtualEcuLinkTests {
     /// RAM list comes back as fifteen bytes that sum to zero, after the request's own five, the
     /// line being one wire.
     /// </summary>
-    [VirtualEcuFact("hondaecu/P28-230.bin")]
+    [VirtualEcuFact("hondaecu/test-roms/hondabase/ecu-roms/37820-P28-L50.bin")]
     public void TheFactoryRomAnswersItsTester() {
         using var ecu = new VirtualEcu(Workspace.P28Stock, oneWire: true, seconds: 30);
         using var link = TcpLink.Connect("127.0.0.1", ecu.LinePort, TimeSpan.FromSeconds(5));

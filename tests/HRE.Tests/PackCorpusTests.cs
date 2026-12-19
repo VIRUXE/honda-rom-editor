@@ -389,9 +389,9 @@ public class PackCorpusTests {
     }
 
     /// <summary>The source project names the same four addresses for its maps.</summary>
-    [WorkspaceFact("hondaromeditor/roms/p28-230/aliases.inc", "hondaecu/P28-230.bin")]
+    [WorkspaceFact("hondaecu/test-roms/hondabase/ecu-roms/37820-P28-L50.bin")]
     public void TheP30PackAgreesWithTheP28SourceProjectOnWhereTheMapsAre() {
-        var aliases = File.ReadAllLines(Path.Combine(Workspace.P28Project, "aliases.inc"))
+        var aliases = File.ReadAllLines(Path.Combine(Workspace.P28Base, "aliases.inc"))
             .Select(line => line.Split(';')[0].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             .Where(words => words is [_, "EQU", var target] && target.StartsWith("tbl_", StringComparison.Ordinal))
             .ToDictionary(words => words[0], words => Convert.ToInt32(words[2][4..], 16));

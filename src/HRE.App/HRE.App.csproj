@@ -26,6 +26,8 @@
   <ItemGroup>
     <EmbeddedResource Include="app.ico" LogicalName="HRE.App.app.ico" />
     <None Include="..\..\packs\**\*" Link="packs\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\bases\**\*" Link="bases\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\ecus\**\*" Link="ecus\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

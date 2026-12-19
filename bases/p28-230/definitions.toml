@@ -1,0 +1,91 @@
+# P28-230 parameters, bound to the aliases in aliases.inc. Evidence, encodings and what is
+# left out: README.md, "Calibration layout".
+#
+# The ROM stores its breakpoints as bytes (log-rpm, linear-rpm and MAP codes), not as the
+# editor's 16-bit words, so every axis below is a fixed list converted to rpm / kPa.
+
+[[param]]
+category = "Fuel"
+name = "Fuel Map (Low Cam)"
+symbol = "fuel_low_cam"
+kind = "table"
+rows = 20
+cols = 10
+unit = "raw"
+vtec = false
+row_axis = { label = "RPM", values = [500, 602, 703, 797, 1000, 1297, 1500, 1703, 2000, 2188, 2594, 2906, 3000, 3406, 4000, 4438, 5000, 6000, 7000, 8000] }
+col_axis = { label = "MAP kPa", values = [11, 29, 40, 52, 63, 75, 87, 92, 98, 104] }
+
+[[param]]
+category = "Fuel"
+name = "Fuel Map (High Cam)"
+symbol = "fuel_high_cam"
+kind = "table"
+rows = 20
+cols = 10
+unit = "raw"
+vtec = true
+row_axis = { label = "RPM", values = [0, 599, 986, 1514, 2007, 2500, 2993, 3521, 4014, 4507, 4754, 5000, 5247, 5493, 6021, 6514, 7007, 7500, 8028, 9014] }
+col_axis = { label = "MAP kPa", values = [11, 29, 40, 52, 63, 75, 87, 92, 98, 104] }
+
+[[param]]
+category = "Ignition"
+name = "Ignition Map (Low Cam)"
+symbol = "ign_low_cam"
+kind = "table"
+rows = 20
+cols = 10
+unit = "° BTDC"
+scale = 0.25
+bias = -6.0
+vtec = false
+row_axis = { label = "RPM", values = [500, 602, 703, 797, 1000, 1297, 1500, 1703, 2000, 2188, 2594, 2906, 3000, 3406, 4000, 4438, 5000, 6000, 7000, 8000] }
+col_axis = { label = "MAP kPa", values = [11, 29, 40, 52, 63, 75, 87, 92, 98, 104] }
+
+[[param]]
+category = "Ignition"
+name = "Ignition Map (High Cam)"
+symbol = "ign_high_cam"
+kind = "table"
+rows = 20
+cols = 10
+unit = "° BTDC"
+scale = 0.25
+bias = -6.0
+vtec = true
+row_axis = { label = "RPM", values = [0, 599, 986, 1514, 2007, 2500, 2993, 3521, 4014, 4507, 4754, 5000, 5247, 5493, 6021, 6514, 7007, 7500, 8028, 9014] }
+col_axis = { label = "MAP kPa", values = [11, 29, 40, 52, 63, 75, 87, 92, 98, 104] }
+
+# The three words below are not 16-bit big-endian rpm values in this ROM, so min = max = the
+# stock raw value: the editor shows the bytes but cannot change them. Their names say so, and differ
+# from the demo's "Rev Limiter" / "VTEC Engage" / "VTEC Disengage", which the simulator reads as rpm.
+
+# Fuel-cut crank period, little-endian 0x00FD = 253: 1875000 / 253 = 7411 rpm.
+[[param]]
+category = "Limits"
+name = "Rev Limiter Period (read-only)"
+symbol = "rev_limit_high_cam"
+kind = "word"
+min = 64768
+max = 64768
+unit = "raw"
+
+# Log-rpm codes 0xD5 (disengage, 5312 rpm) and 0xD8 (engage, 5500 rpm).
+[[param]]
+category = "VTEC"
+name = "VTEC Engage Codes (read-only)"
+symbol = "vtec_window_high"
+kind = "word"
+min = 54744
+max = 54744
+unit = "raw"
+
+# Log-rpm codes 0xCA (disengage, 4625 rpm) and 0xCD (engage, 4812 rpm).
+[[param]]
+category = "VTEC"
+name = "VTEC Disengage Codes (read-only)"
+symbol = "vtec_window_low"
+kind = "word"
+min = 51917
+max = 51917
+unit = "raw"

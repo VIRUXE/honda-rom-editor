@@ -152,12 +152,12 @@ public class BuildTests {
     }
 
     /// <summary>The P28-230 source project rebuilds the stock ROM byte for byte.</summary>
-    [AssemblerFact("hondaromeditor/roms/p28-230/project.toml")]
+    [AssemblerFact]
     public async Task P28ProjectBuildsToItsBaseHash() {
         // Build a copy so the workspace project's build folder is left alone.
         var copy = Path.Combine(Path.GetTempPath(), "hre_project_tests", $"p28_{Environment.ProcessId}");
         if (Directory.Exists(copy)) Directory.Delete(copy, recursive: true);
-        CopyDirectory(Workspace.P28Project, copy);
+        CopyDirectory(Workspace.P28Base, copy);
         var project = Project.Open(copy);
         var result = await ProjectBuilder.BuildAsync(project, Tools.Assembler!);
         Assert.True(result.Succeeded, string.Join("\n", result.Diagnostics.Concat<object>(result.Problems)));
@@ -171,11 +171,11 @@ public class BuildTests {
     /// the routine and its hooks are: the transmit vector, the two blocks of the factory serial
     /// routine, the baud rate and its check, the interrupt masks, and the checksum byte.
     /// </summary>
-    [AssemblerFact("hondaromeditor/roms/p28-230/project.toml")]
+    [AssemblerFact]
     public async Task P28ProjectBuildsTheStreamRoutineInItsOwnPlaces() {
         var copy = Path.Combine(Path.GetTempPath(), "hre_project_tests", $"p28_places_{Environment.ProcessId}");
         if (Directory.Exists(copy)) Directory.Delete(copy, recursive: true);
-        CopyDirectory(Workspace.P28Project, copy);
+        CopyDirectory(Workspace.P28Base, copy);
         var project = Project.Open(copy);
         Assert.Equal("stock", project.DatalogProtocol);
         var stock = await ProjectBuilder.BuildAsync(project, Tools.Assembler!);

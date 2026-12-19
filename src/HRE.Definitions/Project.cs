@@ -17,16 +17,28 @@ public sealed record OptionDef(string Key, string Label, string Default, string 
     public ChoiceDef? Choice(string name) => Choices.FirstOrDefault(c => c.Name == name);
 }
 
+/// <summary>
+/// An ECU a base can be built for: the name the editor shows, the number the source tests as
+/// <see cref="ProjectManifest.EcuKey"/>, and what the base does not carry over to it yet.
+/// </summary>
+public sealed record BaseEcu(string Id, long Value, IReadOnlyList<string> Open);
+
 /// <summary>The contents of <c>project.toml</c>.</summary>
 public sealed record ProjectManifest {
     public required string Name { get; init; }
     public required string Entry { get; init; }
-    public required string Config { get; init; }
     public required string Definitions { get; init; }
-    public required string Overlay { get; init; }
+    public string Config { get; init; } = "config.inc";
+    public string Overlay { get; init; } = "overlay.toml";
     public required string Output { get; init; }
     public int RomSize { get; init; } = 0x8000;
     public string? BaseSha256 { get; init; }
+
+    /// <summary>The version of the base's source, 1 to 65535.</summary>
+    public int Version { get; init; } = 1;
+
+    /// <summary>The ECUs the base builds for. The first is the one it was written for.</summary>
+    public IReadOnlyList<BaseEcu> Ecus { get; init; } = [];
     public IReadOnlyList<FeatureDef> Features { get; init; } = [];
     public IReadOnlyList<OptionDef> Options { get; init; } = [];
 
@@ -36,23 +48,30 @@ public sealed record ProjectManifest {
     /// </summary>
     public const string DatalogProtocolKey = "DATALOG_PROTOCOL";
 
+    /// <summary>The define the source tests for the ECU it is built for. No feature or option may use it.</summary>
+    public const string EcuKey = "ECU";
+
     public static ProjectManifest Parse(string text) {
         var root = TomlReader.ParseRoot(text);
         var manifest = new ProjectManifest {
             Name = TomlReader.String(root, "name"),
             Entry = TomlReader.String(root, "entry"),
-            Config = TomlReader.String(root, "config"),
+            Config = TomlReader.String(root, "config", "config.inc"),
             Definitions = TomlReader.String(root, "definitions"),
-            Overlay = TomlReader.String(root, "overlay"),
+            Overlay = TomlReader.String(root, "overlay", "overlay.toml"),
             Output = TomlReader.String(root, "output"),
             RomSize = (int)TomlReader.Integer(root, "rom_size", 0, int.MaxValue, 0x8000),
             BaseSha256 = TomlReader.OptionalString(root, "base_sha256"),
+            Version = (int)TomlReader.Integer(root, "version", 1, 65535, 1),
+            Ecus = [.. TomlReader.Tables(root, "ecus").Select(e =>
+                new BaseEcu(TomlReader.String(e, "id"), TomlReader.Integer(e, "value", 0, 0xFFFF), TomlReader.Strings(e, "open")))],
             Features = [.. TomlReader.Tables(root, "features").Select(f =>
                 new FeatureDef(TomlReader.String(f, "key"), TomlReader.String(f, "label"), TomlReader.Bool(f, "default"), TomlReader.String(f, "doc", "")))],
             Options = [.. TomlReader.Tables(root, "options").Select(ParseOption)],
         };
         manifest.CheckPaths();
         manifest.CheckKeys();
+        manifest.CheckEcus();
         return manifest;
     }
 
@@ -74,6 +93,16 @@ public sealed record ProjectManifest {
         var keys = Features.Select(f => f.Key).Concat(Options.Select(o => o.Key));
         if (keys.GroupBy(k => k).FirstOrDefault(g => g.Count() > 1) is { } twice) {
             throw new HreFormatException($"{twice.Key} is declared twice among the features and options");
+        }
+    }
+
+    /// <summary>Every ECU has its own name and its own number, and the key the source tests for it is not a feature or an option.</summary>
+    private void CheckEcus() {
+        if (Ecus.Any(e => e.Id.Length == 0)) throw new HreFormatException("an ECU has an empty id");
+        if (Ecus.GroupBy(e => e.Id).FirstOrDefault(g => g.Count() > 1) is { } id) throw new HreFormatException($"the ECU {id.Key} is listed twice");
+        if (Ecus.GroupBy(e => e.Value).FirstOrDefault(g => g.Count() > 1) is { } value) throw new HreFormatException($"two ECUs have the value {value.Key}");
+        if (Features.Select(f => f.Key).Concat(Options.Select(o => o.Key)).Contains(EcuKey)) {
+            throw new HreFormatException($"{EcuKey} is the key the source tests for the ECU, so no feature or option may use it");
         }
     }
 
@@ -206,7 +235,7 @@ public sealed class Project {
         ConfigDirty = true;
     }
 
-    private static T Parsed<T>(string path, string text, Func<string, T> parse) {
+    internal static T Parsed<T>(string path, string text, Func<string, T> parse) {
         try {
             return parse(text);
         } catch (HreFormatException e) {
@@ -214,7 +243,7 @@ public sealed class Project {
         }
     }
 
-    private static string Read(string path) {
+    internal static string Read(string path) {
         try {
             return File.ReadAllText(path);
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {

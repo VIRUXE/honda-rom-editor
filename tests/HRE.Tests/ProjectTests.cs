@@ -273,4 +273,31 @@ public class ProjectTests {
         File.WriteAllText(manifest, text[..text.IndexOf("[[options.choices]]", text.IndexOf("[[options.choices]]", StringComparison.Ordinal) + 1, StringComparison.Ordinal)]);
         Assert.Contains("needs at least two choices", Assert.Throws<ProjectException>(() => Project.Open(dir)).Message);
     }
+
+    private const string BareManifest = "name = \"m\"\nentry = \"main.asm\"\ndefinitions = \"definitions.toml\"\noutput = \"m.bin\"\n";
+
+    [Fact]
+    public void AManifestNeedsNeitherConfigNorOverlayNorEcus() {
+        var m = ProjectManifest.Parse(BareManifest);
+        Assert.Equal("config.inc", m.Config);
+        Assert.Equal("overlay.toml", m.Overlay);
+        Assert.Equal(1, m.Version);
+        Assert.Empty(m.Ecus);
+    }
+
+    [Fact]
+    public void ReadsTheEcusABaseBuildsFor() {
+        var m = ProjectManifest.Parse(BareManifest + "version = 3\n[[ecus]]\nid = \"p28\"\nvalue = 0\n[[ecus]]\nid = \"p07\"\nvalue = 7\nopen = [\"idle\", \"vtec\"]\n");
+        Assert.Equal(3, m.Version);
+        Assert.Equal([new BaseEcu("p28", 0, []), new BaseEcu("p07", 7, ["idle", "vtec"])], m.Ecus, (a, b) => a.Id == b.Id && a.Value == b.Value && a.Open.SequenceEqual(b.Open));
+    }
+
+    [Theory]
+    [InlineData("[[ecus]]\nid = \"p28\"\nvalue = 0\n[[ecus]]\nid = \"p28\"\nvalue = 1\n", "p28")]
+    [InlineData("[[ecus]]\nid = \"p28\"\nvalue = 4\n[[ecus]]\nid = \"p30\"\nvalue = 4\n", "the value 4")]
+    [InlineData("[[features]]\nkey = \"ECU\"\nlabel = \"x\"\ndefault = true\n", "ECU")]
+    public void ABadEcuListIsAFormatError(string tail, string named) {
+        var error = Assert.Throws<HreFormatException>(() => ProjectManifest.Parse(BareManifest + tail));
+        Assert.Contains(named, error.Message);
+    }
 }
