@@ -88,12 +88,13 @@ public sealed class EcuFitTests : IDisposable {
     }
 
     [Fact]
-    public void TheP28BaseFitsTheP28AndNothingElseYet() {
+    public void TheP28BaseFitsTheP28AndBuildsForTheP07WithOpenPoints() {
         var p28 = RomBase.Open(Workspace.P28Base);
         var (ecus, errors) = Ecus.LoadDirectory(Path.Combine(Workspace.RepositoryRoot, "ecus"));
         Assert.Empty(errors);
         Assert.Equal(FitState.Fits, EcuFits.Of(p28, ecus.Single(e => e.Id == "p28")).State);
-        foreach (var id in new[] { "p07-lean", "p30", "p72" }) {
+        Assert.Equal(FitState.FitsWithOpenPoints, EcuFits.Of(p28, ecus.Single(e => e.Id == "p07-lean")).State);
+        foreach (var id in new[] { "p30", "p72" }) {
             Assert.Equal(FitState.CannotBuild, EcuFits.Of(p28, ecus.Single(e => e.Id == id)).State);
         }
     }

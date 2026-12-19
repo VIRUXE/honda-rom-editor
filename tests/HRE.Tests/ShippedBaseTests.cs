@@ -20,9 +20,9 @@ public class ShippedBaseTests {
         Assert.Empty(errors);
         var p28 = Assert.Single(bases, b => b.Id == "p28-230");
         Assert.Equal(1, p28.Manifest.Version);
-        var ecu = Assert.Single(p28.Manifest.Ecus);
-        Assert.Equal(("p28", 0L), (ecu.Id, ecu.Value));
-        Assert.Empty(ecu.Open);
+        Assert.Equal([("p28", 0L), ("p07-lean", 1L)], p28.Manifest.Ecus.Select(e => (e.Id, e.Value)));
+        Assert.Empty(p28.Manifest.Ecus[0].Open);
+        Assert.NotEmpty(p28.Manifest.Ecus[1].Open);
     }
 
     [Fact]

@@ -7,6 +7,13 @@ serial_comm_subroutine_788f: CMPB    r7, #016h              ; 788F 0 208 ??? 27C
                 J       dtc_diag_subroutine_5473 ; 7894 0 208 ??? 037354
                                                ; 7897 from 7892 (DD0,208,???)
 label_7897:     J       label_5474             ; 7897 0 208 ??? 037454
+                ASSERT  $ == 0789Ah, "p07_block moved"
+P07_BLOCK_END   EQU     07A3Eh
+p07_block:
+                IF ECU_P07
+p07_code_start:
+                DS      P07_BLOCK_END - $, 0FFh
+                ELSE
                 DB  0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh ; 789A
                 DB  0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh ; 78A2
                 DB  0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh ; 78AA
@@ -60,3 +67,5 @@ label_7897:     J       label_5474             ; 7897 0 208 ??? 037454
                 DB  0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh ; 7A2A
                 DB  0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh ; 7A32
                 DB  0FFh,0FFh,0FFh,0FFh ; 7A3A
+                ENDIF
+                ASSERT  $ == P07_BLOCK_END, "p07_block length changed"

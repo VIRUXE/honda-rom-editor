@@ -245,7 +245,7 @@ public sealed class TuneBuildTests : IDisposable {
     [AssemblerFact("hondaecu/test-roms/hondabase/ecu-roms/37820-P28-L50.bin")]
     public async Task TheP28TuneWithNothingChangedIsTheFactoryRom() {
         var p28 = RomBase.Open(Workspace.P28Base);
-        var built = await Build(p28, Untouched(p28), Assert.Single(p28.Manifest.Ecus).Id, NewFolder("p28"));
+        var built = await Build(p28, Untouched(p28), "p28", NewFolder("p28"));
         Assert.Empty(built.Problems);
         Assert.Equal(p28.Manifest.BaseSha256, built.Image!.Sha256());
         var stock = File.ReadAllBytes(Workspace.P28Stock).AsSpan(0, p28.Manifest.RomSize);

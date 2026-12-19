@@ -12,6 +12,11 @@ version = 1
 id = "p28"
 value = 0
 
+[[ecus]]
+id = "p07-lean"
+value = 1
+open = ["This build does not change anything for this board yet."]
+
 [[features]]
 key = "FEATURE_DTC_FREEZE_FRAME"
 label = "DTC freeze-frame capture"

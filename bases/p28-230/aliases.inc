@@ -16,6 +16,9 @@ vtec_window_high        EQU tbl_6432 + 2        ; disengage, engage (any-load wi
 HRE_STREAM              EQU DATALOG_PROTOCOL == 1
                         ASSERT DATALOG_PROTOCOL <= 1, "DATALOG_PROTOCOL has no routine of that number"
 
+; The board the ROM is built for (project.toml, [[ecus]]): 0 is the P28, 1 is the P07 / P1G board with the second processor.
+ECU_P07                 EQU ECU == 1
+
 ; The two sets of enabled interrupts the factory program switches between. The HRE stream sends from the transmit interrupt, bit 2, which the factory never enables.
 IE_NORMAL               EQU 02BABh + HRE_STREAM * 4
 IE_FALLBACK             EQU 0A9A3h + HRE_STREAM * 4
