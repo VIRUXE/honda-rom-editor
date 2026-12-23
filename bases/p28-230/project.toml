@@ -29,6 +29,20 @@ open = [
     "Some P07 boxes run a factory program for a different board version (the one whose program number ends in 262). This build is not made for that board.",
 ]
 
+[[ecus]]
+id = "p30"
+value = 2
+open = [
+    "This build does not change anything for this board yet.",
+]
+
+[[ecus]]
+id = "p72"
+value = 3
+open = [
+    "This build does not change anything for this board yet.",
+]
+
 [[features]]
 key = "FEATURE_DTC_FREEZE_FRAME"
 label = "Snapshot of the readings at the first trouble code"
