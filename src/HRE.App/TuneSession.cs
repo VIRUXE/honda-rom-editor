@@ -93,8 +93,8 @@ public sealed class TuneView {
 /// <summary>
 /// A tune opened from a file, or started new: the tune as last saved and as it is now, the program
 /// it is made on, the ECU picked, and the build on screen. Every change of the image on screen is
-/// turned back into edits of the tune, and so is a change of an image it replaced since the last
-/// build ended; a change of the ECU, a feature or an option builds again.
+/// turned back into edits of the tune, and so is a change of the image it replaced, until another
+/// replaces it in turn; a change of the ECU, a feature or an option builds again.
 /// The tune is the truth: a build that ends after the tune changed is thrown away and asked for
 /// again, so no edit is lost to it. Used from the window's thread; builds run elsewhere and come
 /// back through the <see cref="SynchronizationContext"/> current when the session was made.
@@ -114,7 +114,7 @@ public sealed class TuneSession : IDisposable {
     private readonly AppSettings settings;
     private readonly TuneBuildQueue queue;
 
-    /// <summary>The documents whose changes go into the tune: the one on screen, and those it replaced since the last build ended.</summary>
+    /// <summary>The documents whose changes go into the tune: the one on screen, and the one it replaced.</summary>
     private readonly Dictionary<RomDocument, Followed> followed = new(ReferenceEqualityComparer.Instance);
 
     private bool disposed;
@@ -311,7 +311,7 @@ public sealed class TuneSession : IDisposable {
                 Job = shown.Job,
                 Result = shown.Result,
                 Document = new RomDocument(document.Image, Current.Notes) { IsReadOnly = Fit.State == FitState.CannotBuild },
-            }, buildEnded: false);
+            });
             return;
         }
         if (Fit.State == FitState.CannotBuild && Shown is { Document: { IsReadOnly: false } editable } before) {
@@ -320,7 +320,7 @@ public sealed class TuneSession : IDisposable {
                 Job = before.Job,
                 Result = before.Result,
                 Document = new RomDocument(editable.Image, Current.Notes) { IsReadOnly = true },
-            }, buildEnded: false);
+            });
         }
         if (CanBuild) RequestBuild();
     }
@@ -483,7 +483,7 @@ public sealed class TuneSession : IDisposable {
         }
         if (done.Failure is { } failure) {
             BuildFailure = failure;
-            Show(null, buildEnded: true);
+            Show(null);
             return;
         }
         var result = done.Result!;
@@ -492,24 +492,25 @@ public sealed class TuneSession : IDisposable {
             Job = done.Job,
             Result = result,
             Document = result.Image is { } image ? new RomDocument(image, Current.Notes) { IsReadOnly = Fit.State == FitState.CannotBuild } : null,
-        }, buildEnded: true);
+        });
     }
 
     /// <summary>
-    /// Puts a build on screen. The document it replaces is still followed until the next build
-    /// ends: a change made in it as it went (a dialog that was open over its table, a number being
-    /// typed into a cell) still reaches the tune. When a build has ended, the documents replaced
-    /// before it are let go.
+    /// Puts a build on screen. The document it replaces is still followed until the next one is put
+    /// on screen (the end of a build, or a pick of an ECU that shows the same image): a change made in
+    /// it as it went (a dialog that was open over its table, a number being typed into a cell) still
+    /// reaches the tune. The documents replaced before it are let go.
     /// </summary>
-    private void Show(TuneView? view, bool buildEnded) {
-        if (buildEnded) {
-            foreach (var old in followed.Keys.Where(d => !ReferenceEquals(d, Shown?.Document)).ToList()) Unfollow(old);
-        }
+    private void Show(TuneView? view) {
+        foreach (var old in followed.Keys.Where(d => !ReferenceEquals(d, Shown?.Document)).ToList()) Unfollow(old);
         // The session follows the new document before anyone else hears of it, so its handlers run first.
         if (view?.Document is { } document) Follow(document, view);
         Shown = view;
         ShownChanged?.Invoke();
     }
+
+    /// <summary>How many documents are followed into the tune: for the tests.</summary>
+    internal int FollowedCount => followed.Count;
 
     private void Follow(RomDocument document, TuneView view) {
         var entry = new Followed(view, document.Image);

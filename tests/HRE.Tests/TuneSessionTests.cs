@@ -845,6 +845,35 @@ public sealed class TuneSessionTests : IDisposable {
     });
 
     [Fact]
+    public void PicksThatShowTheSameImageLetGoOfAllButTheDocumentTheyReplace() => Isolated(() => {
+        var (folder, gate, context) = Setup();
+        // On a: c is built as a, the ECU the program was written for, so each pick shows the same image again without a build.
+        var session = Opened(FakeTuneBuilds.WriteTune(folder, "picks.hre", Plain), context, OnEcu("a"));
+        Idle(session);
+        var first = Document(session);
+        session.PickEcu("c");
+        session.PickEcu("a");
+        var third = Document(session);
+        session.PickEcu("c");
+        session.PickEcu("a");
+        Assert.Equal(1, gate.Started);
+        Assert.False(session.IsBuilding);
+        // Followed: the one on screen and the one it replaced, however many picks came before.
+        Assert.Equal(2, session.FollowedCount);
+
+        // The documents of earlier picks are let go: a change in them is not one of the tune.
+        var tune = session.Current;
+        Assert.True(first.Apply("Change", [(FakeTuneBuilds.TblFuel, 0x71)]));
+        Assert.True(third.Apply("Change", [(FakeTuneBuilds.TblFuel + 1, 0x72)]));
+        Assert.Equal(tune, session.Current);
+        Assert.False(session.IsBuilding);
+
+        // The one on screen still is.
+        Assert.True(Document(session).Apply("Change", [(FakeTuneBuilds.TblFuel + 2, 0x73)]));
+        Assert.Equal([Edit("tbl_fuel", 2, 0x73)], session.Current.Overlay.Edits);
+    });
+
+    [Fact]
     public void PickingAnEcuThatCannotBeBuiltMakesTheImageOnScreenReadOnlyAtOnce() => Isolated(() => {
         var (folder, gate, context) = Setup();
         // Shown as built for b: c is built as a, the ECU the program was written for.
