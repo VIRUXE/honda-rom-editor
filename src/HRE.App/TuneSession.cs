@@ -127,13 +127,15 @@ public sealed class TuneSession : IDisposable {
         public Action? NotesChanged { get; set; }
     }
 
-    private TuneSession(string? path, Tune tune, RomBase romBase, BaseAge age, TuneContext context, AppSettings settings) {
+    /// <param name="saved">The tune as it counts as saved, when that is not <paramref name="tune"/>: a tune started with values in it has never been saved with them.</param>
+    private TuneSession(string? path, Tune tune, RomBase romBase, BaseAge age, TuneContext context, AppSettings settings, Tune? saved = null) {
         Path = path;
         Base = romBase;
         Context = context;
         Age = age;
         this.settings = settings;
-        Saved = Current = tune;
+        Current = tune;
+        Saved = saved ?? tune;
         Choices = ChoicesFor(romBase, context.Ecus);
         BuildFolder = BuildFolders.NewFolder(context.BuildRoot);
 
@@ -288,6 +290,26 @@ public sealed class TuneSession : IDisposable {
         ArgumentNullException.ThrowIfNull(settings);
         return new TuneSession(null, new Tune { Base = romBase.Id, BaseVersion = romBase.Manifest.Version }, romBase, BaseAge.Same, context, settings);
     }
+
+    /// <summary>
+    /// A tune on <paramref name="romBase"/> that starts as <paramref name="start"/> (what was carried
+    /// over from a ROM), not yet saved anywhere. It counts as changed from the first moment: what it
+    /// holds is in no file. <paramref name="suggestedName"/> is the file name offered when it is
+    /// first saved.
+    /// </summary>
+    public static TuneSession New(RomBase romBase, TuneContext context, AppSettings settings, Tune start, string? suggestedName) {
+        ArgumentNullException.ThrowIfNull(romBase);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(start);
+        if (start.Base != romBase.Id) throw new ArgumentException($"the tune is for the base {start.Base}, not {romBase.Id}", nameof(start));
+        var blank = new Tune { Base = romBase.Id, BaseVersion = romBase.Manifest.Version };
+        var tune = start with { BaseVersion = romBase.Manifest.Version, Overlay = OverlayOps.Sorted(start.Overlay) };
+        return new TuneSession(null, tune, romBase, BaseAge.Same, context, settings, blank) { SuggestedName = suggestedName };
+    }
+
+    /// <summary>The file name to offer when a tune that was started from a ROM is first saved; null otherwise.</summary>
+    public string? SuggestedName { get; private init; }
 
     /// <summary>
     /// Picks the ECU the tune is shown and exported for, and builds for it. Not a change of the

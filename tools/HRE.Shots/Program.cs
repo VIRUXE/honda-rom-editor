@@ -30,6 +30,7 @@ namespace HRE.Shots;
 /// <c>--page=name</c> selects the entry of the list with that text, <c>Features</c> for example;
 /// <c>--export=path</c> exports the ROM of the tune there once it is built, and prints what came of it;
 /// <c>--no-assembler</c> opens a tune as if the assembler had not been found;
+/// <c>--make-tune</c> runs File &gt; Make a tune from this ROM on the ROM that was opened, and waits for the report;
 /// <c>--open-ecu-list</c> opens the list of the ECU selector before the picture, which then holds the window and the open list below it.
 /// </summary>
 internal static partial class Program {
@@ -58,6 +59,7 @@ internal static partial class Program {
         string? export = null;
         string? switchTo = null;
         var noAssembler = false;
+        var makeTune = false;
         var openEcuList = false;
         static float[] Pair(string arg) => [.. arg[(arg.IndexOf('=') + 1)..].Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture))];
         foreach (var arg in all) {
@@ -81,12 +83,13 @@ internal static partial class Program {
             else if (arg.StartsWith("--export=", StringComparison.Ordinal)) export = arg["--export=".Length..];
             else if (arg.StartsWith("--switch=", StringComparison.Ordinal)) switchTo = arg["--switch=".Length..];
             else if (arg == "--no-assembler") noAssembler = true;
+            else if (arg == "--make-tune") makeTune = true;
             else if (arg == "--open-ecu-list") openEcuList = true;
             else if (arg.StartsWith("--size=", StringComparison.Ordinal)) size = new Size((int)Pair(arg.Replace('x', ','))[0], (int)Pair(arg.Replace('x', ','))[1]);
             else args.Add(arg);
         }
         if (args.Count is < 1 or > 3) {
-            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] [--select=top,left,bottom,right] [--interpolate=rows|columns|both] [--menu=edit|cells] [--smooth] [--fuel=stored|time|duty] [--notes=text] [--ecu=id] [--switch=id] [--page=name] [--export=path] [--no-assembler] [--open-ecu-list] out.png [rom.bin|tune.hre [parameter name]]");
+            Console.Error.WriteLine("usage: HRE.Shots [--technical] [--zoom=1.5] [--cell=row,col] [--trace=row,col] [--show=graph|surface] [--turn=turn,tilt] [--size=WxH] [--hold=seconds] [--ask] [--change] [--select=top,left,bottom,right] [--interpolate=rows|columns|both] [--menu=edit|cells] [--smooth] [--fuel=stored|time|duty] [--notes=text] [--ecu=id] [--switch=id] [--page=name] [--export=path] [--no-assembler] [--make-tune] [--open-ecu-list] out.png [rom.bin|tune.hre [parameter name]]");
             return 2;
         }
         AppStartup.Configure();
@@ -113,6 +116,11 @@ internal static partial class Program {
                 form.PickEcu(switchTo);
                 if (!WaitForBuild(form)) return 1;
             }
+        }
+        if (makeTune) {
+            form.MakeTuneFromRom();
+            // The report is on the page once the program is built to compare the ROM with.
+            for (var until = DateTime.UtcNow.AddSeconds(60); form.ImportReady is { IsCompleted: false } && DateTime.UtcNow < until;) Settle();
         }
         if (export is not null) {
             Console.WriteLine(form.ExportTo(export) ? $"exported {export}" : form.Page.Page?.Blocks is [PageBlock.Notice refused, ..] ? refused.Heading : "not exported");

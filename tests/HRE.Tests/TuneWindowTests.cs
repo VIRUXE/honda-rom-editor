@@ -461,7 +461,7 @@ public sealed class TuneWindowTests : IDisposable {
         var (folder, gate, context) = Setup();
         using var form = Window(context, new AppSettings { LastEcu = "a" });
         var file = (ToolStripMenuItem)form.MainMenuStrip!.Items[0];
-        Assert.Equal(["&New tune", "&Open...", "&Recent files", "&Close", "-", "&Save", "Save &as...", "&Export ROM...", "-", "E&xit"],
+        Assert.Equal(["&New tune", "Make a &tune from this ROM", "&Open...", "&Recent files", "&Close", "-", "&Save", "Save &as...", "&Export ROM...", "-", "E&xit"],
             file.DropDownItems.Cast<ToolStripItem>().Select(i => i is ToolStripSeparator ? "-" : i.Text));
         var (newTune, open, export) = (Item(form, "&New tune"), Item(form, "&Open..."), Item(form, "&Export ROM..."));
         Assert.Equal(Keys.Control | Keys.N, newTune.ShortcutKeys);

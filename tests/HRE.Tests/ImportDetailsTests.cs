@@ -350,7 +350,6 @@ public sealed partial class ImportDetailsTests : IDisposable {
         Assert.Equal((Severity.Good, "Tune made from mine.bin"), (notice.Severity, notice.Heading));
         Assert.Equal("It holds 1 changed value, and the notes of the ROM. It is not saved yet: save it to keep it. mine.bin was not changed.", notice.Body);
         Assert.Equal([new PageAction("Dismiss", PageCommand.Dismiss)], Buttons(started));
-        Assert.Equal("Tune made from mine.bin. It is not saved yet.", Details.ImportStartedTold(report));
 
         var same = RomImports.Report(Session(FakeTuneBuilds.ProgramRom()), target, Packs);
         Assert.Equal("It holds no changed values, because the tables that carried over are the same as the program's. It is not saved yet: save it to keep it. mine.bin was not changed.",

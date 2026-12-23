@@ -220,6 +220,90 @@ public sealed partial class MainForm : ThemedForm {
         Announce(tune.CanBuild ? $"New tune on the {tune.Base.Manifest.Name} program. Building the ROM for the {tune.BuildEcu.Name}." : $"New tune on the {tune.Base.Manifest.Name} program. The ROM cannot be built on this computer.");
     }
 
+    /// <summary>The programs built to compare a ROM with, by the id of the program. Built once per run of the editor; one that did not build is built again when asked for.</summary>
+    private readonly Dictionary<string, Task<ImportTarget>> importTargets = [];
+
+    /// <summary>The build of the program that the report of the open ROM waits for or was made with; null before the command was used.</summary>
+    internal Task? ImportReady { get; private set; }
+
+    /// <summary>
+    /// Shows what of the open ROM carries over to a tune: adds the entry of the report to the list
+    /// and selects it. Nothing is made and the ROM is not changed. Does nothing when no ROM is
+    /// open or no tune can be made from it; the File menu and the ROM's first page say why.
+    /// </summary>
+    public void MakeTuneFromRom() {
+        if (Session is not { } session || RomImports.Bar(session, tunes) is not null || RomImports.ProgramFor(session.Pack, tunes) is not { } romBase) return;
+        if (!importTargets.TryGetValue(romBase.Id, out var target) || target.IsFaulted || target.IsCanceled) {
+            importTargets[romBase.Id] = target = RomImports.BuildProgramAsync(romBase, tunes, CancellationToken.None);
+        }
+        ImportReady = target;
+
+        var node = tree.Nodes.Cast<TreeNode>().FirstOrDefault(n => n.Tag is ListPage.Import);
+        if (node is null) {
+            node = new TreeNode(Details.ImportEntry) { Tag = ListPage.Import, ToolTipText = Details.ImportEntryTip };
+            var notes = tree.Nodes.Cast<TreeNode>().FirstOrDefault(n => n.Tag is ListPage.Notes);
+            tree.Nodes.Insert(notes is null ? 1 : notes.Index + 1, node);
+        }
+        tree.SelectedNode = node;
+        problem = null;
+        ShowPage();
+        if (target.IsCompleted) {
+            TellImport(session, romBase, target);
+            return;
+        }
+        if (!page.FocusFirst()) tree.Select();
+        Announce($"Looking at what carries over. Building the {romBase.Manifest.Name} program to compare with.");
+        // The build ends on another thread; what it gave is shown on the window's own.
+        var context = SynchronizationContext.Current;
+        void Ready() {
+            if (IsDisposed || !ReferenceEquals(Session, session)) return;
+            if (tree.SelectedNode?.Tag is ListPage.Import) ShowPage();
+            TellImport(session, romBase, target);
+        }
+        target.ContinueWith(_ => {
+            if (context is not null) context.Post(_ => Ready(), null);
+            else if (IsHandleCreated && !IsDisposed) BeginInvoke(Ready);
+        }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    /// <summary>Puts the keyboard on the first button of the report, when the report is on screen, and tells a screen reader what it found.</summary>
+    private void TellImport(RomSession session, RomBase romBase, Task<ImportTarget> target) {
+        if (tree.SelectedNode?.Tag is ListPage.Import && !page.FocusFirst()) tree.Select();
+        Announce(target.IsCompletedSuccessfully ? Details.ImportTold(RomImports.Report(session, target.Result, packs)) : Details.ImportFailedTold(romBase));
+    }
+
+    /// <summary>The page of the report: what carries over from the ROM as it is on screen now, or that the program is still being built, or that it could not be.</summary>
+    private DetailPage ImportPage(RomSession session) {
+        if (RomImports.Bar(session, tunes) is not null || RomImports.ProgramFor(session.Pack, tunes) is not { } romBase || !importTargets.TryGetValue(romBase.Id, out var target)) {
+            return Details.RomWithOffer(session, tunes);
+        }
+        if (!target.IsCompleted) return Details.ImportWorking(session, romBase);
+        if (!target.IsCompletedSuccessfully) return Details.ImportFailed(session, romBase, target.Exception?.GetBaseException() ?? new OperationCanceledException());
+        return Details.Import(RomImports.Report(session, target.Result, packs), tunes.Ecus);
+    }
+
+    /// <summary>
+    /// Starts a tune that holds what carries over from the open ROM, in place of the ROM. The tune
+    /// is not saved anywhere yet, and the ROM file is not changed. Returns false, with everything
+    /// as it was, when there is no finished report, when nothing carries over, or when the ROM has
+    /// changes and the user chooses to go back to them.
+    /// </summary>
+    internal bool StartImportedTune() {
+        if (Session is not { } session || RomImports.Bar(session, tunes) is not null || RomImports.ProgramFor(session.Pack, tunes) is not { } romBase) return false;
+        if (!importTargets.TryGetValue(romBase.Id, out var target) || !target.IsCompletedSuccessfully) return false;
+        page.FinishTyping();
+        // The ROM as it is on screen: a change that was not saved to the ROM file is in the tune all the same.
+        var report = RomImports.Report(session, target.Result, packs);
+        if (report.Carried == 0 || !LeaveRom()) return false;
+        Session = null;
+        var tune = TuneSession.New(romBase, tunes, settings, report.Tune, Path.ChangeExtension(session.FileName, TuneFile.FileSuffix));
+        UseTune(tune);
+        problem = null;
+        ShowSession();
+        ShowProblem(Details.ImportStarted(report));
+        return true;
+    }
+
     /// <summary>Closes the open ROM or tune. Returns false when it has changes and the user chose to go back to them.</summary>
     public bool CloseRom() {
         if (!LeaveRom()) return false;
@@ -506,6 +590,8 @@ public sealed partial class MainForm : ThemedForm {
 
     private void NewTuneItem_Click(object? sender, EventArgs e) => NewTune();
 
+    private void MakeTuneItem_Click(object? sender, EventArgs e) => MakeTuneFromRom();
+
     private void OpenItem_Click(object? sender, EventArgs e) => ChooseFile();
 
     private void CloseItem_Click(object? sender, EventArgs e) => CloseRom();
@@ -596,7 +682,7 @@ public sealed partial class MainForm : ThemedForm {
             OverwritePrompt = true,
             // A new tune goes where Windows last saved one.
             InitialDirectory = tune.Path is { } path ? Path.GetDirectoryName(path) : "",
-            FileName = tune.Path is null ? "tune.hre" : tune.FileName,
+            FileName = tune.Path is null ? tune.SuggestedName ?? "tune.hre" : tune.FileName,
             ClientGuid = SaveTuneDialog,
         };
         return dialog.ShowDialog(this) == DialogResult.OK && SaveTo(dialog.FileName);
@@ -615,6 +701,17 @@ public sealed partial class MainForm : ThemedForm {
                 break;
             case PageCommand.ExportRom:
                 ExportRom();
+                break;
+            case PageCommand.MakeTune:
+                MakeTuneFromRom();
+                break;
+            case PageCommand.StartTune:
+                StartImportedTune();
+                break;
+            case PageCommand.BackToRom:
+                if (tree.Nodes.Count > 0) tree.SelectedNode = tree.Nodes[0];
+                ShowPage();
+                tree.Select();
                 break;
             case PageCommand.OpenLink:
                 OpenLink(action.Argument!);
@@ -811,6 +908,9 @@ public sealed partial class MainForm : ThemedForm {
         // Without the assembler a new tune could never be built, changed or saved.
         newTuneItem.Enabled = tunes.Bases.Count > 0 && tunes.Build is not null;
         newTuneItem.AccessibleDescription = tunes.Bases.Count > 0 && tunes.Build is null ? Details.NewTuneUnavailable : newTuneTip;
+        var importBar = Session is { } rom ? RomImports.Bar(rom, tunes) : null;
+        makeTuneItem.Enabled = Session is not null && importBar is null;
+        makeTuneItem.AccessibleDescription = Session is null ? Details.MakeTuneNoRom : importBar is { } bar ? Details.ImportBarWords(bar, Session.Pack) : Details.MakeTuneDescription;
         ShowCellCommands();
         var changed = CurrentTune is { } tune ? tune.IsDirty : document?.IsDirty == true;
         statusChanges.Available = changed;
@@ -844,7 +944,8 @@ public sealed partial class MainForm : ThemedForm {
             ParamDef def => Details.Param(session.Document, def),
             ParamCategory category => Details.Category(category),
             ListPage.Notes => Details.Notes(session, settings.NotesBesideRom),
-            _ => Details.Rom(session),
+            ListPage.Import => ImportPage(session),
+            _ => Details.RomWithOffer(session, tunes),
         } : CurrentTune is { } tune ? TunePage(tune) : Details.Start(packs, packErrors, settings.RecentFiles, tunes);
         return problem is null ? page : page with { Blocks = [.. problem, .. page.Blocks] };
     }

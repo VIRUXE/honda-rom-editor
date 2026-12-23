@@ -575,6 +575,42 @@ public sealed class TuneSessionTests : IDisposable {
     });
 
     [Fact]
+    public void ATuneStartedWithValuesIsUnsavedAndOffersItsName() => Isolated(() => {
+        var (folder, gate, context) = Setup();
+        var start = new Tune {
+            Base = "minibase",
+            BaseVersion = 1,
+            Notes = "From a ROM.",
+            Overlay = new Overlay([new OverlayEdit("tbl_fuel", 3, 0x66), new OverlayEdit("tbl_fuel", 1, 0x99)]),
+        };
+        var session = TuneSession.New(FakeTuneBuilds.MiniBase, context, OnEcu("a"), start, "mine.hre");
+        sessions.Add(session);
+        Assert.Null(session.Path);
+        Assert.Equal("New tune", session.FileName);
+        Assert.Equal("mine.hre", session.SuggestedName);
+        // What it holds is in no file, so it is a change from the first moment; it is on the program's version, its values in order.
+        Assert.True(session.IsDirty);
+        Assert.Equal(new Tune { Base = "minibase", BaseVersion = 2 }, session.Saved);
+        Assert.Equal(2, session.Current.BaseVersion);
+        Assert.Equal([new OverlayEdit("tbl_fuel", 1, 0x99), new OverlayEdit("tbl_fuel", 3, 0x66)], session.Current.Overlay.Edits);
+        Idle(session);
+        Assert.Equal(1, gate.Started);
+        Assert.Equal(0x99, session.Shown!.Document!.Image[FakeTuneBuilds.TblFuel + 1]);
+        Assert.Equal(0x66, session.Shown.Document.Image[FakeTuneBuilds.TblFuel + 3]);
+        Assert.False(session.Shown.Document.CanUndo);
+
+        var path = Path.Combine(folder, "mine.hre");
+        Assert.IsType<SaveResult.Saved>(session.Save(path));
+        Assert.False(session.IsDirty);
+        Assert.Equal(session.Current, TuneFile.Load(path));
+        Assert.Equal("From a ROM.", TuneFile.Load(path).Notes);
+
+        // A tune started nowhere offers no name, and one for another program is not started.
+        Assert.Null(Started(context, OnEcu("a")).SuggestedName);
+        Assert.Throws<ArgumentException>(() => TuneSession.New(FakeTuneBuilds.MiniBase, context, OnEcu("a"), start with { Base = "other" }, null));
+    });
+
+    [Fact]
     public void ANewTuneIsSavedUnderTheNameGiven() => Isolated(() => {
         var (folder, gate, context) = Setup();
         var settings = OnEcu("b");

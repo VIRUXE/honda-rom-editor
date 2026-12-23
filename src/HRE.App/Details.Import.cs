@@ -227,7 +227,4 @@ public static partial class Details {
             new PageBlock.Actions([new("Dismiss", PageCommand.Dismiss)]),
         ];
     }
-
-    /// <summary>What is said once the tune is started.</summary>
-    public static string ImportStartedTold(ImportReport report) => $"Tune made from {report.FileName}. It is not saved yet.";
 }
