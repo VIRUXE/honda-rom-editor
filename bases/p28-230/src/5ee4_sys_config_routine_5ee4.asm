@@ -2,7 +2,16 @@
                 ASSERT  $ == 05EE4h, "5ee4_sys_config_routine_5ee4 moved"
 
                                                ; 5EE4 from 5610 (DD0,208,180)
-sys_config_routine_5ee4: MB      C, off(00216h).2       ; 5EE4 0 208 180 C4162A
+sys_config_routine_5ee4:
+                IF ECU_P30
+; Honda's P30 programs for Japan take "an electrical load detector is fitted" (217h.6) from 216h.2,
+; which there is bit 6 of multiplexer 1 input 1, inverted. This build keeps 216h.2 clear, and 216h.0
+; holds that same bit, so the carry is taken from 216h.0; 5615h then keeps it.
+                MB      C, off(00216h).0
+                ELSE
+                MB      C, off(00216h).2       ; 5EE4 0 208 180 C4162A
+                ENDIF
+                ASSERT  $ == 05EE7h, "the load detector marking (flag) changed size"
                 LCB     A, tbl_600b            ; 5EE7 0 208 180 909D0B60
                 J       dtc_diag_subroutine_5615 ; 5EEB 0 208 180 031556
 tbl_5eee:       DB  000h ; 5EEE

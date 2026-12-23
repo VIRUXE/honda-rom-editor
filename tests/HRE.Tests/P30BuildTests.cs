@@ -11,6 +11,8 @@ public sealed class P30BuildTests {
     internal static readonly IReadOnlyList<P07BuildTests.Place> Places = [
         new(0x6004, 0x6004, "barometric sensor"),
         new(0x6006, 0x6006, "injector check"),
+        new(0x5EE6, 0x5EE6, "load detector marking (flag)"),
+        new(0x5615, 0x5615, "load detector marking (branch)"),
     ];
 
     [AssemblerFact]
@@ -62,5 +64,37 @@ public sealed class P30BuildTests {
         Assert.Equal("SB 09ch.6", Instruction(p30, 0x063C), ignoreCase: true);
         Assert.Equal("JBS off(00117h).3, label_148e", Instruction(p30, 0x147B), ignoreCase: true);
         Assert.Equal("SB 09ch.6", Instruction(p30, 0x148B), ignoreCase: true);
+    }
+
+    [AssemblerFact]
+    public async Task WhetherALoadDetectorIsFittedComesFromTheMarkingHondasP30ProgramReads() {
+        var (p28, p30, _) = await EcuBuilds.Both(Ecu);
+        // 216h.0 is bit 6 of multiplexer 1 input 1, inverted, in both builds.
+        string[] flag = [
+            "55FB LB A, r2",
+            "55FC SLLB A",
+            "55FD SLLB A",
+            "55FE XORB PSWH, #080h",
+            "5601 MB off(00216h).0, C",
+        ];
+        Assert.Equal(string.Join("\n", flag), EcuBuilds.Listed(p30, 0x55FB, 0x5601), ignoreCase: true);
+        Assert.Equal("MOV DP, #003c7h", Instruction(p30, 0x76E0), ignoreCase: true);
+
+        // The P30 build copies it to 217h.6 whatever 600Bh holds; the P28 build takes bit 7 of multiplexer 0 input 1.
+        string[] inP30 = [
+            "5EE4 MB C, off(00216h).0",
+            "5EE7 LCB A, tbl_600b",
+            "5EEB J label_5615",
+        ];
+        Assert.Equal(string.Join("\n", inP30), EcuBuilds.Listed(p30, 0x5EE4, 0x5EEB), ignoreCase: true);
+        Assert.Equal("SJ label_561c", Instruction(p30, 0x5615), ignoreCase: true);
+        Assert.Equal("MB off(00217h).6, C", Instruction(p30, 0x561C), ignoreCase: true);
+        Assert.Equal("MB C, off(00216h).2", Instruction(p28, 0x5EE4), ignoreCase: true);
+        Assert.Equal("JEQ label_561c", Instruction(p28, 0x5615), ignoreCase: true);
+
+        // The option byte that would switch the whole decoding stays as the P28 has it, so 216h.2 and 216h.5 stay clear.
+        Assert.Equal(0xFF, p30.Bytes[0x600B]);
+        Assert.Equal("JNE label_55ec", Instruction(p30, 0x55E4), ignoreCase: true);
+        Assert.Equal("JNE label_5634", Instruction(p30, 0x5630), ignoreCase: true);
     }
 }

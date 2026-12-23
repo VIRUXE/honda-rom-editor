@@ -2,7 +2,15 @@
                 ASSERT  $ == 05615h, "5615_dtc_diag_subroutine_5615 moved"
 
                                                ; 5615 from 5EEB (DD0,208,180)
-dtc_diag_subroutine_5615: JEQ     label_561c             ; 5615 0 208 180 C905
+dtc_diag_subroutine_5615:
+                IF ECU_P30
+; The carry from 5EE4h is kept whatever 600Bh holds, as Honda's P30 programs for Japan keep it
+; (600Bh is 00h there): 217h.6 does not come from bit 7 of multiplexer 0 input 1 on that board.
+                SJ      label_561c
+                ELSE
+                JEQ     label_561c             ; 5615 0 208 180 C905
+                ENDIF
+                ASSERT  $ == 05617h, "the load detector marking (branch) changed size"
                 LB      A, r1                  ; 5617 0 208 180 79
                 SLLB    A                      ; 5618 0 208 180 53
                 XORB    PSWH, #080h            ; 5619 0 208 180 A2F080
