@@ -8,7 +8,7 @@ namespace HRE.App;
 public enum Severity { Info, Good, Warning, Problem }
 
 /// <summary>What a button on a page does.</summary>
-public enum PageCommand { OpenFile, OpenRecent, OpenLink, SaveAs, Dismiss, StopSupportReminders, NewTune, ExportRom }
+public enum PageCommand { OpenFile, OpenRecent, OpenLink, SaveAs, Dismiss, StopSupportReminders, NewTune, ExportRom, MakeTune, StartTune, BackToRom }
 
 /// <summary>A button on a page. <see cref="Argument"/> is the file or the address the command works on.</summary>
 public sealed record PageAction(string Label, PageCommand Command, string? Argument = null, bool Primary = false);
