@@ -943,7 +943,9 @@ public sealed partial class TuneDetailsTests : IDisposable {
         var odd = Opened(FakeTuneBuilds.WriteTune(folder, "odd.hre", Plain
             + "\n[[edit]]\nsymbol = \"nosuch\"\noffset = 0\nvalue = 1\n"
             + "\n[[edit]]\nsymbol = \"tbl_fuel\"\noffset = 2\nvalue = 9\n"
-            + "\n[[edit]]\nsymbol = \"rev_limit\"\noffset = 40000\nvalue = 7\n"), context);
+            + "\n[[edit]]\nsymbol = \"rev_limit\"\noffset = 40000\nvalue = 7\n"
+            + "\n[[edit]]\nsymbol = \"tbl_fuel_rpm\"\noffset = 50000\nvalue = 3\n"
+            + "\n[[edit]]\nsymbol = \"nosuch\"\noffset = 1\nvalue = 2\n"), context);
         Idle(odd);
         Assert.Null(odd.Shown!.Document);
         var page = Details.Tune(odd);
@@ -953,18 +955,21 @@ public sealed partial class TuneDetailsTests : IDisposable {
         Assert.Contains("You can still save it", notice.Body);
         Assert.Contains("kept in the file", notice.Body);
         Assert.Contains("A newer version of Honda ROM Editor may know them", notice.Body);
-        // Both that do not fit, and only those, in plain words.
+        // Those that do not fit, and only those, in plain words: by the table or setting the user knows, without the names the program's source gives them.
         Assert.Equal([
-            "nosuch, byte 0, set to 1: this program has no place of that name.",
-            "rev_limit, byte 40000, set to 7: that place is past the end of the ROM.",
+            "2 changed values are for a table or setting this program does not have.",
+            "Rev Limiter: a changed value lies past the end of the ROM.",
+            "Fuel Map (Low Cam), the steps of its rows: a changed value lies past the end of the ROM.",
         ], Lines(page, "Changed values that do not fit"));
+        foreach (var symbol in (string[])["nosuch", "rev_limit", "tbl_fuel"]) Assert.DoesNotContain(symbol, PlainText(page));
         Assert.False(Section(page, "Changed values that do not fit").Technical);
         // What the library said of each stays in the technical section.
         var reported = Section(page, "Other things the build reported");
         Assert.True(reported.Technical);
-        Assert.Equal(2, reported.Rows.Count);
+        Assert.Equal(4, reported.Rows.Count);
         Assert.Contains("nosuch", reported.Rows[0].Value);
-        Assert.Contains("rev_limit", reported.Rows[1].Value);
+        Assert.Contains("rev_limit", reported.Rows[2].Value);
+        Assert.Contains("tbl_fuel_rpm", reported.Rows[3].Value);
         AssertPlain(PlainText(page), "a tune with two values that do not fit");
         Assert.True(!ProblemWords().IsMatch(PlainText(page)), "the page says error, invalid, failed or exception");
         // The same notice opens the Features page.

@@ -180,16 +180,39 @@ public static partial class Details {
         }
         blocks.Add(new PageBlock.Notice(Severity.Problem, "Some changed values of this tune do not fit this program",
             "They point at places the program does not have, so the ROM was not built. Your tune was not changed. You can still save it: these values are kept in the file. A newer version of Honda ROM Editor may know them."));
-        if (shown.Result.Misfits.Count > 0) blocks.Add(new PageBlock.Section("Changed values that do not fit", [.. shown.Result.Misfits.Select(m => new DetailRow("", MisfitWords(m)))]));
+        if (shown.Result.Misfits.Count > 0) blocks.Add(new PageBlock.Section("Changed values that do not fit", [.. MisfitLines(s.Base.Definitions, shown.Result.Misfits).Select(line => new DetailRow("", line))]));
         return blocks;
     }
 
-    /// <summary>A changed value that does not fit, as the tune file names it, and why.</summary>
-    private static string MisfitWords(OverlayMisfit misfit) {
-        var (name, at, value) = (misfit.Edit.Symbol, misfit.Edit.Offset.ToString(Format), misfit.Edit.Value.ToString(Format));
-        return misfit.Kind == OverlayErrorKind.UnknownSymbol
-            ? $"{name}, byte {at}, set to {value}: this program has no place of that name."
-            : $"{name}, byte {at}, set to {value}: that place is past the end of the ROM.";
+    /// <summary>
+    /// The changed values that do not fit, in words: by the table or setting of the program they are
+    /// of, as the user knows it, and why; those of one table for one reason on one line. The names
+    /// the program's source gives its places are in the technical section, with what the build said.
+    /// </summary>
+    private static IEnumerable<string> MisfitLines(DefinitionsFile definitions, IReadOnlyList<OverlayMisfit> misfits) =>
+        misfits.GroupBy(m => (Place: PlaceOf(definitions, m.Edit.Symbol), m.Kind)).Select(group => {
+            var count = group.Count();
+            var values = count == 1 ? "a changed value" : $"{count} changed values";
+            if (group.Key.Place is not { } place) {
+                var told = count == 1 ? "A changed value is" : $"{count} changed values are";
+                return group.Key.Kind == OverlayErrorKind.UnknownSymbol
+                    ? $"{told} for a table or setting this program does not have."
+                    : $"{told} past the end of the ROM, in a place that is not a table or setting of this program.";
+            }
+            return group.Key.Kind == OverlayErrorKind.UnknownSymbol
+                ? $"{place}: this program has no place for {(count == 1 ? "it" : $"these {count} values")}."
+                : $"{place}: {values} {(count == 1 ? "lies" : "lie")} past the end of the ROM.";
+        });
+
+    /// <summary>The table or setting of the program, or the part of a table, that a name of its source stands for; null when none does.</summary>
+    private static string? PlaceOf(DefinitionsFile definitions, string symbol) {
+        foreach (var p in definitions.Params) {
+            if (p.Symbol == symbol) return p.Name;
+            if (p.RowAxis is AxisSpec.AtSymbol rows && rows.Symbol == symbol) return $"{p.Name}, the steps of its rows";
+            if (p.ColAxis is AxisSpec.AtSymbol cols && cols.Symbol == symbol) return $"{p.Name}, the steps of its columns";
+            if (p.Multiplier?.Symbol == symbol) return $"{p.Name}, the multipliers of its columns";
+        }
+        return null;
     }
 
     /// <summary>The page of the notes kept in the tune.</summary>
