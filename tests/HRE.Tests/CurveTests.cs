@@ -159,6 +159,71 @@ public class CurveTests {
         Assert.Throws<HreFormatException>(() => ParamDefinitions.Parse(Param("x", "address = 1\nkind = 'curve'\ncount = 2\nx = { label = 'RPM', cell = 'u16be' }")));
     }
 
+    /// <summary>The two curves, located by symbols as a program's definitions locate them, with a symbol after each that is not part of it.</summary>
+    private static (IReadOnlyList<ParamDef> Defs, SymbolMap Map) BySymbol() {
+        static SymbolEntry Label(string name, long value) => new(name, value, SymbolKind.Label, "curves.asm", 1);
+        var map = new SymbolMap(RomSize, "curves.asm", [Label("vtec_load", 0x654A), Label("after_vtec", 0x6558), Label("idle_speed", 0x68CB), Label("after_idle", 0x68E0)]);
+        var entries = Param("VTEC load", VtecLoadEntry.Replace("address = 0x654A", "symbol = 'vtec_load'", StringComparison.Ordinal))
+            + Param("Idle speed", IdleSpeedEntry.Replace("address = 0x68CB", "symbol = 'idle_speed'", StringComparison.Ordinal));
+        var (defs, problems) = ParamDefinitions.Resolve(ParamDefinitions.Parse(entries).Params, map, RomSize, Rom());
+        Assert.Empty(problems);
+        Assert.Equal(2, defs.Count);
+        return (defs, map);
+    }
+
+    [Fact]
+    public void EveryByteOfACurveComesBackFromItsEdits() {
+        var rom = Rom();
+        var (defs, map) = BySymbol();
+        var checkedBytes = 0;
+        foreach (var def in defs) {
+            // The spans of its values and of its breakpoints overlap: each byte of the records once.
+            var bytes = def.Spans().SelectMany(s => Enumerable.Range(s.Start, s.End - s.Start)).Distinct().Order().ToList();
+            var first = (int)map.Get(def.Symbol!)!.Value;
+            Assert.Equal(first, bytes[0]);
+            foreach (var at in bytes) {
+                // A breakpoint or a value changed, as a cell or a step of the row of steps changes it.
+                var edited = rom.With([(at, (byte)(rom[at] ^ 0xA5))]);
+                foreach (var overlay in (Overlay[])[OverlayOps.TrackChange(Overlay.Empty, rom, edited, rom, defs, map, RomSize - 1), OverlayOps.Track(Overlay.Empty, rom, edited, defs, map, RomSize - 1)]) {
+                    var edit = Assert.Single(overlay.Edits);
+                    Assert.Equal(new OverlayEdit(def.Symbol!, (uint)(at - first), edited[at]), edit);
+                    Assert.Equal(edited.Bytes, OverlayOps.Apply(overlay, rom, map).Bytes);
+                }
+                checkedBytes++;
+            }
+        }
+        // Seven records of a byte and a byte, and seven of a byte and two.
+        Assert.Equal(7 * 2 + 7 * 3, checkedBytes);
+    }
+
+    [Fact]
+    public void ChangesOfACurveBecomeEditsOfItsSymbolAndNothingAroundItDoes() {
+        var rom = Rom();
+        var (defs, map) = BySymbol();
+        var (vtec, idle) = (defs[0], defs[1]);
+
+        // The first cell shown is the value of the last record: 13 bytes after the symbol.
+        var changed = rom.With(TableEdit.Set(rom, vtec, [new CellRef(0, 0)], 50f));
+        var tracked = OverlayOps.Track(Overlay.Empty, rom, changed, defs, map, RomSize - 1);
+        Assert.Equal([new OverlayEdit("vtec_load", 13, 107)], tracked.Edits);
+
+        // A step of the row of steps: the second breakpoint of the idle speed, the third byte of its records.
+        var stepped = changed.With(ParamAccess.AxisWrites(changed, idle.ColAxis, 7, 1, 0x90));
+        tracked = OverlayOps.TrackChange(tracked, changed, stepped, rom, defs, map, RomSize - 1);
+        Assert.Equal([new OverlayEdit("idle_speed", 3, 0x90), new OverlayEdit("vtec_load", 13, 107)], tracked.Edits);
+        Assert.Equal(stepped.Bytes, OverlayOps.Apply(tracked, rom, map).Bytes);
+
+        // Put back as it was built: the edit goes.
+        var back = stepped.With(0x6557, rom[0x6557]);
+        Assert.Equal([new OverlayEdit("idle_speed", 3, 0x90)], OverlayOps.Track(tracked, rom, back, defs, map, RomSize - 1).Edits);
+        Assert.Equal([new OverlayEdit("idle_speed", 3, 0x90)], OverlayOps.TrackChange(tracked, stepped, back, rom, defs, map, RomSize - 1).Edits);
+
+        // The bytes just before and just after the records belong to no curve.
+        var around = rom.With([(0x6549, 1), (0x6558, 1), (0x68CA, 1), (0x68E0, 1)]);
+        Assert.Empty(OverlayOps.Track(Overlay.Empty, rom, around, defs, map, RomSize - 1).Edits);
+        Assert.Empty(OverlayOps.FromDiff(rom, around, defs, RomSize - 1).Edits);
+    }
+
     [Fact]
     public void ItsPageSaysItIsACurve() {
         var document = new RomDocument(Rom());

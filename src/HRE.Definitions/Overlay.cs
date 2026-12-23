@@ -167,8 +167,19 @@ public static class OverlayOps {
     private static long? Address(OverlayEdit e, SymbolMap map) =>
         map.Get(e.Symbol) is { Value: >= 0 } symbol ? symbol.Value + e.Offset : null;
 
-    /// <summary>(symbol, span) for a parameter's data and both axes; parts without a symbol cannot be expressed.</summary>
+    /// <summary>
+    /// (symbol, span) for a parameter's data and both axes, each span starting where its symbol
+    /// points; parts without a symbol cannot be expressed. A curve is one part: its records, each a
+    /// breakpoint and its value, lie in one block that its symbol names from the first byte, so its
+    /// breakpoints and its values alike are edits of that symbol.
+    /// </summary>
     private static IEnumerable<(string Symbol, ByteRange Span)> Parts(ParamDef d) {
+        if (d.CellStride != 0 || d.ColAxis.Stride != 0 || d.RowAxis.Stride != 0) {
+            if (d.Symbol is not { } named) yield break;
+            var spans = d.Spans();
+            yield return (named, new ByteRange(spans.Min(s => s.Start), spans.Max(s => s.End)));
+            yield break;
+        }
         if (d.Symbol is { } symbol) yield return (symbol, new ByteRange(d.Offset, d.Offset + d.Length));
         if (d.Kind is not ParamKind.Table table) yield break;
         if (d.RowAxis.Symbol is { } rows) yield return (rows, new ByteRange(d.RowAxis.Offset, d.RowAxis.Offset + d.RowAxis.StoredLength(table.Rows)));
