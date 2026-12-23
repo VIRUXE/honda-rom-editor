@@ -653,6 +653,44 @@ public sealed class TuneWindowTests : IDisposable {
     });
 
     [Fact]
+    public void ATableStaysWhereItWasScrolledToWithItsSelectionWhenABuildEnds() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.ClientSize = new Size(form.ClientSize.Width, 260);
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        Assert.True(form.SelectParam("Fuel Map (Low Cam)"));
+        var grid = form.Page.Grid!;
+        grid.CurrentCell = grid[1, 1];
+        grid[2, 1].Selected = true;
+        grid.Focus();
+        Settle();
+        // Scrolled down to just above the cells, which are all still in view.
+        form.Page.AutoScrollPosition = new Point(0, grid.Top - form.Page.AutoScrollPosition.Y - 4);
+        Settle();
+        var scrolled = -form.Page.AutoScrollPosition.Y;
+        Assert.True(scrolled > 0, "the page should scroll in a window this low");
+
+        var tune = form.CurrentTune!;
+        tune.SetFeature("FEATURE_X", false);
+        PumpUntil(() => !form.IsBuilding && tune.Shown!.Job.Tune.Equals(tune.Current));
+        Settle();
+        var now = form.Page.Grid!;
+        Assert.NotSame(grid, now);
+        Assert.Equal(scrolled, -form.Page.AutoScrollPosition.Y);
+        Assert.Equal([new CellRef(1, 1), new CellRef(1, 2)], now.SelectedRefs);
+        Assert.Equal(new Point(1, 1), now.CurrentCellAddress);
+        Assert.True(now.Focused);
+
+        // Another entry, and back: that page starts at the top, with the first cell chosen, as any page does.
+        form.Tree.SelectedNode = Entry(form, "Features");
+        Assert.True(form.SelectParam("Fuel Map (Low Cam)"));
+        Assert.Equal(0, form.Page.AutoScrollPosition.Y);
+        Assert.Equal(new Point(0, 0), form.Page.Grid!.CurrentCellAddress);
+    });
+
+    [Fact]
     public void SavingKeepsTheKeyboardOnTheControlOfThePageItWasOn() => AppShellTests.OnUiThread(() => {
         var (folder, _, context) = Setup();
         using var form = Window(context, new AppSettings { LastEcu = "a" });

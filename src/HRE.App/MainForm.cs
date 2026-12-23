@@ -659,6 +659,8 @@ public sealed partial class MainForm : ThemedForm {
     private void ShowSession(bool keepSelection = false) {
         var selected = keepSelection ? tree.SelectedNode?.Tag : null;
         var focused = keepSelection ? FocusedInPage() : null;
+        // Read before the list is made anew: choosing an entry in it shows its page from the top.
+        var scrolled = -page.AutoScrollPosition.Y;
         var shownProblem = problem;
         using (tree.SuspendPainting()) {
             tree.Nodes.Clear();
@@ -689,6 +691,9 @@ public sealed partial class MainForm : ThemedForm {
         ShowStatus();
         ShowTuneBar();
         ShowPage();
+        // The table or setting that was on screen stays where it was scrolled to (a table keeps the cells
+        // chosen in it, see PageView). Any other page starts at the top, where what came of the build is told.
+        if (keepSelection && selected is ParamDef && tree.SelectedNode is { Tag: ParamDef } node && node == NodeLike(selected)) page.AutoScrollPosition = new Point(0, scrolled);
         // The control that had the keyboard may have gone with the problem that held it: the page keeps it all the same.
         if (focused is not null && !page.FocusNamed(focused) && !page.FocusFirst()) tree.Select();
     }
