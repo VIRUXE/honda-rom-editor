@@ -12,7 +12,7 @@ This page describes how a tune is kept, apart from the engine computer (ECU) it 
 | Program | The program of the engine computer that a tune is made on, kept as its source text. Programs ship with the editor, one folder each in `bases/`, and hold text only: no ROM image is kept in this repository. `p28-230` is the first one. The files call a program a base. |
 | ECU | One engine computer board, described by a file in `ecus/`. The ECU is chosen when the ROM is built, not stored in the tune. |
 
-The aim: a tune belongs to no ECU and can be used with any of them, so a tune made on a P07 can later go into a P28, a P30 or another board. The tune itself never changes; the editor builds the ROM for the ECU. What works today: the editor builds a tune for `p28`, and for `p07-lean` (the P07 / P1G two-processor board) with open points. That build has never been run on a real engine computer. It runs on the virtual ECU's model of the P07 board, which was written from the same notes as the build, so that shows the build does what the notes say and not that they are right; how it differs, what that run checked and what is still open is in the [research note](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/P07-P1G-board.md). The other ECUs are described in files but cannot be built yet.
+The aim: a tune belongs to no ECU and can be used with any of them, so a tune made on a P07 can later go into a P28, a P30 or another board. The tune itself never changes; the editor builds the ROM for the ECU. What works today: the editor builds a tune for `p28`, and with open points for `p07-lean` (the P07 / P1G two-processor board), `p30` (the P30 for Japan) and `p72` (the P72 whose factory program is number 273). None of the three has been run on a real engine computer. The P07 / P1G build runs on the virtual ECU's model of the P07 board, which was written from the same notes as the build, so that shows the build does what the notes say and not that they are right. How each board differs, what was checked and what is still open is in its research note: [P07 / P1G](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/P07-P1G-board.md), [P30](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/P30-board.md), [P72](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/P72-board.md).
 
 ## The `.hre` file
 
@@ -68,7 +68,7 @@ Each file in `ecus/` is named `<id>.ecu.toml` and says:
 
 The ECU files that ship are `p28`, `p07-lean`, `p30` and `p72`. None is marked as run on a real engine computer.
 
-A program lists in the `project.toml` of its folder in `bases/` which ECUs its ROM can be built for, one `[[ecus]]` entry each: the ECU's `id`, the `value` the source uses for it, and the points still `open`. The first entry is the ECU the program was written for. `p28-230` lists `p28` and `p07-lean`.
+A program lists in the `project.toml` of its folder in `bases/` which ECUs its ROM can be built for, one `[[ecus]]` entry each: the ECU's `id`, the `value` the source uses for it, and the points still `open`. The first entry is the ECU the program was written for. `p28-230` lists `p28`, `p07-lean`, `p30` and `p72`.
 
 ## Does a tune fit an ECU
 
@@ -80,7 +80,7 @@ For every pair of a program and an ECU the library gives one of three answers:
 | Fits, with open points | The ROM can be built for it, but some difference of the board is not covered yet. Each point is listed in plain words. Later this will also list a feature or option the tune has switched on that this ECU's build lacks; the library does not work that out yet. |
 | Cannot be built yet | The program has no build for this ECU. What is known to differ on that board is listed from the ECU file. |
 
-The editor does not guess. If it does not know how to fit a tune to an ECU, it says so instead of building something that looks right. Today `p28-230` fits `p28`, fits `p07-lean` with open points, and the others are "cannot be built yet".
+The editor does not guess. If it does not know how to fit a tune to an ECU, it says so instead of building something that looks right. Today `p28-230` fits `p28`, and fits `p07-lean`, `p30` and `p72` with open points. An ECU file for which the program has no entry is "cannot be built yet".
 
 ## Building a tune for an ECU
 
@@ -98,7 +98,7 @@ The editor builds the ROM of a tune for a chosen ECU. It builds the ROM from the
 
 While a tune is open, a bar under the menu shows the file name; **ECU** with the list of ECUs (reached with Alt+U); the state of the tune on the ECU picked, in words with a symbol and a colour; and, for an ECU that was never run on a real engine computer, "Not run on a real engine computer yet". In the open list each ECU has its state after its name, and that sentence on a second line. The keyboard moves to the list with Alt+U, and F6 goes round the list of the window, the page and the ECU list. With the list closed, the arrow keys go through the ECUs one by one, each read out as it is reached; the ROM is built for the one they stop on, once they rest a moment, or at once with Enter or when the keyboard leaves the list.
 
-![The ECU list open under the menu, over the cells of a fuel table: P28 (Fits), P07 / P1G (Fits, with open points), P30 and P72 (Cannot be built yet), each with "Not run on a real engine computer yet" under it](https://raw.githubusercontent.com/VIRUXE/honda-rom-editor/main/docs/assets/tune-ecu-list.png)
+![The ECU list open under the menu, over the cells of a fuel table: P28 (Fits), then P07 / P1G, P30 and P72 (each Fits, with open points), each with "Not run on a real engine computer yet" under it](https://raw.githubusercontent.com/VIRUXE/honda-rom-editor/main/docs/assets/tune-ecu-list.png)
 
 | State | Meaning for the ROM |
 |---|---|
@@ -128,8 +128,9 @@ Until a ROM is built, the first page says "Fits" in neutral words, with a plain 
 ## Not in yet
 
 - Importing an existing `.bin` into a tune.
-- A run of the P07 / P1G build on a real engine computer. Until then its open points stay open.
-- Builds of more programs and for more ECUs than `p28-230` for `p28` and `p07-lean`.
+- A run of the P07 / P1G, the P30 and the P72 build on a real engine computer. Until then their open points stay open.
+- Knock control for the P30 and the P72, a P30 for Europe or the USA, and a P72 with the intake runner valve on its other output.
+- Builds of more programs and for more ECUs than `p28-230` for these four.
 
 ## Credit
 

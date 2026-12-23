@@ -156,7 +156,8 @@ value = 141
   processor." "The factory lean-burn mode is not part of this program.").
 - There is one ECU per code on the case label, as issue 141 has the tuner pick it, and two
   where one code was sold with two different boards (the P07). ECUs that need no different
-  code build the same ROM. The builds for ECUs other than `p28` and `p07-lean` come with issue 141.
+  code build the same ROM. The builds for `p30` and `p72` came with issue 141
+  ([plan](plans/2026-12-23-p30-p72-builds.md)); other ECUs follow in the same way.
 - A base says which ECUs it builds for in its `project.toml`, one `[[ecus]]` entry each: the
   ECU's `id`, the `value` that stands for it in the source, and the points still `open`. The
   first entry is the ECU the base was written for. The source tests `IF ECU == n`.
