@@ -6,7 +6,7 @@
 | `HRE.Definitions` | Project manifest, parameter definitions, feature flags, calibration overlay, symbol map; definition packs and patch recipes |
 | `HRE.Build` | Runs the assembler as an external tool and turns a source project into a ROM image |
 | `HRE.Comms` | Raw-byte links (serial, TCP, scripted), the eCtune-compatible, CROME-compatible and HRE stream datalog drivers, and the Moates Ostrich driver, which are in; the drivers for the other ROM emulators, which are to come |
-| `HRE.Datalog` | The cell accumulator, which is in; channel maps, sample pipeline, filters and log files, which are to come |
+| `HRE.Datalog` | The sample pipeline, which pairs each lambda reading with where the engine was when its mixture was made and leaves out what says nothing about the table, and the cell accumulator it feeds, which are in; channel maps and log files, which are to come |
 | `HRE.App` | WinForms application: main window, the list, pages built from standard controls, the table grid with its surface and graph, settings, the black theme |
 | `HRE.Tests` | xUnit tests |
 | `tools/HRE.Shots` | Saves a picture of the main window, for the documentation and for checking the theme |
