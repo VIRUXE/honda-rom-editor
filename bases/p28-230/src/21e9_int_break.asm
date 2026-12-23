@@ -168,6 +168,22 @@ label_2292:     CLRB    off(PRPHF)             ; 2292 0 080 ??? C41215
                 XCHG    A, ACC                 ; 230D 1 080 ??? B50610
                 SB      off(TCON3).4           ; 2310 1 080 ??? C4431C
                 CLR     off(IRQ)               ; 2313 1 080 ??? B41815
+                IF ECU_P72
+; Honda's P72 program does not wait for the two PWM outputs to move on P4.2 and P4.3, which are plain
+; port pins there: it waits a fixed time in the same bytes (24B2h to 24EFh of the 273 program), clears
+; the PWM interrupt request without testing it, and leaves P4SF alone.
+                MOV     DP, #002e8h
+p72_power_on_wait:
+                DEC     DP
+                JNE     p72_power_on_wait
+                DS      02340h - $, 000h       ; NOPs, as in Honda's P72 program
+                RB      off(IRQH).5
+                DS      0234Ah - $, 000h
+                L       A, #0ffffh
+                ST      A, off(PWMR0)
+                ST      A, off(PWMR1)
+                DS      02354h - $, 000h
+                ELSE
                 LB      A, #002h               ; 2316 0 080 ??? 7702
                                                ; 2318 from 233E (DD0,080,???)
 label_2318:     MOV     DP, #00177h            ; 2318 0 080 ??? 627701
@@ -203,6 +219,8 @@ label_234a:     L       A, #0ffffh             ; 234A 1 080 ??? 67FFFF
                 ST      A, off(PWMR0)          ; 234D 1 080 ??? D472
                 ST      A, off(PWMR1)          ; 234F 1 080 ??? D476
                 RB      off(P4SF).3            ; 2351 1 080 ??? C42E0B
+                ENDIF
+                ASSERT  $ == 02354h, "power-on PWM check patch size changed"
                 L       A, #tbl_5555           ; 2354 1 080 ??? 675555
                 MOV     X1, A                  ; 2357 1 080 ??? 50
                 CMP     A, X1                  ; 2358 1 080 ??? 90C2

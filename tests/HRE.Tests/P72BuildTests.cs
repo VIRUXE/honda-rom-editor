@@ -10,6 +10,7 @@ public sealed class P72BuildTests {
     /// <summary>Every place where the P72 build differs from the P28 build.</summary>
     internal static readonly IReadOnlyList<P07BuildTests.Place> Places = [
         new(0x2303, 0x2303, "P4SF"),
+        new(0x2316, 0x2353, "power-on PWM check"),
         new(0x3871, 0x3871, "P4SF self-test"),
         new(0x0338, 0x033A, "P4.3"),
     ];
@@ -48,8 +49,36 @@ public sealed class P72BuildTests {
         // The start values and directions of the port are those of the P28: Honda's P72 program has the same.
         Assert.Equal("MOVB off(P4), #0f7h", Instruction(p72, 0x22E5), ignoreCase: true);
         Assert.Equal("MOVB off(P4IO), #00dh", Instruction(p72, 0x22FC), ignoreCase: true);
-        // Clearing bit 3 after the power-on check changes nothing any more, and stays.
-        Assert.Equal("RB off(P4SF).3", Instruction(p72, 0x2351), ignoreCase: true);
+    }
+
+    [AssemblerFact]
+    public async Task ThePowerOnCheckDoesNotWaitForThePwmPins() {
+        var (p28, p72, _) = await EcuBuilds.Both(Ecu);
+        // The P28 waits for P4.2 and then P4.3 to move, and stops with a BRK when they do not.
+        Assert.Equal("LB A, #002h", Instruction(p28, 0x2316), ignoreCase: true);
+        Assert.Equal("MBR C, off(P4)", Instruction(p28, 0x231E), ignoreCase: true);
+        Assert.Equal("BRK", Instruction(p28, 0x2349), ignoreCase: true);
+        Assert.Equal("RB off(P4SF).3", Instruction(p28, 0x2351), ignoreCase: true);
+
+        // The P72 build waits a fixed time: byte for byte what Honda's P72 program holds at 24B2h to 24EFh.
+        string[] expected = [
+            "2316 MOV DP, #002e8h",
+            "2319 DEC DP",
+            "231A JNE label_2319",
+        ];
+        Assert.Equal(string.Join("\n", expected), EcuBuilds.Listed(p72, 0x2316, 0x231B), ignoreCase: true);
+        Assert.All(p72.Bytes[0x231C..0x2340].ToArray(), b => Assert.Equal(0x00, b));
+        Assert.Equal("RB off(IRQH).5", Instruction(p72, 0x2340), ignoreCase: true);
+        Assert.All(p72.Bytes[0x2343..0x234A].ToArray(), b => Assert.Equal(0x00, b));
+        Assert.Equal("L A, #0ffffh", Instruction(p72, 0x234A), ignoreCase: true);
+        Assert.Equal("ST A, off(PWMR0)", Instruction(p72, 0x234D), ignoreCase: true);
+        Assert.Equal("ST A, off(PWMR1)", Instruction(p72, 0x234F), ignoreCase: true);
+        Assert.All(p72.Bytes[0x2351..0x2354].ToArray(), b => Assert.Equal(0x00, b));
+        Assert.Equal("L A, #tbl_5555", Instruction(p72, 0x2354), ignoreCase: true);
+
+        // Nothing in the image reads the port with a computed bit number any more, and nothing stops at 2349h.
+        var left = P07BuildTests.Instructions(p72, 0, p72.Length - 1).Where(i => i.Value.StartsWith("MBR C, off(P4)", StringComparison.OrdinalIgnoreCase));
+        Assert.Empty(left);
     }
 
     [AssemblerFact]
