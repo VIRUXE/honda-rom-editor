@@ -171,10 +171,10 @@ of the program's steps.
 
 In the program several tables read the same steps: the two low-cam maps share their engine
 speeds, all four share the loads. Changing those steps changes what every table that reads them
-means. So a table's steps are carried over only when every table of the program that reads
-those bytes is carried over as well and has the same steps in the ROM. Otherwise none of them
-is: each is listed as not carried over, naming the table it shares its steps with. The same
-rule covers any other bytes two tables share.
+means. So a table whose steps differ from the program's is carried over only when every table
+of the program that reads those bytes is carried over as well and has the same steps in the
+ROM. Otherwise it is not carried over, and the page names the table it shares its steps with.
+The same rule covers any other bytes two tables share.
 
 For this the program must describe its steps as the ROM keeps them. `p28-230` does not today:
 its four maps list their steps as fixed, rounded numbers, and its fuel maps leave out the column
