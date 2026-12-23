@@ -6,6 +6,13 @@ fuel_low_cam            EQU tbl_7032            ; 200 cells, then 10 column mult
 fuel_high_cam           EQU tbl_7104            ; 200 cells, then 10 column multipliers at 71CC
 ign_low_cam             EQU tbl_724e            ; 0.25 deg per count, -6 deg offset
 ign_high_cam            EQU tbl_7316
+fuel_low_cam_multipliers  EQU tbl_7032 + 200    ; one per column: the ECU uses cell x multiplier
+fuel_high_cam_multipliers EQU tbl_7104 + 200
+
+; The steps of the main maps, one byte each.
+load_steps              EQU tbl_7000            ; 10 columns: MAP code, kPa = code x 0.36105 + 11.43
+rpm_steps_low_cam       EQU tbl_700a            ; 20 rows: doubles every 64 steps from 500 rpm
+rpm_steps_high_cam      EQU tbl_701e            ; 20 rows: rpm = code x 35.2126
 
 ; Not editable as words: little-endian period / log-rpm byte codes.
 rev_limit_high_cam      EQU tbl_6385 + 2        ; fuel cut, crank period: rpm = 1875000 / period

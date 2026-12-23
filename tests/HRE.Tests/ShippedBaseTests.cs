@@ -1,3 +1,5 @@
+using HRE.Build;
+using HRE.Core;
 using HRE.Definitions;
 
 namespace HRE.Tests;
@@ -65,9 +67,57 @@ public class ShippedBaseTests {
         Assert.Equal(4, p.Definitions.Params.Count(d => d.Kind == "table"));
         Assert.All(p.Definitions.Params.Where(d => d.Kind == "table"), d => {
             Assert.Equal<(RomValue, RomValue)>((20, 10), (d.Rows, d.Cols));
-            Assert.IsType<AxisSpec.Fixed>(d.RowAxis);
-            Assert.IsType<AxisSpec.Fixed>(d.ColAxis);
+            // The steps are the ROM's own bytes, at their symbols, so they can be compared with another ROM's and changed.
+            Assert.IsType<AxisSpec.AtSymbol>(d.RowAxis);
+            Assert.Equal("load_steps", Assert.IsType<AxisSpec.AtSymbol>(d.ColAxis).Symbol);
         });
+        Assert.Equal(["fuel_low_cam_multipliers", "fuel_high_cam_multipliers", null, null], p.Definitions.Params.Where(d => d.Kind == "table").Select(d => d.Multiplier?.Symbol));
+    }
+
+    /// <summary>
+    /// A table of a tune looks as the same table of a ROM file does: the program, built with nothing
+    /// changed, and its factory ROM read as the kind of ROM it is give the same four maps, in the
+    /// same bytes, with the same numbers and the same steps.
+    /// </summary>
+    [AssemblerFact("hondaecu/test-roms/hondabase/ecu-roms/37820-P28-L50.bin")]
+    [Trait("Category", "Corpus")]
+    public async Task TheP28BaseShowsItsMapsAsTheKindOfRomItIsDoes() {
+        var romBase = RomBase.Open(Workspace.P28Base);
+        var folder = Directory.CreateTempSubdirectory("hre_shipped_").FullName;
+        try {
+            var built = await TuneBuilder.BuildAsync(romBase, new Tune { Base = romBase.Id, BaseVersion = romBase.Manifest.Version }, romBase.WrittenFor.Id, Tools.Assembler!, folder);
+            Assert.True(built.Succeeded, string.Join("\n", built.Diagnostics.Concat<object>(built.Problems)));
+            Assert.Empty(built.Problems);
+
+            var stock = new RomImage(File.ReadAllBytes(Workspace.P28Stock).AsSpan(0, romBase.Manifest.RomSize));
+            var pack = Assert.Single(DefinitionPacks.Identify(ShippedPackTests.Packs(), stock)).Pack;
+            Assert.Equal("obd1-p30", pack.Id);
+            var (packDefs, problems) = pack.Resolve(stock);
+            Assert.Empty(problems);
+
+            var maps = built.Defs.Where(d => d.Kind is ParamKind.Table).ToList();
+            Assert.Equal(4, maps.Count);
+            foreach (var mine in maps) {
+                var theirs = Assert.Single(packDefs, d => d.Name == mine.Name);
+                var table = (ParamKind.Table)mine.Kind;
+                Assert.Equal(theirs.Kind, mine.Kind);
+                Assert.Equal((theirs.Category, theirs.Doc, theirs.Unit, theirs.Vtec), (mine.Category, mine.Doc, mine.Unit, mine.Vtec));
+                Assert.Equal(theirs.Spans().OrderBy(s => s.Start), mine.Spans().OrderBy(s => s.Start));
+                for (var r = 0; r < table.Rows; r++) {
+                    for (var c = 0; c < table.Cols; c++) Assert.Equal(ParamAccess.CellDisplay(stock, theirs, r, c), ParamAccess.CellDisplay(built.Image!, mine, r, c));
+                }
+                Assert.Equal(ParamAccess.AxisValues(stock, theirs.RowAxis, table.Rows), ParamAccess.AxisValues(built.Image!, mine.RowAxis, table.Rows));
+                Assert.Equal(ParamAccess.AxisValues(stock, theirs.ColAxis, table.Cols), ParamAccess.AxisValues(built.Image!, mine.ColAxis, table.Cols));
+                Assert.Equal((theirs.RowAxis.Label, theirs.ColAxis.Label), (mine.RowAxis.Label, mine.ColAxis.Label));
+                // Every part of a map has a name of the program's, so a changed value can be kept under it.
+                Assert.NotNull(mine.Symbol);
+                Assert.NotNull(mine.RowAxis.Symbol);
+                Assert.NotNull(mine.ColAxis.Symbol);
+                if (mine.Multiplier is { } multiplier) Assert.NotNull(multiplier.Symbol);
+            }
+        } finally {
+            TempFolders.Delete(folder);
+        }
     }
 
     [Fact]
