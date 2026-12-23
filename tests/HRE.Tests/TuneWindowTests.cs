@@ -635,9 +635,9 @@ public sealed class TuneWindowTests : IDisposable {
         grid.NudgeMore(1);
         var value = form.CurrentTune!.Shown!.Document!.Image[FakeTuneBuilds.TblFuel];
         Assert.True(UndoItem(form).Enabled);
-        grid.Focus();
+        grid.Select();
         Settle();
-        Assert.True(grid.Focused);
+        Assert.True(HasKeyboard(form, grid));
 
         var tune = form.CurrentTune;
         tune.SetFeature("FEATURE_X", false);
@@ -646,7 +646,7 @@ public sealed class TuneWindowTests : IDisposable {
         Assert.Equal("Fuel Map (Low Cam)", Assert.IsType<ParamDef>(form.Tree.SelectedNode?.Tag).Name);
         // The table is that of the new build, with the change in it; what came before the build cannot be taken back.
         Assert.NotSame(grid, form.Page.Grid);
-        Assert.True(form.Page.Grid!.Focused);
+        Assert.True(HasKeyboard(form, form.Page.Grid!));
         Assert.Equal(value, tune.Shown!.Document!.Image[FakeTuneBuilds.TblFuel]);
         Assert.False(UndoItem(form).Enabled);
         Assert.Equal("&Undo", UndoItem(form).Text);
@@ -1497,6 +1497,10 @@ public sealed class TuneWindowTests : IDisposable {
         form.Show();
         form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
         Built(form);
+        // A key reaches only the active window: the window is made the active one of its thread
+        // even when another program is in front (or the desktop is locked) and Windows will not
+        // bring it to the front.
+        ActiveInItsThread(form);
         form.Tree.Select();
         Settle();
         Assert.True(form.Tree.Focused);
@@ -1507,6 +1511,7 @@ public sealed class TuneWindowTests : IDisposable {
 
         // A ROM file has no selector: the key does nothing.
         form.OpenFile(MiniRomIn(folder));
+        ActiveInItsThread(form);
         form.Tree.Select();
         Settle();
         Assert.False(Mnemonic(form, 'U'));
@@ -1514,6 +1519,33 @@ public sealed class TuneWindowTests : IDisposable {
         Assert.True(form.Tree.Focused);
         Assert.False(form.EcuList.Focused);
     });
+
+    /// <summary>
+    /// Makes the window the active one as far as it and its thread know, whether or not Windows lets
+    /// it come to the front: Windows refuses that to a program that is not in front itself (another
+    /// program is, or the desktop is locked), and the window then neither believes it is active nor
+    /// puts the keyboard on the control it selects. The keyboard focus itself is kept for each
+    /// thread, so once the window believes it is active the controls it selects have it, as when
+    /// it is in front.
+    /// </summary>
+    private static void ActiveInItsThread(Form form) {
+        form.Activate();
+        Settle();
+        if (form.ContainsFocus || Form.ActiveForm == form) return;
+        const int WM_ACTIVATE = 0x0006, WA_ACTIVE = 1;
+        object[] message = [Message.Create(form.Handle, WM_ACTIVATE, WA_ACTIVE, 0)];
+        typeof(Form).GetMethod("WndProc", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, message);
+        Settle();
+    }
+
+    /// <summary>
+    /// Whether the control has the keyboard. While the window is the active one, it is the control
+    /// Windows gives the keys to. While it is not (another program in front, a locked desktop),
+    /// Windows gives keys to none of its controls and Focused is false for all of them; it is then
+    /// the control the window gives the keyboard to once it is active again, as the window itself
+    /// tells which control has it (see MainForm.KeyboardHolder).
+    /// </summary>
+    private static bool HasKeyboard(MainForm form, Control control) => form.ContainsFocus ? control.Focused : Remembered(form) == control;
 
     /// <summary>The control each container of the window remembers as its active one, followed down: what gets the keyboard once the window is active.</summary>
     private static Control? Remembered(ContainerControl container) {
