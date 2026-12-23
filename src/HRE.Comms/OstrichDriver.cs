@@ -1,0 +1,431 @@
+using System.Diagnostics;
+using System.Globalization;
+
+namespace HRE.Comms;
+
+/// <summary>What became of a command to a ROM emulator.</summary>
+public enum EmulatorOutcome {
+    /// <summary>It was carried out, and every answer was whole and right.</summary>
+    Good,
+
+    /// <summary>No byte came in the time allowed.</summary>
+    NoReply,
+
+    /// <summary>An answer began and did not end.</summary>
+    CutShort,
+
+    /// <summary>A whole answer came and its sum, or the byte itself, is wrong.</summary>
+    Damaged,
+
+    /// <summary>The emulator answered that it will not do it: the command reached it damaged, or it cannot.</summary>
+    Refused,
+}
+
+/// <summary>How a command to a ROM emulator went.</summary>
+/// <param name="Outcome">Good, or the first thing that went wrong. Nothing was sent after that.</param>
+/// <param name="Done">How many bytes were read or written and confirmed. In a write that went wrong, the block after them may have arrived all the same.</param>
+/// <param name="Problem">What went wrong and what to do, in words for the user; null when nothing did.</param>
+public readonly record struct EmulatorResult(EmulatorOutcome Outcome, int Done, string? Problem);
+
+/// <summary>How what an emulator holds compares with what it should.</summary>
+/// <param name="Result">How the reading went. When it is not good, only the bytes read before that were compared.</param>
+/// <param name="FirstDifference">The ROM address of the first byte that differs; null when none does.</param>
+/// <param name="Differing">How many bytes differ.</param>
+public readonly record struct EmulatorComparison(EmulatorResult Result, int? FirstDifference, int Differing) {
+    /// <summary>True when everything was read and nothing differs.</summary>
+    public bool Same => Result.Outcome == EmulatorOutcome.Good && Differing == 0;
+}
+
+/// <summary>What an Ostrich says of itself.</summary>
+/// <param name="Major">10 for an Ostrich 1.0, 20 for an Ostrich 2.0.</param>
+/// <param name="Minor">The revision of its firmware.</param>
+/// <param name="Serial">Its serial number, eight bytes in hex; null when it did not give one.</param>
+public sealed record OstrichIdentity(byte Major, byte Minor, string? Serial) {
+    /// <summary>The name of the device. One that answers as an Ostrich of another version has the same commands and is called just that.</summary>
+    public string Name => Major switch {
+        10 => "Ostrich 1.0",
+        20 => "Ostrich 2.0",
+        _ => "Ostrich",
+    };
+
+    /// <summary>The version as the maker writes it: "20.04".</summary>
+    public string Firmware => string.Create(CultureInfo.InvariantCulture, $"{Major}.{Minor:00}");
+}
+
+/// <summary>
+/// What became of looking for an Ostrich: the driver, or in <see cref="Problem"/> why there is
+/// none, in words for the user.
+/// </summary>
+public sealed record OstrichOpening(OstrichDriver? Driver, string? Problem);
+
+/// <summary>
+/// A Moates Ostrich, or a device that speaks its protocol, in the ROM socket of an ECU: memory
+/// that is written over a serial line while the ECU runs from it.
+/// <para>
+/// <b>Addresses are those of the ROM</b>, 0 to 7FFF, as in a ROM file. The emulator's memory is in
+/// banks of 64 KB, and a socket made for a 32 KB chip sees the upper half of one, so ROM address 0
+/// is at <see cref="RomStart"/> in the bank. The driver adds that and can reach nothing else.
+/// </para>
+/// <para>
+/// After an answer that is missing or wrong, the driver waits until the emulator must have given
+/// up on what it was waiting for, and asks it for its version, before it sends anything else.
+/// Nothing is sent again by itself. The driver holds its link and closes it when disposed.
+/// </para>
+/// </summary>
+public sealed class OstrichDriver : IDisposable {
+    /// <summary>The speed everything is done at when the device allows it.</summary>
+    public const int FullBaudRate = 921600;
+
+    /// <summary>The speed an Ostrich 1.0 can start at, until it is told to change.</summary>
+    public const int StartBaudRate = 115200;
+
+    /// <summary>Where a bank holds the first byte of the ROM.</summary>
+    public const int RomStart = 0x8000;
+
+    /// <summary>The length of the ROM: a 27C256.</summary>
+    public const int RomLength = 0x8000;
+
+    /// <summary>The value for "all banks as one": the bank an ECU runs from can be this when another program chose it.</summary>
+    private const int AllBanks = 8;
+
+    private const int PageLength = 256;
+
+    /// <summary>The most pages in one command: 4 KB. The maker's sheet sees no gain in speed beyond it.</summary>
+    private const int BlockPages = 16;
+
+    private const byte Yes = (byte)'O';
+    private const byte No = (byte)'?';
+    private const int VersionTries = 2;
+
+    /// <summary>How long the version may take. It is what tells whether anything is there, so it is short.</summary>
+    private static readonly TimeSpan VersionTimeout = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>How long any other answer may take. 4 KB is on the line for 45 ms at full speed and 360 ms at the start speed; a device that saves to flash can be a second late.</summary>
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long the line must be silent for the device to have dropped a command it did not get all of.</summary>
+    private static readonly TimeSpan GivenUp = TimeSpan.FromMilliseconds(600);
+
+    /// <summary>How long after the version a byte too many would show.</summary>
+    private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>The most time spent waiting for a line to go silent: a line that never does is not an Ostrich's.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
+
+    private readonly IEcuLink link;
+    private readonly byte[] version = new byte[3];
+    private bool inStep;
+
+    private OstrichDriver(IEcuLink link) => this.link = link;
+
+    /// <summary>What the device said of itself when it was found.</summary>
+    public OstrichIdentity Identity { get; private set; } = new(0, 0, null);
+
+    /// <summary>The bank the ECU runs from, 0 to 7, or 8 when the device presents all of them as one; null when the device has no banks.</summary>
+    public int? RunningBank { get; private set; }
+
+    /// <summary>
+    /// Looks for an Ostrich on a line whose speed is not this program's to set: a TCP connection.
+    /// The driver takes the link over; when there is no driver the link is still the caller's.
+    /// Reads and writes go to the bank the ECU runs from, whatever another program left selected.
+    /// </summary>
+    public static OstrichOpening Open(IEcuLink link) => Open(link, out _);
+
+    /// <summary>
+    /// Looks for an Ostrich on a serial port, which <paramref name="open"/> opens at the speed it
+    /// is given: at full speed first, then at the start speed, where it is asked to change to full
+    /// speed. A device that does not change is used at the speed it has. A port that is not used
+    /// is closed again.
+    /// </summary>
+    public static OstrichOpening Open(Func<int, IEcuLink> open) {
+        var atFullSpeed = OpenAt(open, FullBaudRate, out var otherDevice);
+        if (atFullSpeed.Driver is not null || otherDevice) return atFullSpeed;
+
+        var link = open(StartBaudRate);
+        OstrichDriver? used = null;
+        try {
+            var driver = new OstrichDriver(link);
+            if (driver.Recognise(out _) is { } problem) return new(null, problem);
+            if (driver.Command("S\0"u8) != EmulatorOutcome.Good) {
+                var opening = Open(link);
+                used = opening.Driver;
+                return opening;
+            }
+        } finally {
+            if (used is null) link.Dispose();
+        }
+        var raised = OpenAt(open, FullBaudRate, out _);
+        return raised.Driver is not null ? raised : OpenAt(open, StartBaudRate, out _);
+    }
+
+    private static OstrichOpening OpenAt(Func<int, IEcuLink> open, int baudRate, out bool otherDevice) {
+        var link = open(baudRate);
+        OstrichOpening? opening = null;
+        try {
+            return opening = Open(link, out otherDevice);
+        } finally {
+            if (opening?.Driver is null) link.Dispose();
+        }
+    }
+
+    private static OstrichOpening Open(IEcuLink link, out bool otherDevice) {
+        var driver = new OstrichDriver(link);
+        var problem = driver.Recognise(out otherDevice);
+        if (problem is null) {
+            driver.Identity = new OstrichIdentity(driver.version[0], driver.version[1], driver.ReadSerial());
+            problem = driver.FindBank();
+        }
+        return problem is null ? new(driver, null) : new(null, problem);
+    }
+
+    /// <summary>
+    /// Reads the ROM from <paramref name="address"/> on, until <paramref name="buffer"/> is full.
+    /// A block that arrived damaged is not put in it. The maker's sheet warns that reading usually
+    /// disturbs what the ECU reads at that moment: read with the engine off.
+    /// </summary>
+    /// <param name="progress">Told after each block, of 4 KB at most, how many bytes are done.</param>
+    /// <param name="cancel">Looked at before each block; stopping there leaves the emulator ready for the next command.</param>
+    public EmulatorResult Read(int address, Span<byte> buffer, IProgress<int>? progress = null, CancellationToken cancel = default) {
+        CheckRange(address, buffer.Length);
+        var done = 0;
+        while (done < buffer.Length) {
+            cancel.ThrowIfCancellationRequested();
+            var block = Block(address + done, buffer.Length - done, 'R', out var length);
+            var reply = new byte[length + 1];
+            var outcome = Ask(Summed(block), reply);
+            if (outcome == EmulatorOutcome.Good && DatalogLayout.Sum(reply.AsSpan(..^1)) != reply[^1]) outcome = Lost(EmulatorOutcome.Damaged);
+            if (outcome != EmulatorOutcome.Good) return new(outcome, done, ReadProblem(outcome));
+            reply.AsSpan(..^1).CopyTo(buffer[done..]);
+            done += length;
+            progress?.Report(done);
+        }
+        return new(EmulatorOutcome.Good, done, null);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="data"/> to the ROM from <paramref name="address"/> on. This is both
+    /// the upload of a whole ROM and the change of a cell while the engine runs: fewer than 256
+    /// bytes go in one command, so the emulator gets a small change whole or not at all.
+    /// <para>
+    /// The ROM's own sum is the caller's to keep right. A factory program adds itself up all the
+    /// time and restarts on a wrong sum, so in a running ECU it is not enough to mend the checksum
+    /// afterwards: a byte that makes up for the change has to go in the same command, close to it.
+    /// </para>
+    /// </summary>
+    /// <param name="progress">Told after each block, of 4 KB at most, how many bytes are done.</param>
+    /// <param name="cancel">Looked at before each block; stopping there leaves the ROM part old and part new.</param>
+    public EmulatorResult Write(int address, ReadOnlySpan<byte> data, IProgress<int>? progress = null, CancellationToken cancel = default) {
+        CheckRange(address, data.Length);
+        var done = 0;
+        while (done < data.Length) {
+            cancel.ThrowIfCancellationRequested();
+            var block = Block(address + done, data.Length - done, 'W', out var length);
+            var outcome = Command([.. block, .. data.Slice(done, length)]);
+            if (outcome != EmulatorOutcome.Good) {
+                return new(outcome, done, $"{What(outcome, "what was sent")} What it holds may now be part old and part new, so send it again.");
+            }
+            done += length;
+            progress?.Report(done);
+        }
+        return new(EmulatorOutcome.Good, done, null);
+    }
+
+    /// <summary>Reads the ROM back from <paramref name="address"/> on and compares it with <paramref name="expected"/>. It reads, so what is said of <see cref="Read"/> holds.</summary>
+    public EmulatorComparison Verify(int address, ReadOnlySpan<byte> expected, IProgress<int>? progress = null, CancellationToken cancel = default) {
+        var held = new byte[expected.Length];
+        var result = Read(address, held, progress, cancel);
+        int? first = null;
+        var differing = 0;
+        for (var n = 0; n < result.Done; n++) {
+            if (held[n] == expected[n]) continue;
+            first ??= address + n;
+            differing++;
+        }
+        return new(result, first, differing);
+    }
+
+    /// <summary>Has reads and writes go to <paramref name="bank"/>, 0 to 7, while the ECU goes on running from the one it has.</summary>
+    public EmulatorResult SelectBank(int bank) => SetBank('R', bank);
+
+    /// <summary>
+    /// Has the ECU run from <paramref name="bank"/>, 0 to 7, at once, and reads and writes go there
+    /// too, so that a change made next is one the engine feels. It lasts until the emulator loses power.
+    /// </summary>
+    public EmulatorResult RunBank(int bank) {
+        var result = SetBank('E', bank);
+        if (result.Outcome != EmulatorOutcome.Good) return result;
+        RunningBank = bank;
+        return SetBank('R', bank);
+    }
+
+    /// <summary>
+    /// Has the emulator start with <paramref name="bank"/>, 0 to 7, each time it gets power. It is
+    /// kept in a memory that wears out with writing, so this is not for switching back and forth.
+    /// </summary>
+    public EmulatorResult StartWithBank(int bank) => SetBank('S', bank);
+
+    public void Dispose() => link.Dispose();
+
+    private EmulatorResult SetBank(char which, int bank) {
+        ArgumentOutOfRangeException.ThrowIfNegative(bank);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(bank, AllBanks);
+        if (RunningBank is null) return new(EmulatorOutcome.Refused, 0, "This emulator holds one ROM only, so there is no other bank to choose.");
+        var outcome = Command([(byte)'B', (byte)which, (byte)bank]);
+        return new(outcome, 0, outcome switch {
+            EmulatorOutcome.Good => null,
+            EmulatorOutcome.Refused => string.Create(CultureInfo.InvariantCulture, $"The emulator did not take bank {bank}. It may not have that bank."),
+            _ => ReadProblem(outcome),
+        });
+    }
+
+    /// <summary>
+    /// Learns the bank the ECU runs from and has reads and writes go there. A device that refuses
+    /// the question has no banks. Any other wrong answer is a problem: without the bank, a change
+    /// could go where the ECU does not read. Returns it, or null.
+    /// </summary>
+    private string? FindBank() {
+        var reply = new byte[1];
+        var outcome = Ask(Summed("BER"u8), reply);
+        if (outcome == EmulatorOutcome.Refused) return null;
+        if (outcome == EmulatorOutcome.Good && reply[0] > AllBanks) outcome = Lost(EmulatorOutcome.Damaged);
+        if (outcome != EmulatorOutcome.Good) return ReadProblem(outcome);
+        RunningBank = reply[0];
+        // With all banks as one, the address lines a 28-pin socket lacks are taken to be low: the first bank.
+        return SetBank('R', reply[0] % AllBanks).Problem;
+    }
+
+    private string? ReadSerial() {
+        // The vendor, the eight bytes of the serial number, their sum.
+        var reply = new byte[10];
+        if (Ask(Summed("NS"u8), reply) != EmulatorOutcome.Good) return null;
+        // With all nine zero, the last byte is the request's own sum.
+        var sum = reply.AsSpan(..^1).ContainsAnyExcept((byte)0) ? DatalogLayout.Sum(reply.AsSpan(..^1)) : reply[^1] == 0 ? (byte)0 : DatalogLayout.Sum("NS"u8);
+        if (reply[^1] != sum) {
+            Lost(EmulatorOutcome.Damaged);
+            return null;
+        }
+        return string.Join(' ', reply[1..^1].Select(b => b.ToString("X2", CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>
+    /// The head of the next block of a transfer that has <paramref name="left"/> bytes to go.
+    /// Whole pages go in the bulk command. What is shorter than a page, or leads up to the start
+    /// of one, goes in the command that counts bytes.
+    /// </summary>
+    private static byte[] Block(int address, int left, char direction, out int length) {
+        var at = RomStart + address;
+        var intoPage = at % PageLength;
+        if (left < PageLength || intoPage != 0) {
+            length = left < PageLength ? left : PageLength - intoPage;
+            return [(byte)direction, (byte)length, (byte)(at >> 8), (byte)at];
+        }
+        var pages = Math.Min(left / PageLength, BlockPages);
+        length = pages * PageLength;
+        // The byte before the address counts only when all banks are read as one, which is never selected here.
+        return [(byte)'Z', (byte)direction, (byte)pages, 0, (byte)(at >> 8)];
+    }
+
+    private static void CheckRange(int address, int length) {
+        ArgumentOutOfRangeException.ThrowIfNegative(address);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(address, RomLength - length);
+    }
+
+    private static byte[] Summed(ReadOnlySpan<byte> bytes) => [.. bytes, DatalogLayout.Sum(bytes)];
+
+    /// <summary>Sends <paramref name="command"/> with its sum; it is answered with one byte that says it was done.</summary>
+    private EmulatorOutcome Command(ReadOnlySpan<byte> command) {
+        var reply = new byte[1];
+        var outcome = Ask(Summed(command), reply);
+        return outcome == EmulatorOutcome.Good && reply[0] != Yes ? Lost(EmulatorOutcome.Damaged) : outcome;
+    }
+
+    /// <summary>Sends <paramref name="request"/>, after finding the device again if the last answer went wrong, and fills <paramref name="reply"/>.</summary>
+    private EmulatorOutcome Ask(ReadOnlySpan<byte> request, Span<byte> reply) {
+        if (!inStep) {
+            var found = FindVersion(settleFirst: true);
+            if (found != EmulatorOutcome.Good) return found;
+            if (!IsOstrich) return Lost(EmulatorOutcome.Damaged);
+        }
+        link.Write(request);
+        var got = link.ReadExact(reply, Timeout);
+        // A refusal is one byte in place of the answer.
+        if (got == 1 && reply[0] == No) return Lost(EmulatorOutcome.Refused);
+        if (got < reply.Length) return Lost(got == 0 ? EmulatorOutcome.NoReply : EmulatorOutcome.CutShort);
+        return EmulatorOutcome.Good;
+    }
+
+    /// <summary>Marks the two sides out of step: the next command finds the device again first.</summary>
+    private EmulatorOutcome Lost(EmulatorOutcome outcome) {
+        inStep = false;
+        return outcome;
+    }
+
+    private bool IsOstrich => version[2] == (byte)'O';
+
+    /// <summary>What the last version was the reply of, when it was another of the maker's devices and not an Ostrich.</summary>
+    private string? OtherDevice =>
+        IsOstrich ? null
+        : version[2] == (byte)'D' || version[0] == 11 ? "a Moates Demon"
+        : version[0] == 5 ? "a Moates chip burner"
+        : null;
+
+    /// <summary>
+    /// Asks for the version, two bytes with no sum, until a reply this program knows, and nothing after it, comes back.
+    /// A device still waiting for the rest of an earlier command swallows the question, so the
+    /// line is left silent before it is put again, and before the first time too when
+    /// <paramref name="settleFirst"/> says that something went wrong.
+    /// </summary>
+    private EmulatorOutcome FindVersion(bool settleFirst) {
+        inStep = false;
+        var outcome = EmulatorOutcome.NoReply;
+        for (var attempt = 0; attempt < VersionTries; attempt++) {
+            if (settleFirst || attempt > 0) Settle();
+            link.DiscardInput();
+            link.Write("VV"u8);
+            var got = link.ReadExact(version, VersionTimeout);
+            outcome = got == 0 ? EmulatorOutcome.NoReply
+                : got < version.Length ? EmulatorOutcome.CutShort
+                : link.Read(new byte[1], Quiet) > 0 || (!IsOstrich && OtherDevice is null) ? EmulatorOutcome.Damaged
+                : EmulatorOutcome.Good;
+            if (outcome != EmulatorOutcome.Good) continue;
+            inStep = true;
+            break;
+        }
+        return outcome;
+    }
+
+    /// <summary>Lets pass whatever still comes, until the line has been silent for long enough.</summary>
+    private void Settle() {
+        var scratch = new byte[256];
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < Patience && link.Read(scratch, GivenUp) > 0) { }
+    }
+
+    /// <summary>
+    /// Asks what is there. Null when it is an Ostrich; otherwise the problem, and in
+    /// <paramref name="otherDevice"/> whether it is a device that is known to be something else.
+    /// </summary>
+    private string? Recognise(out bool otherDevice) {
+        otherDevice = false;
+        var found = FindVersion(settleFirst: false);
+        if (found == EmulatorOutcome.NoReply) {
+            return $"No Ostrich answers on {link.Name}. Check that its USB cable is plugged in and that the port chosen is the Ostrich's.";
+        }
+        if (found == EmulatorOutcome.Good) {
+            if (IsOstrich) return null;
+            otherDevice = true;
+            return $"What answers on {link.Name} is {OtherDevice}, not an Ostrich. Choose the port the Ostrich is on.";
+        }
+        return $"Something answers on {link.Name}, but not as an Ostrich does. Check that the port chosen is the Ostrich's.";
+    }
+
+    private static string What(EmulatorOutcome outcome, string sent) => outcome switch {
+        EmulatorOutcome.NoReply => "The emulator does not answer.",
+        EmulatorOutcome.CutShort => "The emulator's answer broke off before its end.",
+        EmulatorOutcome.Damaged => "The emulator's answer was damaged on the way.",
+        _ => $"The emulator did not take {sent}.",
+    };
+
+    private static string ReadProblem(EmulatorOutcome outcome) => What(outcome, "the command")
+        + (outcome == EmulatorOutcome.NoReply ? " Check its USB cable, then try again." : " Try again; if it happens often, try another USB cable.");
+}

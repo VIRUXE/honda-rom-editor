@@ -1,0 +1,554 @@
+using System.Net.Sockets;
+using HRE.Build;
+using HRE.Comms;
+using HRE.Definitions;
+using Xunit.Abstractions;
+
+namespace HRE.Tests;
+
+/// <summary>The Ostrich driver against scripts: the bytes of every command, and each way an answer goes wrong.</summary>
+public class OstrichDriverTests {
+    private static readonly byte[] AskVersion = [0x56, 0x56];
+    private static readonly byte[] Version1 = [0x0A, 0x0A, 0x4F];
+    private static readonly byte[] Version2 = [0x14, 0x04, 0x4F];
+    private static readonly byte[] AskSerial = [0x4E, 0x53, 0xA1];
+    private static readonly byte[] Serial = [0x00, 0x45, 0x4D, 0x55, 0x4C, 0x41, 0x54, 0x45, 0x44, 0x51];
+    private static readonly byte[] AskRunning = [0x42, 0x45, 0x52, 0xD9];
+    private static readonly byte[] SelectBank0 = [0x42, 0x52, 0x00, 0x94];
+    private static readonly byte[] AskSpeed = [0x53, 0x00, 0x53];
+    private static readonly byte[] Yes = [0x4F];
+    private static readonly byte[] No = [0x3F];
+
+    /// <summary>The start of every script: an Ostrich 2.0 that runs bank 0.</summary>
+    private static ScriptedLink Found(byte[]? version = null) => new ScriptedLink()
+        .Expect(AskVersion, version ?? Version2).Expect(AskSerial, Serial).Expect(AskRunning, [0x00]).Expect(SelectBank0, Yes);
+
+    private static OstrichDriver Driver(ScriptedLink link) {
+        var opening = OstrichDriver.Open(link);
+        Assert.Null(opening.Problem);
+        return opening.Driver!;
+    }
+
+    private static byte Sum(IEnumerable<byte> bytes) => (byte)bytes.Sum(b => b);
+
+    private static byte[] Summed(params byte[] bytes) => [.. bytes, Sum(bytes)];
+
+    /// <summary>Bytes that differ from one page to the next, so that a block in the wrong place shows.</summary>
+    private static byte[] Pattern(int length) => [.. Enumerable.Range(0, length).Select(n => (byte)(n * 7 + (n >> 8)))];
+
+    /// <summary>Hands progress on at once; <see cref="Progress{T}"/> does so later, on another thread.</summary>
+    private sealed class Told(Action<int> tell) : IProgress<int> {
+        public void Report(int value) => tell(value);
+    }
+
+    [Fact]
+    public void AnOstrich2IsKnownByItsReply() {
+        using var link = Found();
+        using var driver = Driver(link);
+        Assert.Equal("Ostrich 2.0", driver.Identity.Name);
+        Assert.Equal("20.04", driver.Identity.Firmware);
+        Assert.Equal("45 4D 55 4C 41 54 45 44", driver.Identity.Serial);
+        Assert.Equal(0, driver.RunningBank);
+        Assert.True(link.Finished);
+    }
+
+    [Theory]
+    [InlineData(10, 10, "Ostrich 1.0", "10.10")]
+    [InlineData(20, 9, "Ostrich 2.0", "20.09")]
+    [InlineData(30, 1, "Ostrich", "30.01")]
+    public void TheVersionTellsTheOstrichesApart(byte major, byte minor, string name, string firmware) {
+        using var link = Found([major, minor, 0x4F]);
+        using var driver = Driver(link);
+        Assert.Equal((name, firmware), (driver.Identity.Name, driver.Identity.Firmware));
+    }
+
+    /// <summary>A device whose vendor and serial number are all zero sends the sum of the request in place of the reply's.</summary>
+    [Fact]
+    public void ASerialNumberOfZerosHasASumOfItsOwn() {
+        using var link = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSerial, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0xA1])
+            .Expect(AskRunning, [0x00]).Expect(SelectBank0, Yes);
+        using var driver = Driver(link);
+        Assert.Equal("00 00 00 00 00 00 00 00", driver.Identity.Serial);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void ADeviceThatDoesNotGiveItsSerialNumberIsUsedWithoutIt() {
+        using var link = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSerial, No)
+            .Expect(AskVersion, Version1).Expect(AskRunning, [0x00]).Expect(SelectBank0, Yes);
+        using var driver = Driver(link);
+        Assert.Null(driver.Identity.Serial);
+        Assert.True(link.Finished);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x02, 0x01, 0x44 }, "a Moates Demon")]
+    [InlineData(new byte[] { 0x0B, 0x01, 0x00 }, "a Moates Demon")]
+    [InlineData(new byte[] { 0x05, 0x01, 0x58 }, "a Moates chip burner")]
+    public void AnotherMoatesDeviceIsNamedAndSentNothingElse(byte[] reply, string what) {
+        using var link = new ScriptedLink().Expect(AskVersion, reply);
+        var opening = OstrichDriver.Open(link);
+        Assert.Null(opening.Driver);
+        Assert.Equal($"What answers on script is {what}, not an Ostrich. Choose the port the Ostrich is on.", opening.Problem);
+        Assert.Equal(AskVersion, link.Written);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x23, 0x7D, 0x17 })]
+    [InlineData(new byte[] { 0x56, 0x56 })]
+    [InlineData(new byte[] { 0x14, 0x04, 0x4F, 0x00 })]
+    public void AnythingElseThatAnswersIsNotTakenForAnOstrich(byte[] reply) {
+        using var link = new ScriptedLink().Expect(AskVersion, reply).Expect(AskVersion, reply);
+        var opening = OstrichDriver.Open(link);
+        Assert.Null(opening.Driver);
+        Assert.Equal("Something answers on script, but not as an Ostrich does. Check that the port chosen is the Ostrich's.", opening.Problem);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void SilenceIsSaidAfterTwoTries() {
+        using var link = new ScriptedLink().Expect(AskVersion, []).Expect(AskVersion, []);
+        var opening = OstrichDriver.Open(link);
+        Assert.Null(opening.Driver);
+        Assert.Equal("No Ostrich answers on script. Check that its USB cable is plugged in and that the port chosen is the Ostrich's.", opening.Problem);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void AnOstrichLeftWaitingForTheRestOfACommandIsFoundOnTheSecondTry() {
+        using var link = new ScriptedLink().Expect(AskVersion, No).Expect(AskVersion, Version2)
+            .Expect(AskSerial, Serial).Expect(AskRunning, [0x00]).Expect(SelectBank0, Yes);
+        using var driver = Driver(link);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void ReadsAndWritesGoToTheBankTheEcuRunsFrom() {
+        using var link = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, Serial)
+            .Expect(AskRunning, [0x03]).Expect([0x42, 0x52, 0x03, 0x97], Yes);
+        using var driver = Driver(link);
+        Assert.Equal(3, driver.RunningBank);
+        Assert.True(link.Finished);
+
+        // All of the memory at once: a 27C256 socket is taken to see the first bank of it.
+        using var whole = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, Serial).Expect(AskRunning, [0x08]).Expect(SelectBank0, Yes);
+        using var other = Driver(whole);
+        Assert.Equal(8, other.RunningBank);
+        Assert.True(whole.Finished);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { })]
+    [InlineData(new byte[] { 0x20 })]
+    public void AnOstrichWhoseBankIsNotKnownIsNotUsed(byte[] reply) {
+        using var link = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, Serial).Expect(AskRunning, reply);
+        var opening = OstrichDriver.Open(link);
+        Assert.Null(opening.Driver);
+        Assert.NotNull(opening.Problem);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void BanksAreSelectedRunAndKept() {
+        using var link = Found()
+            .Expect([0x42, 0x52, 0x02, 0x96], Yes)
+            .Expect([0x42, 0x45, 0x02, 0x89], Yes).Expect([0x42, 0x52, 0x02, 0x96], Yes)
+            .Expect([0x42, 0x53, 0x02, 0x97], Yes);
+        using var driver = Driver(link);
+        Assert.Null(driver.SelectBank(2).Problem);
+        Assert.Equal(0, driver.RunningBank);
+        Assert.Null(driver.RunBank(2).Problem);
+        Assert.Equal(2, driver.RunningBank);
+        Assert.Null(driver.StartWithBank(2).Problem);
+        Assert.True(link.Finished);
+        Assert.Throws<ArgumentOutOfRangeException>(() => driver.SelectBank(8));
+        Assert.Throws<ArgumentOutOfRangeException>(() => driver.RunBank(-1));
+    }
+
+    [Fact]
+    public void ADeviceWithNoBanksSaysSoAndIsSentNothing() {
+        using var link = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSerial, Serial).Expect(AskRunning, No);
+        using var driver = Driver(link);
+        Assert.Null(driver.RunningBank);
+        var written = link.Written.Count;
+        foreach (var result in new[] { driver.SelectBank(1), driver.RunBank(1), driver.StartWithBank(0) }) {
+            Assert.Equal(EmulatorOutcome.Refused, result.Outcome);
+            Assert.Equal("This emulator holds one ROM only, so there is no other bank to choose.", result.Problem);
+        }
+        Assert.Equal(written, link.Written.Count);
+    }
+
+    [Fact]
+    public void ABankTheDeviceDoesNotHaveIsSaid() {
+        using var link = Found().Expect([0x42, 0x45, 0x01, 0x88], No);
+        using var driver = Driver(link);
+        var result = driver.RunBank(1);
+        Assert.Equal((EmulatorOutcome.Refused, "The emulator did not take bank 1. It may not have that bank."), (result.Outcome, result.Problem));
+        Assert.Equal(0, driver.RunningBank);
+    }
+
+    [Fact]
+    public void AWholeRomIsReadInEightBlocksFromTheUpperHalfOfTheBank() {
+        var rom = Pattern(OstrichDriver.RomLength);
+        var link = Found();
+        for (var block = 0; block < 8; block++) {
+            link.Expect(Summed(0x5A, 0x52, 0x10, 0x00, (byte)(0x80 + block * 0x10)), Summed(rom[(block * 4096)..((block + 1) * 4096)]));
+        }
+        using var driver = Driver(link);
+        var read = new byte[rom.Length];
+        var told = new List<int>();
+        var result = driver.Read(0, read, new Told(told.Add));
+        Assert.Equal(new EmulatorResult(EmulatorOutcome.Good, 32768, null), result);
+        Assert.Equal(rom, read);
+        Assert.Equal(Enumerable.Range(1, 8).Select(n => n * 4096), told);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void AWholeRomIsWrittenInEightBlocks() {
+        var rom = Pattern(OstrichDriver.RomLength);
+        var link = Found();
+        for (var block = 0; block < 8; block++) {
+            link.Expect(Summed([0x5A, 0x57, 0x10, 0x00, (byte)(0x80 + block * 0x10), .. rom[(block * 4096)..((block + 1) * 4096)]]), Yes);
+        }
+        using var driver = Driver(link);
+        var told = new List<int>();
+        Assert.Equal(new EmulatorResult(EmulatorOutcome.Good, 32768, null), driver.Write(0, rom, new Told(told.Add)));
+        Assert.Equal(32768, told[^1]);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void OneByteIsWrittenLiveInOneSmallCommand() {
+        // ROM address 7051 is F051 in the bank.
+        using var link = Found().Expect([0x57, 0x01, 0xF0, 0x51, 0xA7, 0x40], Yes);
+        using var driver = Driver(link);
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void AChangeShorterThanAPageIsOneCommandEvenAcrossPages() {
+        var bytes = Pattern(10);
+        using var link = Found().Expect(Summed([0x57, 0x0A, 0x80, 0xFA, .. bytes]), Yes).Expect([0x52, 0x0A, 0x80, 0xFA, 0xD6], Summed(bytes));
+        using var driver = Driver(link);
+        Assert.Null(driver.Write(0xFA, bytes).Problem);
+        var read = new byte[10];
+        Assert.Null(driver.Read(0xFA, read).Problem);
+        Assert.Equal(bytes, read);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void ARangeThatStartsAndEndsInsidePagesHasWholePagesBetween() {
+        // F0 to 1310: 16 bytes to the page's end, 4096 and 512 in whole pages, 16 left.
+        var bytes = Pattern(0x1310 - 0xF0);
+        using var link = Found()
+            .Expect(Summed([0x57, 0x10, 0x80, 0xF0, .. bytes[..0x10]]), Yes)
+            .Expect(Summed([0x5A, 0x57, 0x10, 0x00, 0x81, .. bytes[0x10..0x1010]]), Yes)
+            .Expect(Summed([0x5A, 0x57, 0x02, 0x00, 0x91, .. bytes[0x1010..0x1210]]), Yes)
+            .Expect(Summed([0x57, 0x10, 0x93, 0x00, .. bytes[0x1210..]]), Yes);
+        using var driver = Driver(link);
+        Assert.Equal(bytes.Length, driver.Write(0xF0, bytes).Done);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void OnlyTheRomCanBeReached() {
+        using var link = Found();
+        using var driver = Driver(link);
+        var written = link.Written.Count;
+        Assert.Throws<ArgumentOutOfRangeException>(() => driver.Write(-1, [0]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => driver.Write(0x8000, [0]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => driver.Read(0x7FFF, new byte[2]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => driver.Verify(1, new byte[0x8000]));
+        Assert.Equal(written, link.Written.Count);
+    }
+
+    public static TheoryData<byte[], EmulatorOutcome, string> BadReplies() => new() {
+        { [], EmulatorOutcome.NoReply, "The emulator does not answer. Check its USB cable, then try again." },
+        { [0x11], EmulatorOutcome.CutShort, "The emulator's answer broke off before its end. Try again; if it happens often, try another USB cable." },
+        { [0x11, 0x22, 0x34], EmulatorOutcome.Damaged, "The emulator's answer was damaged on the way. Try again; if it happens often, try another USB cable." },
+        { [0x3F], EmulatorOutcome.Refused, "The emulator did not take the command. Try again; if it happens often, try another USB cable." },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadReplies))]
+    public void ABadAnswerIsSaidAndTheEmulatorFoundAgainBeforeTheNext(byte[] reply, EmulatorOutcome outcome, string problem) {
+        byte[] ask = [0x52, 0x02, 0x80, 0x10, 0xE4];
+        using var link = Found().Expect(ask, reply).Expect(AskVersion, Version2).Expect(ask, [0x11, 0x22, 0x33]);
+        using var driver = Driver(link);
+        var read = new byte[2];
+        var result = driver.Read(0x10, read);
+        Assert.Equal(new EmulatorResult(outcome, 0, problem), result);
+        // Nothing of the bad answer is handed on.
+        Assert.Equal([0, 0], read);
+
+        Assert.Null(driver.Read(0x10, read).Problem);
+        Assert.Equal([0x11, 0x22], read);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void WhatStillComesAfterABadAnswerIsLetPass() {
+        byte[] ask = [0x52, 0x01, 0x80, 0x10, 0xE3];
+        using var link = Found().Expect(ask, [0x11, 0x12, 0x99, 0x98]).Expect(AskVersion, Version2).Expect(ask, [0x11, 0x11]);
+        using var driver = Driver(link);
+        var read = new byte[1];
+        Assert.Equal(EmulatorOutcome.Damaged, driver.Read(0x10, read).Outcome);
+        Assert.Equal(EmulatorOutcome.Good, driver.Read(0x10, read).Outcome);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void AnEmulatorThatIsGoneIsNotSentTheNextCommand() {
+        byte[] ask = [0x52, 0x01, 0x80, 0x10, 0xE3];
+        using var link = Found().Expect(ask, []).Expect(AskVersion, []).Expect(AskVersion, []);
+        using var driver = Driver(link);
+        Assert.Equal(EmulatorOutcome.NoReply, driver.Read(0x10, new byte[1]).Outcome);
+        Assert.Equal(EmulatorOutcome.NoReply, driver.Read(0x10, new byte[1]).Outcome);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void AWriteThatStopsPartWaySaysHowFarItCame() {
+        var bytes = Pattern(8192);
+        using var link = Found()
+            .Expect(Summed([0x5A, 0x57, 0x10, 0x00, 0x80, .. bytes[..4096]]), Yes)
+            .Expect(Summed([0x5A, 0x57, 0x10, 0x00, 0x90, .. bytes[4096..]]), No);
+        using var driver = Driver(link);
+        var result = driver.Write(0, bytes);
+        Assert.Equal((EmulatorOutcome.Refused, 4096), (result.Outcome, result.Done));
+        Assert.Equal("The emulator did not take what was sent. What it holds may now be part old and part new, so send it again.", result.Problem);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void VerifyFindsWhereTheEmulatorDiffers() {
+        var expected = Pattern(4096 + 256);
+        var held = (byte[])expected.Clone();
+        held[0x123] ^= 0x10;
+        held[0x124] ^= 0x01;
+        held[0x1080] ^= 0x80;
+        using var link = Found()
+            .Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0xE0), Summed(held[..4096])).Expect(Summed(0x5A, 0x52, 0x01, 0x00, 0xF0), Summed(held[4096..]))
+            .Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0xE0), Summed(expected[..4096])).Expect(Summed(0x5A, 0x52, 0x01, 0x00, 0xF0), Summed(expected[4096..]));
+        using var driver = Driver(link);
+        var found = driver.Verify(0x6000, expected);
+        Assert.Null(found.Result.Problem);
+        Assert.Equal((0x6123, 3, false), (found.FirstDifference, found.Differing, found.Same));
+
+        var same = driver.Verify(0x6000, expected);
+        Assert.Equal((null, 0, true), (same.FirstDifference, same.Differing, same.Same));
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void AVerifyThatCouldNotReadIsNotTheSame() {
+        using var link = Found().Expect(Summed(0x52, 0x01, 0x80, 0x00), []);
+        using var driver = Driver(link);
+        var found = driver.Verify(0, [0x00]);
+        Assert.Equal(EmulatorOutcome.NoReply, found.Result.Outcome);
+        Assert.False(found.Same);
+    }
+
+    [Fact]
+    public void AWriteIsStoppedBetweenBlocksAndTheNextCommandNeedsNoRecovery() {
+        var rom = Pattern(OstrichDriver.RomLength);
+        using var link = Found().Expect(Summed([0x5A, 0x57, 0x10, 0x00, 0x80, .. rom[..4096]]), Yes).Expect([0x57, 0x01, 0x80, 0x00, 0x01, 0xD9], Yes);
+        using var driver = Driver(link);
+        using var stop = new CancellationTokenSource();
+        Assert.Throws<OperationCanceledException>(() => driver.Write(0, rom, new Told(_ => stop.Cancel()), stop.Token));
+        Assert.Null(driver.Write(0, [0x01]).Problem);
+        Assert.True(link.Finished);
+    }
+
+    /// <summary>Hands out one script for each time a port is opened, and notes the speeds.</summary>
+    private static (Func<int, IEcuLink> Open, List<int> Speeds) Port(params ScriptedLink[] links) {
+        var speeds = new List<int>();
+        return (speed => {
+            speeds.Add(speed);
+            return links[speeds.Count - 1];
+        }, speeds);
+    }
+
+    private static ScriptedLink Silent() => new ScriptedLink().Expect(AskVersion, []).Expect(AskVersion, []);
+
+    [Fact]
+    public void AnOstrichAtFullSpeedIsNotAskedToChange() {
+        using var link = Found();
+        var (open, speeds) = Port(link);
+        using var driver = OstrichDriver.Open(open).Driver;
+        Assert.NotNull(driver);
+        Assert.Equal([921600], speeds);
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void AnOstrichAtItsStartSpeedIsRaisedToFullSpeed() {
+        using var silent = Silent();
+        using var slow = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSpeed, Yes);
+        using var fast = Found(Version1);
+        var (open, speeds) = Port(silent, slow, fast);
+        using var driver = OstrichDriver.Open(open).Driver;
+        Assert.Equal("Ostrich 1.0", driver?.Identity.Name);
+        Assert.Equal([921600, 115200, 921600], speeds);
+        Assert.True(silent.Finished && slow.Finished && fast.Finished);
+    }
+
+    [Fact]
+    public void AnOstrichThatDoesNotChangeItsSpeedIsUsedAtTheOneItHas() {
+        using var silent = Silent();
+        using var slow = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSpeed, No)
+            .Expect(AskVersion, Version1).Expect(AskSerial, Serial).Expect(AskRunning, [0x00]).Expect(SelectBank0, Yes);
+        var (open, speeds) = Port(silent, slow);
+        using var driver = OstrichDriver.Open(open).Driver;
+        Assert.NotNull(driver);
+        Assert.Equal([921600, 115200], speeds);
+        Assert.True(slow.Finished);
+    }
+
+    [Fact]
+    public void AnOstrichThatIsNotHeardAtFullSpeedIsLookedForAtTheOneItHad() {
+        using var silent = Silent();
+        using var slow = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSpeed, Yes);
+        using var stillSilent = Silent();
+        using var stays = Found(Version1);
+        var (open, speeds) = Port(silent, slow, stillSilent, stays);
+        using var driver = OstrichDriver.Open(open).Driver;
+        Assert.NotNull(driver);
+        Assert.Equal([921600, 115200, 921600, 115200], speeds);
+        Assert.True(stays.Finished);
+    }
+
+    [Fact]
+    public void NothingAtEitherSpeedIsSaidOnce() {
+        using var first = Silent();
+        using var second = Silent();
+        var (open, speeds) = Port(first, second);
+        var opening = OstrichDriver.Open(open);
+        Assert.Null(opening.Driver);
+        Assert.StartsWith("No Ostrich answers on script.", opening.Problem, StringComparison.Ordinal);
+        Assert.Equal([921600, 115200], speeds);
+    }
+
+    [Fact]
+    public void AnotherDeviceIsNotAskedToChangeItsSpeed() {
+        using var link = new ScriptedLink().Expect(AskVersion, [0x05, 0x01, 0x58]);
+        var (open, speeds) = Port(link);
+        Assert.Contains("chip burner", OstrichDriver.Open(open).Problem, StringComparison.Ordinal);
+        Assert.Equal([921600], speeds);
+    }
+}
+
+/// <summary>The driver against the Ostrich in the virtual ECU's ROM socket.</summary>
+[Trait("Category", "Tools")]
+public class OstrichVirtualEcuTests(ITestOutputHelper output) {
+    private const string Stock = "hondaecu/test-roms/hondabase/ecu-roms/37820-P28-L50.bin";
+
+    [VirtualEcuFact(Stock)]
+    public void TheRomIsReadWrittenAndVerified() {
+        var rom = File.ReadAllBytes(Workspace.P28Stock)[..OstrichDriver.RomLength];
+        using var ecu = new VirtualEcu(Workspace.P28Stock, oneWire: true, seconds: 60, ostrich: true);
+        using var driver = Opened(OstrichDriver.Open(TcpLink.Connect("127.0.0.1", ecu.OstrichPort, TimeSpan.FromSeconds(5))));
+        Assert.Equal(("Ostrich 2.0", "20.04", "45 4D 55 4C 41 54 45 44"), (driver.Identity.Name, driver.Identity.Firmware, driver.Identity.Serial));
+
+        // ROM address 0 of the driver is the first byte of the ROM file: the whole file is there.
+        var read = new byte[rom.Length];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Null(driver.Read(0, read).Problem);
+        var reading = clock.Elapsed.TotalMilliseconds;
+        Assert.Equal(rom, read);
+
+        // A bank the ECU does not run from is filled with something else and read back.
+        Assert.Null(driver.SelectBank(1).Problem);
+        var other = rom.Select(b => (byte)~b).ToArray();
+        clock.Restart();
+        Assert.Null(driver.Write(0, other).Problem);
+        output.WriteLine($"the ROM read in {reading:F1} ms, written in {clock.Elapsed.TotalMilliseconds:F1} ms");
+        Assert.True(driver.Verify(0, other).Same);
+        Assert.Null(driver.Write(0xF3, [1, 2, 3]).Problem);
+        var changed = driver.Verify(0, other);
+        Assert.Equal((0xF3, 3), (changed.FirstDifference, changed.Differing));
+
+        // The bank the ECU runs from is as it was.
+        Assert.Null(driver.SelectBank(0).Problem);
+        Assert.True(driver.Verify(0, rom).Same);
+    }
+
+    [VirtualEcuFact(Stock)]
+    public void ACommandCutShortIsRecoveredFrom() {
+        using var ecu = new VirtualEcu(Workspace.P28Stock, oneWire: true, seconds: 60, ostrich: true);
+        using var link = TcpLink.Connect("127.0.0.1", ecu.OstrichPort, TimeSpan.FromSeconds(5));
+        // The start of a write of 16 bytes: what is sent next is swallowed as part of it. Another
+        // program can leave the emulator so, and it is found all the same.
+        byte[] begun = [0x57, 0x10, 0x80, 0x00];
+        link.Write(begun);
+        using var driver = Opened(OstrichDriver.Open(link));
+        link.Write(begun);
+        var read = new byte[4];
+        Assert.Equal(EmulatorOutcome.NoReply, driver.Read(0, read).Outcome);
+        Assert.Null(driver.Read(0, read).Problem);
+        Assert.Equal(File.ReadAllBytes(Workspace.P28Stock)[..4], read);
+    }
+
+    /// <summary>
+    /// The fuel cell read at a warm idle, raised while the engine runs, makes the injectors open
+    /// for longer. The injector time is logged from the same ECU, so the ROM is the one the
+    /// P28-230 project builds with the stream routine; its tables are where the factory's are.
+    /// </summary>
+    [StreamRomFact]
+    public async Task AFuelCellRaisedLiveLengthensTheInjectorTime() {
+        var copy = Path.Combine(Path.GetTempPath(), "hre_project_tests", $"p28_ostrich_{Environment.ProcessId}");
+        if (Directory.Exists(copy)) Directory.Delete(copy, recursive: true);
+        BuildTests.CopyDirectory(Workspace.P28Base, copy);
+        var project = Project.Open(copy);
+        project.SetChoice(ProjectManifest.DatalogProtocolKey, "hre-stream");
+        var built = await ProjectBuilder.BuildAsync(project, Tools.Assembler!);
+        Assert.True(built.Succeeded, string.Join("\n", built.Diagnostics.Concat<object>(built.Problems)));
+        var plan = HreLogging.Plan(built.Image!.Bytes)!;
+
+        const int cell = 0x7051;
+        using var ecu = new VirtualEcu(project.OutputPath, oneWire: false, seconds: 90, control: true, ostrich: true);
+        using var line = TcpLink.Connect("127.0.0.1", ecu.LinePort, TimeSpan.FromSeconds(5));
+        using var control = new TcpClient("127.0.0.1", ecu.ControlPort);
+        using var answers = new StreamReader(control.GetStream());
+        using var ostrich = Opened(OstrichDriver.Open(TcpLink.Connect("127.0.0.1", ecu.OstrichPort, TimeSpan.FromSeconds(5))));
+        var log = new HreStreamDriver(line, plan);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!log.Connect()) Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), "the ECU did not answer in 20 s");
+        control.GetStream().Write("rpm=800 map=35 tps=0\n"u8);
+        Assert.Equal("ok", await answers.ReadLineAsync());
+        await Task.Delay(4000);
+
+        double Injector() {
+            var frame = new byte[plan.Layout.Length];
+            var sum = 0.0;
+            for (var n = 0; n < 50; n++) {
+                Assert.Equal(ReadOutcome.Good, log.Read(frame));
+                sum += plan.Layout.Value(frame, "injector");
+            }
+            return sum / 50;
+        }
+
+        var before = Injector();
+        var row = new byte[8];
+        Assert.Null(ostrich.Read(cell, row).Problem);
+        Assert.Equal(built.Image.Bytes.Slice(cell, row.Length).ToArray(), row);
+        // The cell up by 20h, and one at the other end of the row, which idle does not read, down
+        // by as much. The ROM adds itself up all the time and restarts on a wrong sum: the two
+        // bytes change in one command, close together, so that the sum stays right throughout.
+        row[0] += 0x20;
+        row[7] -= 0x20;
+        Assert.Null(ostrich.Write(cell, row).Problem);
+        await Task.Delay(500);
+        var after = Injector();
+        output.WriteLine($"injector {before:F0} before, {after:F0} after");
+        Assert.InRange(after / before, 1.08, 1.6);
+    }
+
+    private static OstrichDriver Opened(OstrichOpening opening) {
+        Assert.Null(opening.Problem);
+        return opening.Driver!;
+    }
+}

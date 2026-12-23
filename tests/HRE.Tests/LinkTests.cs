@@ -251,6 +251,9 @@ internal sealed partial class VirtualEcu : IDisposable {
     /// <summary>The port that takes the engine's settings as lines of text; zero when it was not asked for.</summary>
     public int ControlPort { get; }
 
+    /// <summary>The port of the Ostrich in the ECU's ROM socket; zero when it was not asked for.</summary>
+    public int OstrichPort { get; }
+
     private static string? Locate() {
         var name = OperatingSystem.IsWindows() ? "hondaecu-cli.exe" : "hondaecu-cli";
         string?[] candidates = [Environment.GetEnvironmentVariable("HRE_HONDAECU"), Path.Combine(Workspace.Root, "hondaecu", "hondaecu-cli", "target", "release", name)];
@@ -258,7 +261,7 @@ internal sealed partial class VirtualEcu : IDisposable {
     }
 
     /// <summary>Starts the ECU on <paramref name="romPath"/>, on a free port, for at most <paramref name="seconds"/>.</summary>
-    public VirtualEcu(string romPath, bool oneWire, int seconds, bool control = false) {
+    public VirtualEcu(string romPath, bool oneWire, int seconds, bool control = false, bool ostrich = false) {
         var start = new ProcessStartInfo(Executable!) {
             RedirectStandardError = true,
             RedirectStandardInput = true,
@@ -268,6 +271,7 @@ internal sealed partial class VirtualEcu : IDisposable {
         string[] args = [
             "serve", romPath, "--line", "0", "--seconds", $"{seconds}",
             .. oneWire ? ["--one-wire"] : Array.Empty<string>(), .. control ? ["--control", "0"] : Array.Empty<string>(),
+            .. ostrich ? ["--ostrich-tcp", "0"] : Array.Empty<string>(),
         ];
         foreach (var arg in args) start.ArgumentList.Add(arg);
         process = Process.Start(start)!;
@@ -277,7 +281,8 @@ internal sealed partial class VirtualEcu : IDisposable {
             said.Add(line);
             if (LineIsOn().Match(line) is { Success: true } onLine) LinePort = Port(onLine);
             if (ControlIsOn().Match(line) is { Success: true } onControl) ControlPort = Port(onControl);
-            if (LinePort != 0 && (ControlPort != 0 || !control)) {
+            if (OstrichIsOn().Match(line) is { Success: true } onOstrich) OstrichPort = Port(onOstrich);
+            if (LinePort != 0 && (ControlPort != 0 || !control) && (OstrichPort != 0 || !ostrich)) {
                 // Nothing reads what it prints from here on; keep the pipe from filling.
                 _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
                 return;
@@ -303,6 +308,9 @@ internal sealed partial class VirtualEcu : IDisposable {
 
     [GeneratedRegex(@"control channel is on TCP 127\.0\.0\.1:(\d+)")]
     private static partial Regex ControlIsOn();
+
+    [GeneratedRegex(@"Ostrich .* is on TCP 127\.0\.0\.1:(\d+)")]
+    private static partial Regex OstrichIsOn();
 }
 
 /// <summary>A test that talks to the virtual ECU; skipped when it or the ROM image is not there.</summary>
