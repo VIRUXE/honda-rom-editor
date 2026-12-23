@@ -107,6 +107,88 @@ internal static class FakeTuneBuilds {
         return RomBase.Open(root);
     }
 
+    public const int IdleTrim = 0x230;
+    public const int AddOnByte = 0x300;
+
+    /// <summary>
+    /// A kind of ROM made of the images these builds give: the fuel map with its steps and the rev
+    /// limiter as the minibase has them, a byte the minibase has no setting for, and an add-on. Its
+    /// fingerprint is the byte the build writes for an ECU.
+    /// </summary>
+    private static DefinitionPack RomPack(string id, string name, byte ecuByte) => DefinitionPacks.Parse($$"""
+        id = "{{id}}"
+        name = "{{name}}"
+        rom_size = 0x8000
+
+        [[fingerprint]]
+        bytes = [{ address = 0x120, value = [{{ecuByte}}] }]
+
+        [[param]]
+        category = "Fuel"
+        name = "Fuel Map (Low Cam)"
+        address = 0x200
+        kind = "table"
+        rows = 2
+        cols = 3
+        unit = "raw"
+        vtec = false
+        row_axis = { label = "RPM", address = 0x210 }
+        col_axis = { label = "MAP kPa", address = 0x218 }
+
+        [[param]]
+        category = "Limits"
+        name = "Rev Limiter"
+        address = 0x220
+        kind = "word"
+        min = 0
+        max = 65535
+        unit = "rpm"
+
+        [[param]]
+        category = "Idle"
+        name = "Idle Trim"
+        address = 0x230
+        kind = "byte"
+
+        [[patch]]
+        id = "quick-start"
+        name = "Quick start"
+        steps = [{ address = 0x300, old = [0xFF], new = [0x01] }]
+        """);
+
+    /// <summary>The kind of ROM a build for the first ECU of the minibase is.</summary>
+    public static DefinitionPack MiniRomPack { get; } = RomPack("mini-rom", "Mini program", 0x11);
+
+    /// <summary>Another kind of ROM with tables of the same names: an image whose ECU byte is 0x33.</summary>
+    public static DefinitionPack OtherRomPack { get; } = RomPack("other-rom", "Other program", 0x33);
+
+    /// <summary>
+    /// A copy of the minibase, made in <paramref name="folder"/>, that takes tables from
+    /// <see cref="MiniRomPack"/> and <see cref="OtherRomPack"/>. The minibase itself is left as it is.
+    /// </summary>
+    public static RomBase MiniBaseTakingRoms(string folder) {
+        var root = Path.Combine(folder, "minibase");
+        Directory.CreateDirectory(root);
+        foreach (var file in Directory.GetFiles(MiniBasePath)) File.Copy(file, Path.Combine(root, Path.GetFileName(file)));
+        File.AppendAllText(Path.Combine(root, "project.toml"), "\n[[imports]]\npack = \"mini-rom\"\n\n[[imports]]\npack = \"other-rom\"\n");
+        return RomBase.Open(root);
+    }
+
+    /// <summary>The context of the fake builds with a minibase that takes tables from ROMs; builds go into <c>builds</c> inside the folder.</summary>
+    public static TuneContext ImportContext(string folder, BuildGate? gate = null) =>
+        new([MiniBaseTakingRoms(folder)], Ecus, Path.Combine(folder, "builds")) { Build = Build(gate), AssemblerPlaces = ["C:\\nowhere\\rasm66k.exe"] };
+
+    /// <summary>The ROM the fake builds give for the first ECU with nothing changed: the program's own ROM.</summary>
+    public static RomImage ProgramRom() {
+        var folder = Directory.CreateTempSubdirectory("hre_programrom_").FullName;
+        try {
+            var built = Build(null)(MiniBase, new Tune { Base = MiniBase.Id, BaseVersion = MiniBase.Manifest.Version }, "a", folder, CancellationToken.None).GetAwaiter().GetResult();
+            return built.Image!;
+        } finally {
+            TempFolders.Delete(folder);
+        }
+    }
+
     public static TuneContext Context(string buildRoot, BuildGate? gate = null) =>
         new([MiniBase], Ecus, buildRoot) { Build = Build(gate), AssemblerPlaces = ["C:\\nowhere\\rasm66k.exe"] };
 
