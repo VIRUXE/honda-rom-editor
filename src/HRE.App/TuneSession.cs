@@ -199,6 +199,13 @@ public sealed class TuneSession : IDisposable {
     /// <summary>The build on screen; null before the first build ends, without the assembler, and after a build that threw.</summary>
     public TuneView? Shown { get; private set; }
 
+    /// <summary>
+    /// Whether the image on screen, as changed on screen since, is the ROM of the tune as it is now:
+    /// built with the features and options it has. False while a change of them waits for its build,
+    /// and while nothing is on screen.
+    /// </summary>
+    public bool ShowsCurrentProgram => Shown is { } shown && SameProgram(shown.Job.Tune, Current);
+
     /// <summary>Why the last build gave nothing; null after a build that gave a result.</summary>
     public Exception? BuildFailure { get; private set; }
 

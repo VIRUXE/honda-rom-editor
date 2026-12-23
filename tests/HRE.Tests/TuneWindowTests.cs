@@ -983,6 +983,33 @@ public sealed class TuneWindowTests : IDisposable {
     });
 
     [Fact]
+    public void PickingAnEcuThatCannotBeBuiltWhileAFeatureIsBuiltSaysTheBuild() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var told = new List<string>();
+        form.Announced += told.Add;
+        var tune = form.CurrentTune!;
+
+        // A feature switched, and at once an ECU that cannot be built: the ROM of the feature is being built for the Board A.
+        gate.Hold();
+        tune.SetFeature("FEATURE_X", false);
+        form.PickEcu("c");
+        Assert.True(form.IsBuilding);
+        Assert.Equal([Details.BuildingTold(tune)], told);
+        Assert.Equal("Building the ROM for the Board A. Not run on a real engine computer yet.", told[0]);
+
+        // Once it is on screen, that is said.
+        gate.Release();
+        BuiltFor(form, "a");
+        Settle();
+        Assert.Equal([Details.BuildingTold(tune), Details.ShownTold(tune)], told);
+        Assert.StartsWith("Cannot be built for the Board C yet.", told[1]);
+    });
+
+    [Fact]
     public void PickingAnEcuRebuildsAtOnceWithoutAskingAndKeepsTheTuneSaved() => AppShellTests.OnUiThread(() => {
         var (folder, gate, context) = Setup();
         var path = FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain);

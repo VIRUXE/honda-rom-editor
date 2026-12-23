@@ -1020,7 +1020,8 @@ public sealed partial class MainForm : ThemedForm {
             return;
         }
         // The image already on screen, made read only at once while the ROM for the ECU picked is built: told once that is on screen.
-        if (!pickToTell || tune.Shown.EcuId != tune.BuildEcu.Id) return;
+        // An image of the program as it was before a feature or an option changed is not that ROM, though built for the same ECU.
+        if (!pickToTell || tune.Shown.EcuId != tune.BuildEcu.Id || !tune.ShowsCurrentProgram) return;
         pickToTell = false;
         Announce(Details.ShownTold(tune));
     }
@@ -1179,9 +1180,13 @@ public sealed partial class MainForm : ThemedForm {
         if (blocks[0] is PageBlock.Notice notice) Announce($"{notice.Heading}. {notice.Body}");
     }
 
+    /// <summary>Something was told to a screen reader: for the tests, which hear no screen reader.</summary>
+    internal event Action<string>? Announced;
+
     /// <summary>Tells a screen reader what just happened; it is also what a sighted user reads on the page.</summary>
     private void Announce(string text) {
         if (IsHandleCreated) AccessibilityObject.RaiseAutomationNotification(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent, text);
+        Announced?.Invoke(text);
     }
 
     /// <summary>Tells what a command did: to a screen reader, and on the line under the table or the setting.</summary>
