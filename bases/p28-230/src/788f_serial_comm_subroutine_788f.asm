@@ -88,6 +88,28 @@ p07_load_scan_store:
 p07_code_end:
                 DS      P07_BLOCK_END - $, 0FFh
                 ELSE
+                IF ECU_P72
+p72_code_start:
+
+; The intake runner valve (jumped to from 4468h, where the P28 works out the carry it then writes to
+; port B bit 5 at 448Eh). Honda's P72 program writes that bit from the engine speed byte 236h on every
+; pass (4396h to 43B4h of the 273 program): 1 once the byte reaches DCh (5750 rpm), 0 again once it falls
+; under D7h (5437 rpm). That program keeps the last state in a RAM bit that always equals the output
+; inverted; here the output bit itself is read back. Main program only (4468h is reached from 5FCEh).
+; Changes A (a byte, DD 0, as after the P28's LB A,ADCR7H on this path) and the carry, which 448Eh
+; consumes; no RAM, no DP, no stack. Then on to 448Eh.
+p72_intake_runner:
+                LB      A, #0dch               ; closed so far: it opens from this speed up
+                MB      C, P0.5
+                JGE     p72_intake_runner_compare
+                LB      A, #0d7h               ; open so far: it closes below this speed
+p72_intake_runner_compare:
+                CMPB    off(00236h), A         ; carry: the speed is below the threshold
+                XORB    PSWH, #080h            ; the valve output is the opposite
+                J       label_448e
+p72_code_end:
+                DS      P07_BLOCK_END - $, 0FFh
+                ELSE
                 DB  0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh ; 789A
                 DB  0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh ; 78A2
                 DB  0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh ; 78AA
@@ -141,5 +163,6 @@ p07_code_end:
                 DB  0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh ; 7A2A
                 DB  0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh,0FFh ; 7A32
                 DB  0FFh,0FFh,0FFh,0FFh ; 7A3A
+                ENDIF
                 ENDIF
                 ASSERT  $ == P07_BLOCK_END, "p07_block length changed"

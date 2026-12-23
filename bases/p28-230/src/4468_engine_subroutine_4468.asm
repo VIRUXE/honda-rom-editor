@@ -2,7 +2,13 @@
                 ASSERT  $ == 04468h, "4468_engine_subroutine_4468 moved"
 
                                                ; 4468 from 5FCE (DD0,208,180)
-engine_subroutine_4468: JBR     off(00216h).3, label_448d ; 4468 0 208 180 DB1622
+engine_subroutine_4468:
+                IF ECU_P72
+                J       p72_intake_runner      ; port B bit 5 is the intake runner valve on the P72: the carry for 448Eh comes from the engine speed
+                ELSE
+                JBR     off(00216h).3, label_448d ; 4468 0 208 180 DB1622
+                ENDIF
+                ASSERT  $ == 0446Bh, "intake runner valve patch size changed"
                 MOVB    r0, #022h              ; 446B 0 208 180 9822
                 JBS     off(00225h).7, label_4472 ; 446D 0 208 180 EF2502
                 MOVB    r0, #024h              ; 4470 0 208 180 9824
