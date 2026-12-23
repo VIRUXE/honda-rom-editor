@@ -5,7 +5,7 @@
 | `HRE.Core` | Immutable ROM image, checksum, parameter and axis model, table math, undo/redo document |
 | `HRE.Definitions` | Project manifest, parameter definitions, feature flags, calibration overlay, symbol map; definition packs and patch recipes |
 | `HRE.Build` | Runs the assembler as an external tool and turns a source project into a ROM image |
-| `HRE.Comms` | Raw-byte links (serial, TCP, scripted) and the eCtune-compatible and CROME-compatible datalog drivers, which are in; the HRE stream driver and the ROM emulator drivers, which are to come |
+| `HRE.Comms` | Raw-byte links (serial, TCP, scripted), the eCtune-compatible, CROME-compatible and HRE stream datalog drivers, and the Moates Ostrich driver, which are in; the drivers for the other ROM emulators, which are to come |
 | `HRE.Datalog` | The cell accumulator, which is in; channel maps, sample pipeline, filters and log files, which are to come |
 | `HRE.App` | WinForms application: main window, the list, pages built from standard controls, the table grid with its surface and graph, settings, the black theme |
 | `HRE.Tests` | xUnit tests |
@@ -60,3 +60,13 @@ The drivers share one interface, `IDatalogDriver`: the layout of a frame, `Conne
 - **Every request has one of four outcomes**: a good frame, no reply, a reply cut short, a reply whose check is wrong. None is an exception; only a lost link is.
 - **A bad frame is never handed on**, in whole or in part.
 - **After a bad reply the driver waits for the line to go quiet, empties it, and finds the ECU again** before it asks for anything. How it finds it is the protocol's business; see [[Datalog protocol]] for each.
+
+## ROM emulator drivers
+
+`OstrichDriver` speaks the Moates Ostrich protocol over a link. It is one class and not an interface with implementations: the other emulators on [[Hardware]] speak the same protocol, and what differs between them is what a device can do, which it is asked (`RunningBank` is null when it has no banks). An interface comes when a device with another protocol does.
+
+- **Finding it.** `Open` takes a link that is open, or a function that opens a serial port at a given speed. The change of speed is done with the second; a link has no speed of its own, and a TCP connection never gets the command. It returns the driver, or the reason there is none.
+- **Addresses are those of the ROM file.** Where the ROM lies in the emulator's memory is the driver's business.
+- **One `Write`** for the upload of a ROM and for a cell changed while the engine runs. Fewer than 256 bytes always go in one command.
+- **Every result says how far it came**, what went wrong and a sentence for the user. As with the datalog drivers, only a lost link is an exception; a transfer that is told to stop ends between two blocks with the usual one.
+- **After a bad answer** the driver lets the line go silent until the device has dropped what it was waiting for, and finds it by its version again before the next command. It repeats nothing by itself.
