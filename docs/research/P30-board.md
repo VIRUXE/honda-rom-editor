@@ -2,7 +2,7 @@
 
 What differs between the P30 and the board the P28-230 program was written for, as far as Honda's own P30 programs show it, and what the P28-230 source project changes to build for the P30. The wiki page [Tunes, programs and ECUs](https://github.com/VIRUXE/honda-rom-editor/wiki/Tunes) says how a tune is built for an ECU.
 
-**Nothing in this note was run on a real engine computer or in an emulator.** The build was checked by assembling it, comparing the images byte by byte, and reading the instructions back from the image with the disassembler. No P30 board was looked at: everything said about the board is what a factory program does with it.
+**Nothing in this note was run on a real engine computer.** The build was checked by assembling it, comparing the images byte by byte, reading the instructions back from the image with the disassembler, and running it in the `hondaecu-cli` emulator. That emulator's P30 box is a model of a P28 board with a knock board added, so a run there shows that the program starts and runs, and nothing about a real P30 board. No P30 board was looked at: everything said about the board is what a factory program does with it.
 
 ## The images
 
@@ -11,10 +11,10 @@ All are 32768-byte images of the public archive `hondabase/files-archive`, folde
 | Image | `0039h` | What it is |
 |---|---|---|
 | `37820-P28-L50.bin` | `D4 28 02` | The P28 program the base assembles to (ROM number 230). A P28 address is both a source address and an address in this image. |
-| `203stock.bin` | `7F 31 00` | A factory P30 program, ROM number 203, the reference here. The archive's editor templates name it the P30 of the Civic for Japan with the B16A engine. |
+| `203stock.bin` | `7F 31 00` | A factory P30 program, ROM number 203, the reference here. CROME's template made from it is named "P30 JDM Civic B16A (203)". |
 | `p30-900JDM-AT.bin` | `C6 32 00` | A factory P30 program for an automatic gearbox, by its file name for Japan. 14 bytes below `6000h` differ from 203, all of them numbers inside instructions. |
 | `p30-j00-240.bin` | `98 4B 00` | A later factory P30 program for Japan, ROM number 240. 59 bytes below `6000h` differ from 203: numbers, and twelve places that jump to code added from `7A4Eh` on. |
-| `P30_G00_209_EDM.bin` | `47 2D 00` | The factory program of the P30 for Europe (`37820-P30-G00`), ROM number 209. 38 bytes below `6000h` differ from 203, all numbers and tables. |
+| `P30_G00_209_EDM.bin` | `47 2D 00` | The factory program of the P30 for Europe (`37820-P30-G00`), ROM number 209; CROME's template made from it is named "P30G EDM Civic B16A2 (209)". 38 bytes below `6000h` differ from 203, all numbers and tables. |
 | `P30USDMCivicD16Y8203.BIN` | `7F 31 00` | The 203 program changed by a tuning program (its serial routine at `0209h` is replaced and a jump is patched in at `285Ah`). Not a factory image. Not used. |
 
 No factory program of a P30 sold in the USA is in the corpus.
@@ -62,7 +62,7 @@ At start-up the program turns the bytes from `6001h` on into flags (`5560h` to `
 
 ### `6006h`: the check of the transition input
 
-`217h.3` (copy `117h.3`) is tested at `062Ch` and `147Bh`. Clear, the program looks after each scheduled injection whether transition input 2 of the main processor has fired (`RB TRNSIT.2`) and sets the fault `9Ch.6` if it has not. Set, both checks are jumped over. All four factory P30 programs hold `FFh`: none uses that input. The flag is also tested at `5F3Bh` and `785Dh`, inside fuel calculations that were not traced further.
+`217h.3` (copy `117h.3`) is tested at `062Ch` and `147Bh`. Clear, the program looks after each scheduled injection whether transition input 2 of the main processor has fired (`RB TRNSIT.2`) and sets the fault `9Ch.6` if it has not. Set, both checks are jumped over. All four factory P30 programs hold `FFh`: none uses that input. The flag is also tested at `5F3Bh` and `785Dh`, in two pieces of code that 203 holds at the same addresses and that were not traced further; with the flag set both are jumped over there too.
 
 ### `600Bh`: how the board markings are read
 
@@ -102,6 +102,7 @@ The last two rows are instructions of our own that rest on Honda's fact. In the 
 - A test builds the P28 and the P30 image and requires every differing byte to lie in the four listed places, also with the HRE stream and with every feature off.
 - For each place a test reads the instructions back from the image.
 - The P28 build is compared with the factory image, and the P07 / P1G build with its recorded hash.
+- In the emulator (`hondaecu-cli check`, P30 box, its stock P30 car) the build starts without a reset, primes the pump, fires the four injectors and the coil through cranking, idle and a full-throttle sweep, and the check-engine light stays off with no code. `hondaecu-cli record` of the same drive, against the P28 build on the same box: `217h` differs in bit 3 and `227h` in bit 4 from start-up on, `0A4h` holds `F9h` where the P28 build holds `D2h`, the ports take the same values, and the injection time is 2 to 3 % shorter in every leg with the engine running (2564 µs for 2632 µs at warm idle, 7403 µs for 7574 µs at full throttle) and 8 % longer while cranking (7741 µs for 7179 µs). That is the fixed pressure: `F9h` stands for more than the pressure the emulator's sensor reports at sea level. Honda's P30 fuel tables are made for that fixed value; a tune made on a P28 gets that much less fuel on this build.
 
 ## What was left alone, and why
 
@@ -120,6 +121,6 @@ The last two rows are instructions of our own that rest on Honda's fact. In the 
 3. **Whether `216h.2` is the road speed limiter**, and nothing else.
 4. **The levels of the two board markings on a P30.** They decide the gearbox, the load detector and, in the factory program, the two flags above. They could be measured on a board.
 5. **The unused tables** at `656Fh` and `65CDh`, and whether a knock calibration could be carried over as a feature of the base.
-6. **The fuel paths behind `217h.3`** at `5F3Bh` and `785Dh`.
+6. **The two pieces of code behind `217h.3`** at `5F3Bh` and `785Dh`.
 
 Until the program has run on a bench engine computer, treat every item here as read, not as proven.

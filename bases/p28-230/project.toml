@@ -33,7 +33,7 @@ open = [
 id = "p30"
 value = 2
 open = [
-    "This build has never been run on a real engine computer. It was checked only by reading the program, so try it on a bench before a car.",
+    "This build has never been run on a real engine computer. It was checked by reading Honda's programs and on an emulator of the board, so try it on a bench before a car.",
     "The knock sensor is not listened to. The factory P30 program for Japan takes ignition timing back when the engine knocks; this program never does, so keep the ignition tables safe for the fuel in the tank.",
     "The factory P30 program reads one more sensor and switches one more output when the board is marked as having them. This build never does, and what they are was not found out. If something fitted to the car stops working with this build, this is the likely reason.",
     "The factory P30 program for Japan changes fuel and idle in some conditions when the board is marked for it; another research names this the road speed limiter. This build leaves it out.",
