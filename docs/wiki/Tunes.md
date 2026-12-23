@@ -96,7 +96,7 @@ The editor builds the ROM of a tune for a chosen ECU. It builds the ROM from the
 
 ### The bar under the menu
 
-While a tune is open, a bar under the menu shows the file name; **ECU** with the list of ECUs (reached with Alt+U); the state of the tune on the ECU picked, in words with a symbol and a colour; and, for an ECU that was never run on a real engine computer, "Not run on a real engine computer yet". In the open list each ECU has its state after its name, and that sentence on a second line. The keyboard moves to the list with Alt+U, and F6 goes round the list of the window, the page and the ECU list.
+While a tune is open, a bar under the menu shows the file name; **ECU** with the list of ECUs (reached with Alt+U); the state of the tune on the ECU picked, in words with a symbol and a colour; and, for an ECU that was never run on a real engine computer, "Not run on a real engine computer yet". In the open list each ECU has its state after its name, and that sentence on a second line. The keyboard moves to the list with Alt+U, and F6 goes round the list of the window, the page and the ECU list. With the list closed, the arrow keys go through the ECUs one by one, each read out as it is reached; the ROM is built for the one they stop on, once they rest a moment, or at once with Enter or when the keyboard leaves the list.
 
 ![The ECU list open under the menu, over the cells of a fuel table: P28 (Fits), P07 / P1G (Fits, with open points), P30 and P72 (Cannot be built yet), each with "Not run on a real engine computer yet" under it](https://raw.githubusercontent.com/VIRUXE/honda-rom-editor/main/docs/assets/tune-ecu-list.png)
 

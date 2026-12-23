@@ -26,6 +26,12 @@ public sealed class EcuSelector : ComboBox {
     /// <summary>The width that holds the widest ECU; 0 until there are ECUs to measure.</summary>
     private int fitted;
 
+    /// <summary>Whether a key pressed while the list is closed is being handled: what it changes is a step through the list, not yet a pick.</summary>
+    private bool keying;
+
+    /// <summary>Raises <see cref="Picked"/> for the ECU the keys stopped on, once they have stopped for <see cref="SettleTime"/>.</summary>
+    private readonly System.Windows.Forms.Timer settle = new();
+
     public EcuSelector() {
         DropDownStyle = ComboBoxStyle.DropDownList;
         DrawMode = DrawMode.OwnerDrawVariable;
@@ -35,11 +41,27 @@ public sealed class EcuSelector : ComboBox {
         AccessibleDescription = "The engine computer this tune is built for. Picking another builds the ROM again; the tune itself does not change.";
         ItemHeight = LineHeight;
         ApplyTheme();
+        settle.Interval = (int)SettleTime.TotalMilliseconds;
+        settle.Tick += (_, _) => PickNow();
     }
 
     /// <summary>
-    /// The user picked an ECU: in the open list, or with an arrow key while the list is closed, once
-    /// for each press. The id says which. Never raised by <see cref="SetChoices"/>.
+    /// How long the keys must rest in the closed list before the ECU they are on is picked. Each ECU
+    /// is shown, and read by a screen reader, as it is reached; only the one stopped on is built for.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public TimeSpan SettleTime {
+        get;
+        set {
+            field = value;
+            settle.Interval = Math.Max(1, (int)value.TotalMilliseconds);
+        }
+    } = TimeSpan.FromMilliseconds(600);
+
+    /// <summary>
+    /// The user picked an ECU: in the open list at once; with the keys while the list is closed, for
+    /// the ECU they stop on, once they have rested for <see cref="SettleTime"/>, or at once on Enter or
+    /// when the keyboard leaves the list. The id says which. Never raised by <see cref="SetChoices"/>.
     /// </summary>
     public event Action<string>? Picked;
 
@@ -48,8 +70,9 @@ public sealed class EcuSelector : ComboBox {
 
     /// <summary>
     /// Shows these ECUs, with the one of <paramref name="selectedId"/> picked, without raising
-    /// <see cref="Picked"/>. The same list given again keeps its items. While the list is open, the
-    /// user is looking through it: the ECU is shown as picked once it closes.
+    /// <see cref="Picked"/>. The same list given again keeps its items. While the list is open, or the
+    /// keys are going through it closed, the user is looking through it: the ECU is shown as picked
+    /// once it closes, or once the ECU the keys stopped on is picked.
     /// </summary>
     public void SetChoices(IReadOnlyList<EcuChoice> choices, string selectedId) {
         ArgumentNullException.ThrowIfNull(choices);
@@ -66,7 +89,7 @@ public sealed class EcuSelector : ComboBox {
             FitWidth();
             FitHeight();
         }
-        if (!DroppedDown) ShowWanted();
+        if (!DroppedDown && !settle.Enabled) ShowWanted();
     }
 
     /// <summary>Takes the colours of the theme: at start, and when a Windows contrast theme is turned on or off.</summary>
@@ -100,9 +123,43 @@ public sealed class EcuSelector : ComboBox {
         Parent?.PerformLayout(this, nameof(Height));
     }
 
+    protected override void WndProc(ref Message m) {
+        const int WM_KEYDOWN = 0x0100;
+        if (m.Msg != WM_KEYDOWN || DroppedDown) {
+            base.WndProc(ref m);
+            return;
+        }
+        // Enter takes the ECU the keys are on.
+        if ((Keys)(int)m.WParam == Keys.Return && settle.Enabled) PickNow();
+        keying = true;
+        try {
+            base.WndProc(ref m);
+        } finally {
+            keying = false;
+        }
+    }
+
     protected override void OnSelectionChangeCommitted(EventArgs e) {
         base.OnSelectionChangeCommitted(e);
+        // An arrow key in the closed list steps to the next ECU: it is picked once the keys rest on it.
+        if (keying) {
+            settle.Stop();
+            settle.Start();
+            return;
+        }
+        settle.Stop();
         if (SelectedId is { } id) Picked?.Invoke(id);
+    }
+
+    protected override void OnLeave(EventArgs e) {
+        base.OnLeave(e);
+        if (settle.Enabled) PickNow();
+    }
+
+    /// <summary>Picks the ECU the keys stopped on.</summary>
+    private void PickNow() {
+        settle.Stop();
+        if (!IsDisposed && SelectedId is { } id) Picked?.Invoke(id);
     }
 
     protected override void OnDropDownClosed(EventArgs e) {
@@ -163,7 +220,10 @@ public sealed class EcuSelector : ComboBox {
     }
 
     protected override void Dispose(bool disposing) {
-        if (disposing) glyphFont?.Dispose();
+        if (disposing) {
+            settle.Dispose();
+            glyphFont?.Dispose();
+        }
         base.Dispose(disposing);
     }
 

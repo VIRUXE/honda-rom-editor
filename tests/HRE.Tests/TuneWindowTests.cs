@@ -1197,6 +1197,82 @@ public sealed class TuneWindowTests : IDisposable {
         Assert.Equal("b", form.EcuList.SelectedId);
     });
 
+    /// <summary>A key pressed in the selector, as Windows gives it to the list when it has the keyboard.</summary>
+    private static void KeyInList(EcuSelector list, Keys key) {
+        var message = Message.Create(list.Handle, 0x0100, (nint)key, 0);
+        typeof(Control).GetMethod("WndProc", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(list, [message]);
+    }
+
+    [Fact]
+    public void ArrowKeysInTheClosedListBuildOnlyForTheEcuTheyStopOn() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var list = form.EcuList;
+        // Long enough for the build of another change to end in between.
+        list.SettleTime = TimeSpan.FromSeconds(2);
+        var picked = new List<string>();
+        list.Picked += picked.Add;
+        list.Select();
+        Settle();
+        Assert.True(list.Focused);
+
+        // Down twice and up once: each ECU is shown, and read, as it is reached; none is built for yet.
+        KeyInList(list, Keys.Down);
+        Assert.Equal("b", list.SelectedId);
+        KeyInList(list, Keys.Down);
+        Assert.Equal("c", list.SelectedId);
+        KeyInList(list, Keys.Up);
+        Assert.Equal("b", list.SelectedId);
+        Assert.Empty(picked);
+        Assert.Equal("a", form.CurrentTune!.EcuId);
+        // The list is brought up to date meanwhile (a build of another change ending): it stays where the keys left it.
+        form.CurrentTune.SetFeature("FEATURE_X", false);
+        PumpUntil(() => !form.IsBuilding);
+        Assert.Equal("b", list.SelectedId);
+        Assert.Empty(picked);
+        var builds = gate.Started;
+
+        // Once the keys stop, the ECU they stopped on is picked, once.
+        PumpUntil(() => picked.Count > 0);
+        Assert.Equal(["b"], picked);
+        Assert.Equal("b", form.CurrentTune.EcuId);
+        PumpUntil(() => !form.IsBuilding);
+        Assert.Equal(builds + 1, gate.Started);
+
+        // Enter picks at once the ECU reached, as leaving the list does; nothing is picked again afterwards.
+        list.SettleTime = TimeSpan.FromMilliseconds(300);
+        KeyInList(list, Keys.Up);
+        KeyInList(list, Keys.Return);
+        Assert.Equal(["b", "a"], picked);
+        KeyInList(list, Keys.Down);
+        form.Tree.Select();
+        Settle();
+        Assert.Equal(["b", "a", "b"], picked);
+        Thread.Sleep(400);
+        Settle();
+        Assert.Equal(["b", "a", "b"], picked);
+    });
+
+    [Fact]
+    public void AnEcuChosenInTheOpenListIsPickedAtOnce() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var list = form.EcuList;
+        var picked = new List<string>();
+        list.Picked += picked.Add;
+
+        // A click in the open list: the choice is told without a key being pressed.
+        list.SelectedIndex = 1;
+        typeof(ComboBox).GetMethod("OnSelectionChangeCommitted", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(list, [EventArgs.Empty]);
+        Assert.Equal(["b"], picked);
+    });
+
     [Fact]
     public void TheKeyboardIsNotLostWhenTheNoticeThatHadItGoes() => AppShellTests.OnUiThread(() => {
         var (folder, gate, context) = Setup();
