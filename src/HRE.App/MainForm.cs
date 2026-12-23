@@ -133,9 +133,13 @@ public sealed partial class MainForm : ThemedForm {
     /// open. So it does when the open ROM has changes and the user chooses to go back to them.
     /// </summary>
     public void OpenRom(string path) {
+        // The file that is open, asked for again: its changes are saved or given up before the file
+        // is read, or what is read would be the file without them, and a later save would lose them.
+        var left = IsOpenFile(path);
+        if (left && !LeaveRom()) return;
         switch (RomSession.Open(path, packs)) {
             case OpenResult.Opened opened:
-                if (!LeaveRom()) break;
+                if (!left && !LeaveRom()) break;
                 DropTune();
                 Session = opened.Session;
                 // What a page says of a table follows the table as it is changed; so do the commands that undo and save.
@@ -171,7 +175,7 @@ public sealed partial class MainForm : ThemedForm {
     public void OpenTune(string path) {
         // The tune that is open, asked for again: its changes are saved or given up before the file
         // is read, or what is read would be the file without them, and a later save would lose them.
-        var left = IsOpenTune(path);
+        var left = IsOpenFile(path);
         if (left && !LeaveRom()) return;
         switch (TuneSession.Open(path, tunes, settings)) {
             case TuneOpenResult.Opened opened:
@@ -766,9 +770,9 @@ public sealed partial class MainForm : ThemedForm {
         };
     }
 
-    /// <summary>Whether the file is that of the open tune: the same full path, capitals aside.</summary>
-    private bool IsOpenTune(string path) {
-        if (CurrentTune?.Path is not { } open) return false;
+    /// <summary>Whether the file is that of the open ROM or tune: the same full path, capitals aside.</summary>
+    private bool IsOpenFile(string path) {
+        if (SaveTarget is not { } open) return false;
         try {
             return string.Equals(Path.GetFullPath(path), Path.GetFullPath(open), StringComparison.OrdinalIgnoreCase);
         } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) {

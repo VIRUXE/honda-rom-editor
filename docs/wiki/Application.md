@@ -33,7 +33,7 @@ A file that is not opened leaves the window as it was and is explained above the
 | It is far larger than a ROM | "... is too large to be a ROM". Such a file is not read at all |
 | The right size, but no known ROM | "This version does not know the ROM in ...", with a link to the list of ROMs that open. The file's SHA-256 is in the technical details, for a report |
 
-Opening never changes the file. When the ROM that is open has changes that are not saved, the program first asks what to do with them (see [Saving](#saving)); a file that would not open anyway is explained without that question.
+Opening never changes the file. When the ROM that is open has changes that are not saved, the program first asks what to do with them (see [Saving](#saving)); a file that would not open anyway is explained without that question. Opening the ROM that is already open asks the same, and when the changes are saved, the file is read after they are written: the window shows the ROM with them.
 
 ## The list
 

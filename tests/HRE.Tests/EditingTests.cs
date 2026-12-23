@@ -301,6 +301,69 @@ public class EditingTests {
     }));
 
     [Fact]
+    public void OpeningTheOpenRomAgainSavesItsChangesBeforeTheFileIsRead() => OnUiThread(() => WithMiniFile((folder, path) => {
+        var settings = new AppSettings();
+        using var form = new MainForm(Packs, [], settings);
+        _ = form.Handle;
+        var asked = new List<string>();
+        var answer = ChangesAnswer.Save;
+        form.AskAboutChanges = name => {
+            asked.Add(name);
+            return answer;
+        };
+        void Change(int steps) {
+            Assert.True(form.SelectParam("Fuel Map"));
+            var grid = form.Page.Grid!;
+            grid.ClearSelection();
+            grid[0, 0].Selected = true;
+            grid.Nudge(steps);
+        }
+        void Saved(byte value) {
+            Assert.Equal(value, File.ReadAllBytes(path)[0x100]);
+            Assert.Equal(value, form.Session!.Image[0x100]);
+            Assert.False(form.Session.Document.IsDirty);
+            Assert.Equal("mini.bin - Honda ROM Editor", form.Text);
+        }
+        form.OpenRom(path);
+        var first = form.Session!.Image[0x100];
+
+        // Each way of opening a file, asked for the one that is open, and saved: what is read is the file with the change.
+        Change(1);
+        form.OpenFile(path);
+        Saved((byte)(first + 1));
+
+        Change(1);
+        Item(form, "&Recent files").DropDownItems.OfType<ToolStripMenuItem>().Single().PerformClick();
+        Saved((byte)(first + 2));
+
+        Change(1);
+        var data = new DataObject(DataFormats.FileDrop, new[] { path });
+        typeof(Form).GetMethod("OnDragDrop", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(form, [new DragEventArgs(data, 0, 0, 0, DragDropEffects.Copy, DragDropEffects.Copy)]);
+        Saved((byte)(first + 3));
+        Assert.Equal(["mini.bin", "mini.bin", "mini.bin"], asked);
+
+        // A change after that, saved, keeps the one before it.
+        Change(1);
+        Assert.True(form.Save());
+        Assert.Equal((byte)(first + 4), File.ReadAllBytes(path)[0x100]);
+
+        // Going back to the changes, the path written in other capitals: the ROM stays as it was, with its change, and the file is not written.
+        var session = form.Session;
+        Change(1);
+        answer = ChangesAnswer.Cancel;
+        form.OpenFile(path.ToUpperInvariant());
+        Assert.Equal(4, asked.Count);
+        Assert.Same(session, form.Session);
+        Assert.True(session!.Document.IsDirty);
+        Assert.Equal((byte)(first + 5), session.Image[0x100]);
+        Assert.Equal((byte)(first + 4), File.ReadAllBytes(path)[0x100]);
+    }));
+
+    private static ToolStripMenuItem Item(MainForm form, string text) =>
+        form.MainMenuStrip!.Items.Cast<ToolStripMenuItem>().SelectMany(t => t.DropDownItems.OfType<ToolStripMenuItem>()).Single(i => i.Text == text);
+
+    [Fact]
     public void TheQuestionOffersSavingFirstAndGoingBackOnEsc() => OnUiThread(() => {
         using var font = new Font(SystemFonts.MessageBoxFont!.FontFamily, 9f);
         using var ask = new ChangesForm("mini.bin", font);
