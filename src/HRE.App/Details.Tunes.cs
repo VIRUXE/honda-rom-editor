@@ -68,7 +68,7 @@ public static partial class Details {
 
         if (!s.CanBuild) {
             blocks.Add(new PageBlock.Notice(Severity.Problem, "The ROM of this tune cannot be built on this computer",
-                "Honda ROM Editor needs the program rasm66k to build it, and did not find it. Put rasm66k.exe in the folder of Honda ROM Editor, then open the tune again."));
+                "Honda ROM Editor needs the program rasm66k to build it, and did not find it. Put rasm66k.exe in the folder of Honda ROM Editor, then start Honda ROM Editor again."));
             blocks.Add(new PageBlock.Paragraph("Until then the tune is shown as it is written, and cannot be changed."));
             blocks.Add(new PageBlock.Section("Where rasm66k was looked for", [.. s.Context.AssemblerPlaces.Select(p => new DetailRow("", p))], Technical: true));
         }

@@ -303,7 +303,7 @@ public sealed partial class TuneDetailsTests : IDisposable {
         var page = Details.Tune(session);
         var blocks = page.Blocks;
         Assert.Equal(new PageBlock.Notice(Severity.Problem, "The ROM of this tune cannot be built on this computer",
-            "Honda ROM Editor needs the program rasm66k to build it, and did not find it. Put rasm66k.exe in the folder of Honda ROM Editor, then open the tune again."), blocks[0]);
+            "Honda ROM Editor needs the program rasm66k to build it, and did not find it. Put rasm66k.exe in the folder of Honda ROM Editor, then start Honda ROM Editor again."), blocks[0]);
         Assert.Equal(new PageBlock.Paragraph("Until then the tune is shown as it is written, and cannot be changed."), blocks[1]);
         var places = Assert.IsType<PageBlock.Section>(blocks[2]);
         Assert.Equal(("Where rasm66k was looked for", true), (places.Heading, places.Technical));

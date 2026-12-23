@@ -122,7 +122,7 @@ Until a ROM is built, the first page says "Fits" in neutral words, with a plain 
 
 ### When rasm66k is missing
 
-`rasm66k.exe` is put beside the application when the editor is built. The editor looks for it first where the environment variable `HRE_RASM66K` says, then in the folder of Honda ROM Editor, then in each folder of the `PATH`. In the rare case that it is found in none of them, a tune opens, but its ROM cannot be built: the first page says so and where the editor looked (in the technical details), the tune is shown as it is written, and it cannot be changed or exported. **File > New tune** is not offered then, and its description says why. Put `rasm66k.exe` back in the folder of Honda ROM Editor and open the tune again.
+`rasm66k.exe` is put beside the application when the editor is built. The editor looks for it first where the environment variable `HRE_RASM66K` says, then in the folder of Honda ROM Editor, then in each folder of the `PATH`. In the rare case that it is found in none of them, a tune opens, but its ROM cannot be built: the first page says so and where the editor looked (in the technical details), the tune is shown as it is written, and it cannot be changed or exported. **File > New tune** is not offered then, and its description says why. Put `rasm66k.exe` back in the folder of Honda ROM Editor and start the editor again: it looks for the file when it starts.
 
 
 ## Not in yet
