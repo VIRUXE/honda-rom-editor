@@ -51,6 +51,22 @@ open = [
     "A P72 for an automatic gearbox was not studied. Two outputs a P28 switches for an automatic gearbox are used differently by this build, so do not use it with an automatic gearbox.",
 ]
 
+# The kinds of ROM whose tables mean the same as this program's, by the id of their definition
+# pack. Only a ROM of one of these kinds can be made into a tune. An entry says that someone
+# checked it: in a ROM of that kind, a table of the same name as one in definitions.toml holds
+# numbers that mean the same to the engine. Equal names and scales do not show that; a fuel
+# figure has no unit, and only a measurement tells what injector time it gives.
+#
+# obd1-p30: the early factory program. P28-230 is one of its ROMs.
+[[imports]]
+pack = "obd1-p30"
+
+# obd1-p28: the later factory program. Its fingerprint holds the same engine speed and load
+# codes, its ignition cells are the same quarter degrees, and its fuel figure gives the same
+# injector time, measured on the emulator (docs/research/Injector-time.md).
+[[imports]]
+pack = "obd1-p28"
+
 [[features]]
 key = "FEATURE_DTC_FREEZE_FRAME"
 label = "Snapshot of the readings at the first trouble code"

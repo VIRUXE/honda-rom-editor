@@ -41,6 +41,56 @@ public class ShippedBaseTests {
     }
 
     [Fact]
+    public void TheP28BaseTakesTablesFromTheTwoFactoryPrograms() {
+        var (bases, _) = RomBases.LoadDirectory(Bases);
+        Assert.Equal(["obd1-p30", "obd1-p28"], bases.Single(b => b.Id == "p28-230").Manifest.Imports);
+    }
+
+    [Fact]
+    public void EveryKindOfRomAShippedBaseTakesTablesFromIsAShippedPack() {
+        var (bases, _) = RomBases.LoadDirectory(Bases);
+        var packs = ShippedPackTests.Packs();
+        foreach (var shipped in bases) {
+            Assert.All(shipped.Manifest.Imports, id => {
+                var pack = Assert.Single(packs, p => p.Id == id);
+                Assert.Equal(shipped.Manifest.RomSize, pack.RomSize);
+            });
+        }
+    }
+
+    /// <summary>
+    /// A table of a ROM and a table of the program are paired by name, so in a kind of ROM a program
+    /// takes tables from, a name both have is the same thing kept the same way: the same kind and
+    /// size, the same unit, scale and cam, the same form of its steps and multipliers.
+    /// </summary>
+    [Fact]
+    public void ANameAProgramSharesWithAKindOfRomItTakesTablesFromIsTheSameThing() {
+        var (bases, _) = RomBases.LoadDirectory(Bases);
+        var packs = ShippedPackTests.Packs();
+        foreach (var shipped in bases) {
+            var mine = shipped.Definitions.Params;
+            foreach (var pack in shipped.Manifest.Imports.Select(id => packs.Single(p => p.Id == id))) {
+                var shared = mine.Where(m => pack.Params.Any(t => t.Name == m.Name)).ToList();
+                Assert.NotEmpty(shared);
+                Assert.All(shared, m => {
+                    var t = Assert.Single(pack.Params, t => t.Name == m.Name);
+                    Assert.Equal((t.Kind, t.Rows, t.Cols, t.Unit, t.Scale, t.Bias, t.Vtec, t.Cell, t.Conversion), (m.Kind, m.Rows, m.Cols, m.Unit, m.Scale, m.Bias, m.Vtec, m.Cell, m.Conversion));
+                    Assert.Equal(t.Multiplier?.Kind, m.Multiplier?.Kind);
+                    Assert.Equal(Form(t.RowAxis), Form(m.RowAxis));
+                    Assert.Equal(Form(t.ColAxis), Form(m.ColAxis));
+                });
+            }
+        }
+
+        static (string Label, AxisEncoding? Encoding, float Scale, float Bias) Form(AxisSpec? axis) => axis switch {
+            AxisSpec.AtSymbol s => (s.Label, s.Encoding, s.Scale, s.Bias),
+            AxisSpec.AtAddress a => (a.Label, a.Encoding, a.Scale, a.Bias),
+            AxisSpec.Fixed f => (f.Label, null, 1f, 0f),
+            _ => ("", null, 1f, 0f),
+        };
+    }
+
+    [Fact]
     public void ABaseIsFoundByItsIdAndByNothingElse() {
         var (bases, _) = RomBases.LoadDirectory(Bases);
         Assert.Equal("p28-230", RomBases.Find(bases, "p28-230")?.Id);

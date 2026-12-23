@@ -301,6 +301,31 @@ public class ProjectTests {
         Assert.Contains(named, error.Message);
     }
 
+    [Fact]
+    public void AManifestNamesTheKindsOfRomItTakesTablesFrom() {
+        var m = ProjectManifest.Parse(BareManifest + "[[imports]]\npack = \"obd1-p30\"\n[[imports]]\npack = \"obd1-p28\"\n");
+        Assert.Equal(["obd1-p30", "obd1-p28"], m.Imports);
+    }
+
+    [Fact]
+    public void AManifestWithoutImportsTakesNone() => Assert.Empty(ProjectManifest.Parse(BareManifest).Imports);
+
+    [Fact]
+    public void AKindOfRomNamedTwiceIsRefused() {
+        var error = Assert.Throws<HreFormatException>(() => ProjectManifest.Parse(BareManifest + "[[imports]]\npack = \"a\"\n[[imports]]\npack = \"a\"\n"));
+        Assert.Equal("the kind of ROM a is named twice under [[imports]]", error.Message);
+    }
+
+    [Theory]
+    [InlineData("[[imports]]\n", "pack")]
+    [InlineData("[[imports]]\npack = \"\"\n", "pack")]
+    [InlineData("[[imports]]\npack = 3\n", "pack")]
+    [InlineData("[[imports]]\npack = \"a\"\nscale = 2\n", "scale")]
+    public void AnImportWithoutAPackOrWithAnotherKeyIsRefused(string tail, string named) {
+        var error = Assert.Throws<HreFormatException>(() => ProjectManifest.Parse(BareManifest + tail));
+        Assert.Contains(named, error.Message);
+    }
+
     [Theory]
     [InlineData("P28")]
     [InlineData("p 28")]
