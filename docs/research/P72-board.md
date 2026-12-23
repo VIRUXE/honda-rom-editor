@@ -30,6 +30,8 @@ The P72 programs are of another program type than P28-230 ([OBD1 firmware types]
 | The crank phase output on `P4.0` | `06DBh` | `06EEh` |
 | The writers of port B bits 0, 1, 2, 3, 4, 6 and 7 and of port C bits 0 to 5 | one for one, for example bit 1 at `5FC3h`, bit 2 at `443Bh` and `4462h` | bit 1 at `4393h`, bit 2 at `44A3h` and `44C0h` |
 
+Both programs keep the inverted port A in `210h` and the inverted switch buffer in `211h`, and test the same bits of them. Counted in the listings, bits 3, 5 and 7 of `210h` and bits 0, 1 and 2 of `211h` are tested equally often in both (4, 2, 7, 6, 3 and 6 times). Bit 4 of `211h` is tested 7 times in P28-230 and 3 times in 273, bit 5 14 and 9 times, and bits 6 and 7, the two gear inputs of an automatic gearbox, 7 and 3 times in P28-230 and never in 273: the 273 program has no code for an automatic gearbox on these inputs.
+
 The option bytes of 273 (`5465h` on) say the same about the board as those of P28-230 (`6000h` on) with one exception: knock control is on in 273 (`5467h = FFh`) and off in P28-230 (`6002h = 00h`). The barometric sensor is read, the check of the transition input is made, and the board markings are read the P28 way (`5475h = FFh`, as `600Bh`).
 
 ## What differs
@@ -130,7 +132,7 @@ The automatic gearbox's use of port B bit 5 (`446Bh` to `448Dh`) is no longer re
 | Knock control | 273 has it on. Its thresholds and tables are in the P72 program type, at other places and partly in another form; the base holds the P28-230 code with knock control off and no calibration for a B18C1. The knock sensor is not listened to. |
 | The 269 program's wiring | That program puts the intake runner valve on `P4.3`, reads the board markings the other way (`5475h = 00h`) and does not read a barometric sensor (`5469h = 00h`). On a box of that kind this build leaves `P4.3` low, so the valve never moves, and switches port B bit 5, which is something else there. |
 | Port C bit 6 | Written with its start value; see above. |
-| An automatic gearbox | The P72 programs read here are not marked in the archive as manual or automatic, and the automatic paths were not compared. The build takes away the two things the P28-230 program does for an automatic gearbox on these pins (the pulses on `P4.3` and its use of port B bit 5), so it is not for an automatic gearbox. |
+| An automatic gearbox | The 273 program never tests the gear inputs of an automatic gearbox, and the automatic paths of the P28-230 program have no counterpart to compare with. The build takes away the two things the P28-230 program does for an automatic gearbox on these pins (the pulses on `P4.3` and its use of port B bit 5), so it is not for an automatic gearbox. |
 | How the engine is run | Fuel, ignition, idle and VTEC logic are the P28-230 program's. A tune on this base is a tune on the P28-230 program. |
 
 ## Open questions
