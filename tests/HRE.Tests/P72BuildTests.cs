@@ -8,7 +8,11 @@ public sealed class P72BuildTests {
     private const string Ecu = "p72";
 
     /// <summary>Every place where the P72 build differs from the P28 build.</summary>
-    internal static readonly IReadOnlyList<P07BuildTests.Place> Places = [];
+    internal static readonly IReadOnlyList<P07BuildTests.Place> Places = [
+        new(0x2303, 0x2303, "P4SF"),
+        new(0x3871, 0x3871, "P4SF self-test"),
+        new(0x0338, 0x033A, "P4.3"),
+    ];
 
     [AssemblerFact]
     public async Task ThePlacesAreSane() {
@@ -31,4 +35,34 @@ public sealed class P72BuildTests {
     [AssemblerFact]
     public Task TheP72BuildStillAssemblesWithEveryOptionAndWithEveryFeatureOff() =>
         EcuBuilds.StillDiffersOnlyAtThePlacesWithTheOtherOptions(Places, Ecu);
+
+    private static string Instruction(HRE.Core.RomImage image, int address) => P07BuildTests.Instruction(image, address);
+
+    [AssemblerFact]
+    public async Task P4TwoAndP4ThreeArePlainPortPins() {
+        var (p28, p72, _) = await EcuBuilds.Both(Ecu);
+        Assert.Equal("MOVB off(P4SF), #0f0h", Instruction(p72, 0x2300), ignoreCase: true);
+        Assert.Equal("CMPB P4SF, #0f0h", Instruction(p72, 0x386E), ignoreCase: true);
+        Assert.Equal("MOVB off(P4SF), #0fch", Instruction(p28, 0x2300), ignoreCase: true);
+        Assert.Equal("CMPB P4SF, #0f4h", Instruction(p28, 0x386E), ignoreCase: true);
+        // The start values and directions of the port are those of the P28: Honda's P72 program has the same.
+        Assert.Equal("MOVB off(P4), #0f7h", Instruction(p72, 0x22E5), ignoreCase: true);
+        Assert.Equal("MOVB off(P4IO), #00dh", Instruction(p72, 0x22FC), ignoreCase: true);
+        // Clearing bit 3 after the power-on check changes nothing any more, and stays.
+        Assert.Equal("RB off(P4SF).3", Instruction(p72, 0x2351), ignoreCase: true);
+    }
+
+    [AssemblerFact]
+    public async Task ThePwmInterruptLeavesP4ThreeAlone() {
+        var (p28, p72, _) = await EcuBuilds.Both(Ecu);
+        foreach (var at in new[] { 0x0338, 0x0339, 0x033A }) Assert.Equal("NOP", Instruction(p72, at), ignoreCase: true);
+        Assert.Equal("CMPB A, r1", Instruction(p72, 0x0337), ignoreCase: true);
+        Assert.Equal("CMPB A, #000h", Instruction(p72, 0x033B), ignoreCase: true);
+        Assert.Equal("MB P4.3, C", Instruction(p28, 0x0338), ignoreCase: true);
+        // Nothing in the P72 image writes P4.3 or P4.2 after the start values.
+        var writes = P07BuildTests.Instructions(p72, 0, p72.Length - 1)
+            .Where(i => i.Key != 0x22E5 && System.Text.RegularExpressions.Regex.IsMatch(i.Value, @"^(?:(?:SB|RB) (?:off\()?P4\)?\.[23]|MB (?:off\()?P4\)?\.[23], C)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            .ToList();
+        Assert.True(writes.Count == 0, $"the P72 image writes P4.2 or P4.3 at 0x{writes.FirstOrDefault().Key:X4}");
+    }
 }

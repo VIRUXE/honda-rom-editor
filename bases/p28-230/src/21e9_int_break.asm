@@ -156,7 +156,12 @@ label_2292:     CLRB    off(PRPHF)             ; 2292 0 080 ??? C41215
                 MOVB    off(P4IO), #00dh       ; 22FC 1 080 ??? C42D980D
                 ENDIF
                 ASSERT  $ == 02300h, "P4IO patch size changed"
+                IF ECU_P72
+                MOVB    off(P4SF), #0f0h       ; P4.2 and P4.3 are plain port pins in Honda's P72 program
+                ELSE
                 MOVB    off(P4SF), #0fch       ; 2300 1 080 ??? C42E98FC
+                ENDIF
+                ASSERT  $ == 02304h, "P4SF patch size changed"
                 SB      off(TCON0).4           ; 2304 1 080 ??? C4401C
                 SB      off(TCON1).4           ; 2307 1 080 ??? C4411C
                 SB      off(TCON2).4           ; 230A 1 080 ??? C4421C
