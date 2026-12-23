@@ -70,6 +70,8 @@ The ECU files that ship are `p28`, `p07-lean`, `p30` and `p72`. None is marked a
 
 A program lists in the `project.toml` of its folder in `bases/` which ECUs its ROM can be built for, one `[[ecus]]` entry each: the ECU's `id`, the `value` the source uses for it, and the points still `open`. The first entry is the ECU the program was written for. `p28-230` lists `p28`, `p07-lean`, `p30` and `p72`.
 
+A program also names there the kinds of ROM a tune can be made from, one `[[imports]]` entry each with the `pack`, the id of the description of that kind of ROM (see [[Definition packs]]). An entry says that a table of that name means the same in that kind of ROM as in the program; each is checked against ROM files before it is added. `p28-230` names `obd1-p30` and `obd1-p28`, the two factory programs. See [Making a tune from a ROM](#making-a-tune-from-a-rom).
+
 ## Does a tune fit an ECU
 
 For every pair of a program and an ECU the library gives one of three answers:
@@ -93,6 +95,39 @@ The editor builds the ROM of a tune for a chosen ECU. It builds the ROM from the
 - **File > Open...** (Ctrl+O) opens a `.hre` file as it opens a ROM. So does dropping the file anywhere on the window, choosing it under **File > Recent files**, or giving it on the command line.
 - **File > New tune** (Ctrl+N), or the button **Start a new tune** on the start page, starts a tune on the program that comes with the editor. It has no file until it is saved.
 - Opening a tune never changes it. Opening the tune that is already open asks first what to do with the changes not saved, like opening any other file.
+
+### Making a tune from a ROM
+
+A ROM file (`.bin`) that is open can be made into a tune: **File > Make a tune from this ROM** (Ctrl+Shift+T), or the button of that name on the ROM's first page. The command makes nothing yet. It adds **Tune from this ROM** to the list, and that page says what carries over to a tune and what does not, with the reason. The ROM file is never changed.
+
+![The page "A tune from b16a.bin": 4 of 30 tables and settings carry over; two warnings, that 17 tables and settings more differ from the program and that 1,594 bytes of the ROM differ from the program outside its tables; the buttons Start the tune and Back to the ROM; then the tables carried over, each with how many of its values and steps differ from the program's, and the tables not in the program yet](https://raw.githubusercontent.com/VIRUXE/honda-rom-editor/main/docs/assets/tune-from-rom.png)
+
+What is carried over:
+
+- A table or setting that the ROM and the program both have under the same name, and that both keep in the same way: the same size, the same kind of number, the same steps kept in the same form. Its numbers are copied as the ROM holds them, and so are its steps. Nothing is converted, stretched to another size or rounded.
+- The notes of the ROM.
+
+What is not, and what the page says about it:
+
+| Case | What the page says |
+|---|---|
+| The table has another size, another kind of number, or steps counted in another way | It is listed under **Not carried over** with the reason in a sentence, for instance "It has 20 rows by 10 columns in this ROM and 17 by 15 in the program. A table is not stretched to another size: its numbers would no longer be the ones in the ROM." |
+| A value the program does not allow, or one it does not let be changed | The same, with both values |
+| Two tables that share their steps in the program, with different steps in the ROM | Both are left, and each names the other |
+| The program has no table or setting of that name yet | It is listed by group. In the tune it stays as the program has it |
+| The program has a table this kind of ROM lacks | Listed under **Left as the program has them** |
+| Add-ons that are on in the ROM, features, the ECU | Under **Also**: add-ons are not carried over; features start as the program comes; the ECU is picked once the tune is open |
+
+The page also compares the ROM as a whole with the program:
+
+- A ROM of the same kind as the program (today the earlier factory program, `obd1-p30`): when the tune would build that very ROM, byte for byte, the page says so. When not, it says how many more tables and settings differ from the program without being carried over, and how many bytes differ outside every table the editor knows. Those bytes are not carried over. They may be tables the editor does not know yet, or the program of that ROM differs. In the factory ROMs of other engines this is well over a thousand bytes: such a tune has the four maps of that ROM and everything else of the P28-230 program.
+- A ROM of another kind (`obd1-p28`, the later factory program): the page says that the ROM runs another program, and that everything but the tables carried over is as the P28-230 program has it.
+
+Today the P28-230 program has the two fuel maps and the two ignition maps, with their steps and the fuel multipliers of each column, so these four are what carries over. Read the page before going on: a tune made this way is a start for an engine, not a copy of the ROM.
+
+**Start the tune** leaves the ROM as closing it does (changes to the ROM that are not saved are asked about first; they are in the tune all the same, because it is made from the ROM as it is on screen) and opens a new tune with the values carried over. It is not saved yet: the title says so, a notice above its first page says what it was made from, and **Save** offers the name of the ROM with `.hre`. **Back to the ROM** goes back to the ROM's first page; the entry stays in the list while the ROM is open.
+
+When the command is not offered, the File menu and the ROM's first page say why: the kind of ROM is not one the program names yet (every ROM made by another tuning program, today); the file fits more than one kind of ROM equally well; or `rasm66k` was not found.
 
 ### The bar under the menu
 
@@ -127,7 +162,8 @@ Until a ROM is built, the first page says "Fits" in neutral words, with a plain 
 
 ## Not in yet
 
-- Importing an existing `.bin` into a tune.
+- Making a tune from a ROM made by another tuning program, and carrying over a table of another size or with other steps. Nothing is converted today.
+- More tables in the P28-230 program than its four maps, so that more of a ROM carries over.
 - A run of the P07 / P1G, the P30 and the P72 build on a real engine computer. Until then their open points stay open.
 - Knock control for the P30 and the P72, a P30 for Europe or the USA, and a P72 with the intake runner valve on its other output.
 - Builds of more programs and for more ECUs than `p28-230` for these four.

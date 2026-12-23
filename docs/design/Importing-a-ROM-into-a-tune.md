@@ -224,7 +224,7 @@ listed are carried over, and that what else that program does differently is not
 
 ### What the tuner sees
 
-**The command.** While a ROM is open: **File > Make a tune from this ROM** (Ctrl+Shift+N), and
+**The command.** While a ROM is open: **File > Make a tune from this ROM** (Ctrl+Shift+T), and
 a button of the same name on the ROM's first page, under a heading "A tune from this ROM" with
 a sentence on what a tune is. When it cannot be done, the same place says why instead of
 offering the button: this kind of ROM cannot be made into a tune yet; the ROM fits more than

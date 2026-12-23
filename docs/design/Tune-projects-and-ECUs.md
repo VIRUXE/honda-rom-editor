@@ -29,7 +29,7 @@ those boxes. The P07 / P1G is the first case, not the whole feature.
 
 - Changing a ROM made by another program so that it runs in another ECU. That is what hts2p07
   does for one firmware; this editor builds its own program for the ECU instead.
-- Importing an existing `.bin` into a tune. It is the next piece and gets its own design.
+- Importing an existing `.bin` into a tune. It is the next piece and gets its own design: [Importing a ROM into a tune](Importing-a-ROM-into-a-tune.md).
 - Lean-burn control. It needs the second processor and its sensor, and is not part of the base
   program.
 - Moving wires between pins by choice (issues 140 and 103).
