@@ -44,7 +44,11 @@ open = [
 id = "p72"
 value = 3
 open = [
-    "This build does not change anything for this board yet.",
+    "This build has never been run on a real engine computer. It was checked by reading Honda's programs and on an emulator of a P28 board, so try it on a bench before a car.",
+    "The knock sensor is not listened to. The factory P72 program takes ignition timing back when the engine knocks; this program never does, so keep the ignition tables safe for the fuel in the tank.",
+    "The intake runner valve is switched on the output the factory program numbered 273 uses. Another factory P72 program (269) uses a different output; which boxes that is was not found out. On such a box the valve stays in its rest position and something else is switched at 5750 rpm. Check on a bench that the valve output switches near 5750 rpm before driving.",
+    "Only part of the factory P72 program was compared with this one: every place where it reaches the board's pins, but not every sensor input behind the analog switches. If a reading is wrong on this board, this is the likely reason.",
+    "A P72 for an automatic gearbox was not studied.",
 ]
 
 [[features]]

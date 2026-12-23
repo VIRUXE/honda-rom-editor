@@ -1,5 +1,14 @@
 id = "p72"
 name = "P72"
-doc = "The code on the case label reads 37820-P72."
+doc = "The code on the case label reads 37820-P72. The build is made for the P72 of the Integra GS-R (B18C1) whose factory program is number 273. It has a knock sensor, which this program does not use, and an intake runner valve, which it switches as that factory program does."
 tested = false
-differs = ["Has a knock sensor and intake runner control, which this program does not drive yet."]
+notices = [
+    "The knock sensor is not used. Knock control is off in this program and the editor offers no switch for it.",
+    "The intake runner valve opens at 5750 rpm and closes below about 5440 rpm. The editor has no setting for these speeds.",
+    "Some P72 boxes have the intake runner valve on another output (those whose factory program is number 269). This build does not move the valve on them.",
+]
+differs = [
+    "Two pins of the main processor that a P28 uses as PWM outputs are plain outputs, and the check at power-on does not wait for them.",
+    "The intake runner valve is switched by engine speed on an output a P28 uses for an automatic gearbox.",
+    "The knock sensor is used by the factory program, which this program does not do.",
+]

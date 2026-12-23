@@ -17,6 +17,9 @@ public sealed class P72BuildTests {
         new(0x789A, 0x78AB, "P72 routines"),
     ];
 
+    [Fact]
+    public void TheOpenPointsAreListed() => EcuBuilds.OpenPointsAreListed(Ecu, 5);
+
     [AssemblerFact]
     public async Task ThePlacesAreSane() {
         var (p28, _, _) = await EcuBuilds.Both(Ecu);
