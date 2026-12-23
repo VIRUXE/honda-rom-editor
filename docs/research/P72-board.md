@@ -130,7 +130,7 @@ The automatic gearbox's use of port B bit 5 (`446Bh` to `448Dh`) is no longer re
 | Knock control | 273 has it on. Its thresholds and tables are in the P72 program type, at other places and partly in another form; the base holds the P28-230 code with knock control off and no calibration for a B18C1. The knock sensor is not listened to. |
 | The 269 program's wiring | That program puts the intake runner valve on `P4.3`, reads the board markings the other way (`5475h = 00h`) and does not read a barometric sensor (`5469h = 00h`). On a box of that kind this build leaves `P4.3` low, so the valve never moves, and switches port B bit 5, which is something else there. |
 | Port C bit 6 | Written with its start value; see above. |
-| An automatic gearbox | The P72 programs read here are not marked in the archive as manual or automatic, and the automatic paths were not compared. |
+| An automatic gearbox | The P72 programs read here are not marked in the archive as manual or automatic, and the automatic paths were not compared. The build takes away the two things the P28-230 program does for an automatic gearbox on these pins (the pulses on `P4.3` and its use of port B bit 5), so it is not for an automatic gearbox. |
 | How the engine is run | Fuel, ignition, idle and VTEC logic are the P28-230 program's. A tune on this base is a tune on the P28-230 program. |
 
 ## Open questions
