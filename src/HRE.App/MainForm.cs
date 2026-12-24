@@ -1101,6 +1101,8 @@ public sealed partial class MainForm : ThemedForm {
         tune.BuildingChanged -= OnTuneBuilding;
         tune.EcuChanged -= OnTuneEcu;
         CurrentTune = null;
+        // An ECU the keys were on in the closed list was for this tune, and is not picked for the next.
+        ecuSelector.DropPick();
         pickToTell = false;
         exportedNotice = null;
         tune.Dispose();

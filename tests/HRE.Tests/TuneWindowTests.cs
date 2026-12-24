@@ -1301,7 +1301,94 @@ public sealed class TuneWindowTests : IDisposable {
     });
 
     [Fact]
-    public void TheKeyboardIsNotLostWhenTheNoticeThatHadItGoes() => AppShellTests.OnUiThread(() => {
+    public void AnEcuTheKeysWereOnIsNotPickedForTheNextTune() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        var settings = new AppSettings { LastEcu = "a" };
+        using var form = Window(context, settings);
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "first.hre", Plain));
+        Built(form);
+        var list = form.EcuList;
+        list.SettleTime = TimeSpan.FromMilliseconds(300);
+        var picked = new List<string>();
+        list.Picked += picked.Add;
+        list.Select();
+        Settle();
+
+        // Down in the closed list, then another tune before the keys have rested.
+        KeyInList(list, Keys.Down);
+        Assert.Equal("b", list.SelectedId);
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "second.hre", Plain));
+        Assert.Equal("a", list.SelectedId);
+        Thread.Sleep(450);
+        Settle();
+        Assert.Empty(picked);
+        Assert.Equal("a", form.CurrentTune!.EcuId);
+        Assert.Equal("a", settings.LastEcu);
+
+        // Closing the tune drops it too: nothing is picked once the next one is open.
+        Built(form);
+        list.Select();
+        Settle();
+        KeyInList(list, Keys.Down);
+        Assert.True(form.CloseRom());
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "third.hre", Plain));
+        Thread.Sleep(450);
+        Settle();
+        Assert.Empty(picked);
+        Assert.Equal("a", form.CurrentTune!.EcuId);
+    });
+
+    [Fact]
+    public void OpeningTheListDropsTheEcuTheKeysWereOn() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var list = form.EcuList;
+        list.SettleTime = TimeSpan.FromMilliseconds(300);
+        var picked = new List<string>();
+        list.Picked += picked.Add;
+        list.Select();
+        Settle();
+
+        KeyInList(list, Keys.Down);
+        // The list opens, as Alt+Down opens it: the user is choosing there now.
+        typeof(ComboBox).GetMethod("OnDropDown", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(list, [EventArgs.Empty]);
+        Thread.Sleep(450);
+        Settle();
+        Assert.Empty(picked);
+        Assert.Equal("a", form.CurrentTune!.EcuId);
+    });
+
+    [Fact]
+    public void ALetterInTheClosedListStepsAsAnArrowKeyDoes() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var list = form.EcuList;
+        list.SettleTime = TimeSpan.FromMilliseconds(300);
+        var picked = new List<string>();
+        list.Picked += picked.Add;
+        list.Select();
+        Settle();
+
+        // Every ECU's name starts with "Board": each B steps to the next, as Windows gives letters, as characters.
+        var wndProc = typeof(Control).GetMethod("WndProc", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        wndProc.Invoke(list, [Message.Create(list.Handle, 0x0102, 'B', 0)]);
+        Assert.Equal("b", list.SelectedId);
+        wndProc.Invoke(list, [Message.Create(list.Handle, 0x0102, 'B', 0)]);
+        Assert.Equal("c", list.SelectedId);
+        Assert.Empty(picked);
+        PumpUntil(() => picked.Count > 0);
+        Assert.Equal(["c"], picked);
+    });
+
+    [Fact]
+    public void TheKeyboardIsNotLostWhenTheNoticeThatHadItGoes()=> AppShellTests.OnUiThread(() => {
         var (folder, gate, context) = Setup();
         using var form = Window(context, new AppSettings { LastEcu = "a" });
         form.Show();

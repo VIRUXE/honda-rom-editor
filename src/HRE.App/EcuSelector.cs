@@ -26,7 +26,7 @@ public sealed class EcuSelector : ComboBox {
     /// <summary>The width that holds the widest ECU; 0 until there are ECUs to measure.</summary>
     private int fitted;
 
-    /// <summary>Whether a key pressed while the list is closed is being handled: what it changes is a step through the list, not yet a pick.</summary>
+    /// <summary>Whether a key or a letter pressed while the list is closed is being handled: what it changes is a step through the list, not yet a pick.</summary>
     private bool keying;
 
     /// <summary>Raises <see cref="Picked"/> for the ECU the keys stopped on, once they have stopped for <see cref="SettleTime"/>.</summary>
@@ -72,12 +72,14 @@ public sealed class EcuSelector : ComboBox {
     /// Shows these ECUs, with the one of <paramref name="selectedId"/> picked, without raising
     /// <see cref="Picked"/>. The same list given again keeps its items. While the list is open, or the
     /// keys are going through it closed, the user is looking through it: the ECU is shown as picked
-    /// once it closes, or once the ECU the keys stopped on is picked.
+    /// once it closes, or once the ECU the keys stopped on is picked. Another list is that of another
+    /// tune: an ECU the keys were on in the list before is not picked.
     /// </summary>
     public void SetChoices(IReadOnlyList<EcuChoice> choices, string selectedId) {
         ArgumentNullException.ThrowIfNull(choices);
         wanted = selectedId;
         if (!ReferenceEquals(choices, this.choices)) {
+            settle.Stop();
             this.choices = choices;
             BeginUpdate();
             try {
@@ -90,6 +92,16 @@ public sealed class EcuSelector : ComboBox {
             FitHeight();
         }
         if (!DroppedDown && !settle.Enabled) ShowWanted();
+    }
+
+    /// <summary>
+    /// Forgets the ECU the keys were on in the closed list and had not rested on long enough to be
+    /// picked: the tune it was for is no longer open.
+    /// </summary>
+    public void DropPick() {
+        if (!settle.Enabled) return;
+        settle.Stop();
+        if (!DroppedDown) ShowWanted();
     }
 
     /// <summary>Takes the colours of the theme: at start, and when a Windows contrast theme is turned on or off.</summary>
@@ -125,12 +137,14 @@ public sealed class EcuSelector : ComboBox {
 
     protected override void WndProc(ref Message m) {
         const int WM_KEYDOWN = 0x0100;
-        if (m.Msg != WM_KEYDOWN || DroppedDown) {
+        const int WM_CHAR = 0x0102;
+        // A letter goes to the next ECU whose name starts with it, as an arrow key goes to the next one.
+        if (m.Msg is not (WM_KEYDOWN or WM_CHAR) || DroppedDown) {
             base.WndProc(ref m);
             return;
         }
         // Enter takes the ECU the keys are on.
-        if ((Keys)(int)m.WParam == Keys.Return && settle.Enabled) PickNow();
+        if (m.Msg == WM_KEYDOWN && (Keys)(int)m.WParam == Keys.Return && settle.Enabled) PickNow();
         keying = true;
         try {
             base.WndProc(ref m);
@@ -159,7 +173,19 @@ public sealed class EcuSelector : ComboBox {
     /// <summary>Picks the ECU the keys stopped on.</summary>
     private void PickNow() {
         settle.Stop();
-        if (!IsDisposed && SelectedId is { } id) Picked?.Invoke(id);
+        if (!IsDisposed && !Disposing && SelectedId is { } id) Picked?.Invoke(id);
+    }
+
+    protected override void OnDropDown(EventArgs e) {
+        // The list opens on the ECU the keys were on: the user chooses there now, and nothing is picked until they do.
+        settle.Stop();
+        base.OnDropDown(e);
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e) {
+        // A list that is gone picks nothing.
+        settle.Stop();
+        base.OnHandleDestroyed(e);
     }
 
     protected override void OnDropDownClosed(EventArgs e) {
@@ -221,6 +247,7 @@ public sealed class EcuSelector : ComboBox {
 
     protected override void Dispose(bool disposing) {
         if (disposing) {
+            settle.Stop();
             settle.Dispose();
             glyphFont?.Dispose();
         }
