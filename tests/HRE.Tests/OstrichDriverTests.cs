@@ -23,6 +23,9 @@ public class OstrichDriverTests {
     private static ScriptedLink Found(byte[]? version = null) => new ScriptedLink()
         .Expect(AskVersion, version ?? Version2).Expect(AskSerial, Serial).Expect(AskRunning, [0x00]).Expect(SelectBank0, Yes);
 
+    /// <summary>How the driver finds that Ostrich again after an answer that went wrong: by its version, then the bank the ECU runs from, then the bank it was working in.</summary>
+    private static ScriptedLink FoundAgain(ScriptedLink link) => link.Expect(AskVersion, Version2).Expect(AskRunning, [0x00]).Expect(SelectBank0, Yes);
+
     private static OstrichDriver Driver(IEcuLink link) {
         var opening = OstrichDriver.Open(link);
         Assert.Null(opening.Problem);
@@ -179,17 +182,126 @@ public class OstrichDriverTests {
     public void BanksAreSelectedRunAndKept() {
         using var link = Found()
             .Expect([0x42, 0x52, 0x02, 0x96], Yes)
-            .Expect([0x42, 0x45, 0x02, 0x89], Yes).Expect([0x42, 0x52, 0x02, 0x96], Yes)
-            .Expect([0x42, 0x53, 0x02, 0x97], Yes);
+            .Expect(Run2, Yes).Expect(AskRunning, [0x02]).Expect(Select2, Yes)
+            .Expect(Keep5, Yes).Expect(AskRunning, [0x02]).Expect(Select2, Yes);
         using var driver = Driver(link);
         Assert.Null(driver.SelectBank(2).Problem);
-        Assert.Equal(0, driver.RunningBank);
+        Assert.Equal((0, 2), (driver.RunningBank, driver.SelectedBank));
         Assert.Null(driver.RunBank(2).Problem);
-        Assert.Equal(2, driver.RunningBank);
-        Assert.Null(driver.StartWithBank(2).Problem);
+        Assert.Equal((2, 2), (driver.RunningBank, driver.SelectedBank));
+        Assert.Null(driver.StartWithBank(5).Problem);
+        Assert.Equal((2, 2), (driver.RunningBank, driver.SelectedBank));
         Assert.True(link.Finished);
         Assert.Throws<ArgumentOutOfRangeException>(() => driver.SelectBank(8));
         Assert.Throws<ArgumentOutOfRangeException>(() => driver.RunBank(-1));
+    }
+
+    private static readonly byte[] Run2 = [0x42, 0x45, 0x02, 0x89];
+    private static readonly byte[] Select1 = [0x42, 0x52, 0x01, 0x95];
+    private static readonly byte[] Select2 = [0x42, 0x52, 0x02, 0x96];
+    private static readonly byte[] Keep5 = [0x42, 0x53, 0x05, 0x9A];
+    private static readonly byte[] WriteOne = [0x57, 0x01, 0xF0, 0x51, 0xA7, 0x40];
+
+    /// <summary>The ECU runs from bank 2 and the command that has writes go there too is lost: the next write must not go to bank 0 and be called good.</summary>
+    [Fact]
+    public void ALostSelectionIsMadeAgainBeforeTheNextWrite() {
+        using var link = Found().Expect(Run2, Yes).Expect(AskRunning, [0x02]).Expect(Select2, [])
+            .Expect(AskVersion, Version2).Expect(AskRunning, [0x02]).Expect(Select2, Yes).Expect(WriteOne, Yes);
+        using var driver = Driver(link);
+        Assert.Equal(EmulatorOutcome.NoReply, driver.RunBank(2).Outcome);
+        Assert.Equal((2, 2), (driver.RunningBank, driver.SelectedBank));
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        Assert.True(link.Finished);
+    }
+
+    /// <summary>With no answer to the command, the ECU may run from either bank; the emulator is asked which, and writes go where it says.</summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2, 2)]
+    public void AnUnansweredChangeOfBankIsAskedAbout(byte runs, int bank) {
+        using var link = Found().Expect(Run2, []).Expect(AskVersion, Version2).Expect(AskRunning, [runs])
+            .Expect(Summed(0x42, 0x52, (byte)bank), Yes).Expect(WriteOne, Yes);
+        using var driver = Driver(link);
+        Assert.Equal(EmulatorOutcome.NoReply, driver.RunBank(2).Outcome);
+        Assert.Null(driver.RunningBank);
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        Assert.Equal((bank, bank), (driver.RunningBank, driver.SelectedBank));
+        Assert.True(link.Finished);
+    }
+
+    /// <summary>The emulator says it has done it, and that the ECU runs from the bank it had: it is believed on the second.</summary>
+    [Fact]
+    public void ABankThatIsNotRunAfterAllIsSaid() {
+        using var link = Found().Expect(Run2, Yes).Expect(AskRunning, [0x00]).Expect(SelectBank0, Yes);
+        using var driver = Driver(link);
+        Assert.Equal(EmulatorOutcome.Refused, driver.RunBank(2).Outcome);
+        Assert.Equal((0, 0), (driver.RunningBank, driver.SelectedBank));
+        Assert.True(link.Finished);
+    }
+
+    /// <summary>A write meant for a bank the ECU does not run from must not end in the running one because another command went wrong.</summary>
+    [Fact]
+    public void ABankThatIsNotTakenLeavesTheSelectionAsItWas() {
+        byte[] run6 = [0x42, 0x45, 0x06, 0x8D];
+        byte[] select6 = [0x42, 0x52, 0x06, 0x9A];
+        using var link = Found().Expect(Select1, Yes)
+            .Expect(run6, No).Expect(AskVersion, Version2).Expect(AskRunning, [0x00]).Expect(Select1, Yes)
+            .Expect(select6, No).Expect(AskVersion, Version2).Expect(AskRunning, [0x00]).Expect(Select1, Yes)
+            .Expect(WriteOne, Yes);
+        using var driver = Driver(link);
+        Assert.Null(driver.SelectBank(1).Problem);
+        Assert.Equal(EmulatorOutcome.Refused, driver.RunBank(6).Outcome);
+        Assert.Equal((0, 1), (driver.RunningBank, driver.SelectedBank));
+        Assert.Equal(EmulatorOutcome.Refused, driver.SelectBank(6).Outcome);
+        Assert.Equal((0, 1), (driver.RunningBank, driver.SelectedBank));
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        Assert.True(link.Finished);
+    }
+
+    /// <summary>A device that lost its power with the port still open is back at its start bank and writes to bank 0.</summary>
+    [Fact]
+    public void AfterARestartWritesStillGoToTheBankWorkedIn() {
+        using var link = Found().Expect(Run2, Yes).Expect(AskRunning, [0x02]).Expect(Select2, Yes)
+            .Expect(WriteOne, []).Expect(AskVersion, Version2).Expect(AskRunning, [0x00]).Expect(Select2, Yes).Expect(WriteOne, Yes);
+        using var driver = Driver(link);
+        Assert.Null(driver.RunBank(2).Problem);
+        Assert.Equal(EmulatorOutcome.NoReply, driver.Write(0x7051, [0xA7]).Outcome);
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        // The ECU does not run from that bank any more, and the driver says so.
+        Assert.Equal((0, 2), (driver.RunningBank, driver.SelectedBank));
+        Assert.True(link.Finished);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x3F }, new byte[] { }, EmulatorOutcome.Refused)]
+    [InlineData(new byte[] { 0x20 }, new byte[] { }, EmulatorOutcome.Damaged)]
+    [InlineData(new byte[] { 0x00 }, new byte[] { 0x3F }, EmulatorOutcome.Refused)]
+    public void NothingIsWrittenUntilTheBankIsKnownAndSelected(byte[] running, byte[] selected, EmulatorOutcome outcome) {
+        using var link = Found().Expect(WriteOne, []).Expect(AskVersion, Version2).Expect(AskRunning, running);
+        if (selected.Length > 0) link.Expect(SelectBank0, selected);
+        FoundAgain(link).Expect(WriteOne, Yes);
+        using var driver = Driver(link);
+        Assert.Equal(EmulatorOutcome.NoReply, driver.Write(0x7051, [0xA7]).Outcome);
+        Assert.Equal(outcome, driver.Write(0x7051, [0xA7]).Outcome);
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        Assert.True(link.Finished);
+    }
+
+    /// <summary>By the maker's sheet the command for the start bank may switch the running one too: the emulator is asked.</summary>
+    [Fact]
+    public void AStartBankThatIsRunAtOnceIsNoticed() {
+        using var link = Found().Expect(Keep5, Yes).Expect(AskRunning, [0x05]).Expect([0x42, 0x52, 0x05, 0x99], Yes)
+            .Expect(Select1, Yes).Expect([0x42, 0x53, 0x02, 0x97], Yes).Expect(AskRunning, [0x02]).Expect(Select1, Yes);
+        using var driver = Driver(link);
+        Assert.Null(driver.StartWithBank(5).Problem);
+        // Writes went to the bank the ECU ran from, and still do.
+        Assert.Equal((5, 5), (driver.RunningBank, driver.SelectedBank));
+
+        // A bank that was chosen apart from it stays chosen.
+        Assert.Null(driver.SelectBank(1).Problem);
+        Assert.Null(driver.StartWithBank(2).Problem);
+        Assert.Equal((2, 1), (driver.RunningBank, driver.SelectedBank));
+        Assert.True(link.Finished);
     }
 
     [Fact]
@@ -303,7 +415,7 @@ public class OstrichDriverTests {
     [MemberData(nameof(BadReplies))]
     public void ABadAnswerIsSaidAndTheEmulatorFoundAgainBeforeTheNext(byte[] reply, EmulatorOutcome outcome, string problem) {
         byte[] ask = [0x52, 0x02, 0x80, 0x10, 0xE4];
-        using var link = Found().Expect(ask, reply).Expect(AskVersion, Version2).Expect(ask, [0x11, 0x22, 0x33]);
+        using var link = FoundAgain(Found().Expect(ask, reply)).Expect(ask, [0x11, 0x22, 0x33]);
         using var driver = Driver(link);
         var read = new byte[2];
         var result = driver.Read(0x10, read);
@@ -319,7 +431,7 @@ public class OstrichDriverTests {
     [Fact]
     public void WhatStillComesAfterABadAnswerIsLetPass() {
         byte[] ask = [0x52, 0x01, 0x80, 0x10, 0xE3];
-        using var link = Found().Expect(ask, [0x11, 0x12, 0x99, 0x98]).Expect(AskVersion, Version2).Expect(ask, [0x11, 0x11]);
+        using var link = FoundAgain(Found().Expect(ask, [0x11, 0x12, 0x99, 0x98])).Expect(ask, [0x11, 0x11]);
         using var driver = Driver(link);
         var read = new byte[1];
         Assert.Equal(EmulatorOutcome.Damaged, driver.Read(0x10, read).Outcome);
@@ -642,6 +754,35 @@ public class OstrichVirtualEcuTests(ITestOutputHelper output) {
         public void DiscardInput() => link.DiscardInput();
 
         public void Dispose() => link.Dispose();
+    }
+
+    /// <summary>
+    /// The ECU is put on bank 2 and the command that has writes go there too is lost. The next
+    /// write is called good, so it must be in bank 2, and bank 0 must be as it was.
+    /// </summary>
+    [VirtualEcuFact(Stock)]
+    public void AWriteAfterALostSelectionReachesTheBankTheEcuRunsFrom() {
+        var rom = File.ReadAllBytes(Workspace.P28Stock)[..OstrichDriver.RomLength];
+        using var ecu = new VirtualEcu(Workspace.P28Stock, oneWire: true, seconds: 60, ostrich: true);
+        using var link = new Meddled(TcpLink.Connect("127.0.0.1", ecu.OstrichPort, TimeSpan.FromSeconds(5)));
+        using var driver = Opened(OstrichDriver.Open(link));
+        Assert.Null(driver.SelectBank(2).Problem);
+        Assert.Null(driver.Write(0, rom).Problem);
+        Assert.Null(driver.SelectBank(0).Problem);
+
+        link.Command = [0x42, 0x52, 0x02, 0x96];
+        Assert.Equal(EmulatorOutcome.NoReply, driver.RunBank(2).Outcome);
+        Assert.Null(link.Command);
+        byte[] change = [(byte)~rom[0x7051]];
+        Assert.Null(driver.Write(0x7051, change).Problem);
+
+        var held = new byte[1];
+        Assert.Null(driver.SelectBank(0).Problem);
+        Assert.True(driver.Verify(0, rom).Same);
+        Assert.Null(driver.SelectBank(2).Problem);
+        Assert.Null(driver.Read(0x7051, held).Problem);
+        Assert.Equal(change, held);
+        Assert.Equal((2, 2), (driver.RunningBank, driver.SelectedBank));
     }
 
     /// <summary>A read whose sum is damaged on the way is refused with one byte, and that is not waited for as for a block.</summary>

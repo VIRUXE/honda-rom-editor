@@ -69,8 +69,10 @@ public sealed record OstrichOpening(OstrichDriver? Driver, string? Problem);
 /// </para>
 /// <para>
 /// After an answer that is missing or wrong, the driver waits until the emulator must have given
-/// up on what it was waiting for, and asks it for its version, before it sends anything else.
-/// Nothing is sent again by itself. The driver holds its link and closes it when disposed.
+/// up on what it was waiting for, asks it for its version and for the bank the ECU runs from, and
+/// selects the bank it was working in again, before it sends anything else: the device may not
+/// have had the last choice of a bank, or may have restarted and forgotten it. Nothing else is
+/// sent again by itself. The driver holds its link and closes it when disposed.
 /// </para>
 /// </summary>
 public sealed class OstrichDriver : IDisposable {
@@ -124,13 +126,27 @@ public sealed class OstrichDriver : IDisposable {
     private readonly byte[] version = new byte[3];
     private bool inStep;
 
+    /// <summary>A bank the ECU was told to run from that the device has not yet said it runs from. Reads and writes go there once it does.</summary>
+    private int? awaitedBank;
+
     private OstrichDriver(IEcuLink link) => this.link = link;
 
     /// <summary>What the device said of itself when it was found.</summary>
     public OstrichIdentity Identity { get; private set; } = new(0, 0, null, null);
 
-    /// <summary>The bank the ECU runs from, 0 to 7, or 8 when the device presents all of them as one; null when the device has no banks.</summary>
+    /// <summary>
+    /// The bank the ECU runs from, 0 to 7, or 8 when the device presents all of them as one, as
+    /// the device last said. Null when the device has no banks, and when a change of it was not
+    /// answered: the device is asked before the next command.
+    /// </summary>
     public int? RunningBank { get; private set; }
+
+    /// <summary>
+    /// The bank reads and writes go to, 0 to 7; null when the device has no banks. It is another
+    /// than <see cref="RunningBank"/> when it was chosen so, or when the device restarted by
+    /// itself: what is written then does not reach the engine.
+    /// </summary>
+    public int? SelectedBank { get; private set; }
 
     /// <summary>
     /// Looks for an Ostrich on a line whose speed is not this program's to set: a TCP connection.
@@ -276,53 +292,91 @@ public sealed class OstrichDriver : IDisposable {
     }
 
     /// <summary>Has reads and writes go to <paramref name="bank"/>, 0 to 7, while the ECU goes on running from the one it has.</summary>
-    public EmulatorResult SelectBank(int bank) => SetBank('R', bank);
+    public EmulatorResult SelectBank(int bank) {
+        if (CheckBank(bank) is { } none) return none;
+        var outcome = Command([(byte)'B', (byte)'R', (byte)bank]);
+        if (outcome == EmulatorOutcome.Good) SelectedBank = bank;
+        return BankResult(outcome, bank);
+    }
 
     /// <summary>
     /// Has the ECU run from <paramref name="bank"/>, 0 to 7, at once, and reads and writes go there
     /// too, so that a change made next is one the engine feels. It lasts until the emulator loses power.
+    /// When it goes wrong the ECU may run from the new bank all the same: <see cref="RunningBank"/> says
+    /// what is known.
     /// </summary>
     public EmulatorResult RunBank(int bank) {
-        var result = SetBank('E', bank);
-        if (result.Outcome != EmulatorOutcome.Good) return result;
-        RunningBank = bank;
-        return SetBank('R', bank);
+        if (CheckBank(bank) is { } none) return none;
+        var outcome = ChangeBank('E', bank);
+        return BankResult(outcome == EmulatorOutcome.Good && RunningBank != bank ? EmulatorOutcome.Refused : outcome, bank);
     }
 
     /// <summary>
     /// Has the emulator start with <paramref name="bank"/>, 0 to 7, each time it gets power. It is
     /// kept in a memory that wears out with writing, so this is not for switching back and forth.
+    /// The maker's sheet can be read as saying that the ECU runs from that bank at once, too. The
+    /// emulator is asked, and when it is so <see cref="RunningBank"/> says it, and reads and
+    /// writes that went to the running bank go to the new one.
     /// </summary>
-    public EmulatorResult StartWithBank(int bank) => SetBank('S', bank);
+    public EmulatorResult StartWithBank(int bank) => CheckBank(bank) ?? BankResult(ChangeBank('S', bank), bank);
 
     public void Dispose() => link.Dispose();
 
-    private EmulatorResult SetBank(char which, int bank) {
+    /// <summary>Throws when there can be no such bank; returns what to answer when the device has none to choose from.</summary>
+    private EmulatorResult? CheckBank(int bank) {
         ArgumentOutOfRangeException.ThrowIfNegative(bank);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(bank, AllBanks);
-        if (RunningBank is null) return new(EmulatorOutcome.Refused, 0, "This emulator holds one ROM only, so there is no other bank to choose.");
-        var outcome = Command([(byte)'B', (byte)which, (byte)bank]);
-        return new(outcome, 0, outcome switch {
-            EmulatorOutcome.Good => null,
-            EmulatorOutcome.Refused => string.Create(CultureInfo.InvariantCulture, $"The emulator did not take bank {bank}. It may not have that bank."),
-            _ => ReadProblem(outcome),
-        });
+        return SelectedBank is null ? new(EmulatorOutcome.Refused, 0, "This emulator holds one ROM only, so there is no other bank to choose.") : null;
+    }
+
+    private static EmulatorResult BankResult(EmulatorOutcome outcome, int bank) => new(outcome, 0, outcome switch {
+        EmulatorOutcome.Good => null,
+        EmulatorOutcome.Refused => string.Create(CultureInfo.InvariantCulture, $"The emulator did not take bank {bank}. It may not have that bank."),
+        _ => ReadProblem(outcome),
+    });
+
+    /// <summary>
+    /// Sends a command that changes, or may change, the bank the ECU runs from, and asks what came
+    /// of it. When the answer is lost the running bank is not known until the device is found again.
+    /// </summary>
+    private EmulatorOutcome ChangeBank(char which, int bank) {
+        var outcome = FindAgain();
+        if (outcome != EmulatorOutcome.Good) return outcome;
+        var follow = which == 'E' || SelectedBank == RunningBank % AllBanks;
+        outcome = Command([(byte)'B', (byte)which, (byte)bank]);
+        if (outcome == EmulatorOutcome.Refused) return outcome;
+        RunningBank = null;
+        awaitedBank = follow ? bank : null;
+        return outcome == EmulatorOutcome.Good ? SettleBanks() : outcome;
     }
 
     /// <summary>
-    /// Learns the bank the ECU runs from and has reads and writes go there. A device that refuses
-    /// the question has no banks. Any other wrong answer is a problem: without the bank, a change
-    /// could go where the ECU does not read. Returns it, or null.
+    /// Learns the bank the ECU runs from and has reads and writes go to the one they should: the
+    /// bank the ECU was just told to run from, if it does; else the one they went to before; and
+    /// at the start the one the ECU runs from.
+    /// </summary>
+    private EmulatorOutcome SettleBanks() {
+        var reply = new byte[1];
+        var outcome = Exchange(Summed("BER"u8), reply);
+        if (outcome != EmulatorOutcome.Good) return outcome;
+        if (reply[0] > AllBanks) return Lost(EmulatorOutcome.Damaged);
+        RunningBank = reply[0];
+        if (awaitedBank == RunningBank) SelectedBank = awaitedBank;
+        awaitedBank = null;
+        // With all banks as one, the address lines a 28-pin socket lacks are taken to be low: the first bank.
+        SelectedBank ??= reply[0] % AllBanks;
+        return Command([(byte)'B', (byte)'R', (byte)SelectedBank], findFirst: false);
+    }
+
+    /// <summary>
+    /// Has reads and writes go to the bank the ECU runs from. A device that refuses the question
+    /// which one that is has no banks. Any other wrong answer is a problem: without the bank, a
+    /// change could go where the ECU does not read. Returns it, or null.
     /// </summary>
     private string? FindBank() {
-        var reply = new byte[1];
-        var outcome = Ask(Summed("BER"u8), reply);
-        if (outcome == EmulatorOutcome.Refused) return null;
-        if (outcome == EmulatorOutcome.Good && reply[0] > AllBanks) outcome = Lost(EmulatorOutcome.Damaged);
-        if (outcome != EmulatorOutcome.Good) return ReadProblem(outcome);
-        RunningBank = reply[0];
-        // With all banks as one, the address lines a 28-pin socket lacks are taken to be low: the first bank.
-        return SetBank('R', reply[0] % AllBanks).Problem;
+        var outcome = FindAgain();
+        if (outcome == EmulatorOutcome.Good) outcome = SettleBanks();
+        return outcome == EmulatorOutcome.Good || (outcome == EmulatorOutcome.Refused && RunningBank is null) ? null : ReadProblem(outcome);
     }
 
     private (byte? Vendor, string? Serial) ReadSerial() {
@@ -363,20 +417,35 @@ public sealed class OstrichDriver : IDisposable {
 
     private static byte[] Summed(ReadOnlySpan<byte> bytes) => [.. bytes, DatalogLayout.Sum(bytes)];
 
-    /// <summary>Sends <paramref name="command"/> with its sum; it is answered with one byte that says it was done.</summary>
-    private EmulatorOutcome Command(ReadOnlySpan<byte> command) {
+    /// <summary>
+    /// Sends <paramref name="command"/> with its sum; it is answered with one byte that says it was
+    /// done. The device is found again first if need be, unless this is part of finding it.
+    /// </summary>
+    private EmulatorOutcome Command(ReadOnlySpan<byte> command, bool findFirst = true) {
         var reply = new byte[1];
-        var outcome = Ask(Summed(command), reply);
+        var outcome = findFirst ? Ask(Summed(command), reply) : Exchange(Summed(command), reply);
         return outcome == EmulatorOutcome.Good && reply[0] != Yes ? Lost(EmulatorOutcome.Damaged) : outcome;
     }
 
     /// <summary>Sends <paramref name="request"/>, after finding the device again if the last answer went wrong, and fills <paramref name="reply"/>.</summary>
     private EmulatorOutcome Ask(ReadOnlySpan<byte> request, Span<byte> reply) {
-        if (!inStep) {
-            var found = FindVersion(settleFirst: true);
-            if (found != EmulatorOutcome.Good) return found;
-            if (!IsOstrich) return Lost(EmulatorOutcome.Damaged);
-        }
+        var found = FindAgain();
+        return found == EmulatorOutcome.Good ? Exchange(request, reply) : found;
+    }
+
+    /// <summary>
+    /// After an answer that went wrong, finds the device by its version and has reads and writes
+    /// go to the right bank again. Does nothing when nothing went wrong.
+    /// </summary>
+    private EmulatorOutcome FindAgain() {
+        if (inStep) return EmulatorOutcome.Good;
+        var found = FindVersion(settleFirst: true);
+        if (found != EmulatorOutcome.Good) return found;
+        if (!IsOstrich) return Lost(EmulatorOutcome.Damaged);
+        return SelectedBank is null ? EmulatorOutcome.Good : SettleBanks();
+    }
+
+    private EmulatorOutcome Exchange(ReadOnlySpan<byte> request, Span<byte> reply) {
         link.Write(request);
         var clock = Stopwatch.StartNew();
         var got = link.ReadExact(reply[..1], Timeout);
