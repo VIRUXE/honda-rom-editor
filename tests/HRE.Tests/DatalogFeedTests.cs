@@ -99,6 +99,30 @@ public class DatalogFeedTests {
         Assert.Equal(0.18, feed.Read().Time, 9);
     }
 
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(-0.5)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void WhatIsNoLambdaIsNoReading(double made) {
+        // A scale that runs below zero at 20 counts, and one that divides by zero there.
+        var (clock, driver) = (new HandClock(), new QueueDriver());
+        var reader = new FrameReader(driver.Layout, SmallRom.Image, Tables) { Lambda = count => count == 20 ? made : count / 100.0 };
+        var feed = new DatalogFeed(driver, reader, Plain, clock);
+        var outcomes = new List<SampleOutcome>();
+        foreach (var o2 in new[] { 100, 20, 100 }) {
+            driver.Frames.Enqueue(Ectune(Column1, o2));
+            var result = feed.Read();
+            Assert.Equal(o2 == 20 ? null : 1.0, result.Reading!.Value.Lambda);
+            outcomes.Add(result.Sample!.Value.Outcome);
+            clock.Pass(100);
+        }
+        // The frame says where the engine was all the same.
+        Assert.Equal([SampleOutcome.NoOperatingPoint, SampleOutcome.NoReading, SampleOutcome.Counted], outcomes);
+        Assert.Equal((3, 1), (feed.Count(ReadOutcome.Good), feed.Cells(SmallRom.Low).Samples));
+    }
+
     [Fact]
     public void EachCamHasItsCellsAndNothingIsPairedAcrossTheChange() {
         var (feed, clock, driver) = Feed(Tables);

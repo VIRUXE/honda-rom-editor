@@ -30,7 +30,7 @@ The older lists are those with `ram_11F` or `ram_21F`: 37 images of the P30 type
 
 **No ROM sends lambda.** What every protocol sends, as `o2`, is the voltage at the ECU's oxygen sensor input: `05`, `17` and `2E` at 0.1, 0.45 and 0.9 V on the emulator, about 51 counts to the volt. That input is made for the factory sensor, which says rich or lean and close to lambda 1 no number worth averaging. Some people wire the output of a wideband controller there, and then the count does mean a lambda, but neither the ROM nor the frame says that they did, nor on what scale.
 
-So `FrameReader` gives no lambda, every sample ends as `NoReading`, and nothing is counted, until the caller sets `FrameReader.Lambda`: what makes lambda of the stored count. That is for a user who knows what is wired to the input. No curve for any sensor is in the program. A wideband read by the PC on a cable of its own would come in by another road, which is not built.
+So `FrameReader` gives no lambda, every sample ends as `NoReading`, and nothing is counted, until the caller sets `FrameReader.Lambda`: what makes lambda of the stored count. That is for a user who knows what is wired to the input. What it gives that is no lambda, which is zero, less, infinite or not a number, is no reading: a scale that runs below zero at one end of the voltage stops nothing. `SamplePipeline` by itself refuses a lambda of zero or less with an exception, as before. No curve for any sensor is in the program. A wideband read by the PC on a cable of its own would come in by another road, which is not built.
 
 ## The column
 

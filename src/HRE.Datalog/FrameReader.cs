@@ -165,7 +165,8 @@ public sealed class FrameReader {
     /// What makes lambda of the value "o2", the voltage at the ECU's oxygen sensor input as the
     /// ECU stores it (one byte, about 51 to the volt). Null, the default, gives no lambda: the
     /// factory sensor only says rich or lean, and no ROM says that another one is wired there.
-    /// For the user who knows that a wideband is, and its scale; it gives null for no reading.
+    /// For the user who knows that a wideband is, and its scale; it gives null for no reading, and
+    /// what it gives that is no lambda (zero, less, infinite, not a number) is taken for none too.
     /// </summary>
     public Func<int, double?>? Lambda { get; init; }
 
@@ -192,7 +193,7 @@ public sealed class FrameReader {
             Rpm = Value(frame, "rpm_period") is { } period ? DatalogLayout.Rpm(period) : null,
             Throttle = Value(frame, "tps") is { } tps ? Percent(tps) : null,
             Coolant = Value(frame, "ect") is { } ect ? Conversions.Display(Conversion.Temperature, 1, 0, ect) : null,
-            Lambda = Lambda is { } lambda && Value(frame, "o2") is { } o2 ? lambda(o2) : null,
+            Lambda = Lambda is { } lambda && Value(frame, "o2") is { } o2 && lambda(o2) is { } made && made > 0 && double.IsFinite(made) ? made : null,
             FuelCut = Cut(frame),
             // No value of any protocol has been identified as the state of the closed loop.
             ClosedLoop = null,
