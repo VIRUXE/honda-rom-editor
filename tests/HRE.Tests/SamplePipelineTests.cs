@@ -291,6 +291,29 @@ public class SamplePipelineTests(ITestOutputHelper output) {
         Assert.Equal(expected, Run(pipeline, 0, 1000, t => At(t) with { Throttle = 10 + rate * t })[1000].Outcome);
     }
 
+    /// <summary>
+    /// The spacings are those of the HRE streams C3, C6, C8, C9, CC and CF, none of which goes into
+    /// a tenth of a second a whole number of times; the last is of frames farther apart than that.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0197)]
+    [InlineData(0.0393)]
+    [InlineData(0.0524)]
+    [InlineData(0.0590)]
+    [InlineData(0.0786)]
+    [InlineData(0.0983)]
+    [InlineData(0.1500)]
+    public void ASteadyPushIsMeasuredAlikeAtAnySpacingOfTheFrames(double spacing) {
+        SampleOutcome Pushed(double rate) {
+            var pipeline = Pipeline(Plain with { MaxThrottleRate = 20 });
+            SampleResult last = default;
+            for (var n = 0; n * spacing < 2; n++) last = pipeline.Add(At(n * spacing) with { Throttle = 10 + rate * n * spacing });
+            return last.Outcome;
+        }
+        Assert.Equal(SampleOutcome.Counted, Pushed(19.9));
+        Assert.Equal(SampleOutcome.ThrottleMoving, Pushed(20.1));
+    }
+
     [Fact]
     public void AThrottleReadingThatFlickersByOneCountIsNotAThrottleThatMoves() {
         var pipeline = Pipeline(Plain with { MaxThrottleRate = 20 });

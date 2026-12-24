@@ -151,17 +151,17 @@ public sealed class SamplePipeline {
     }
 
     /// <summary>
-    /// How fast the throttle got to where it is, in percent a second: the largest change against
-    /// the samples of the last tenth of a second, or against the one before when frames are
-    /// farther apart than that.
+    /// How fast the throttle got to where it is, in percent a second: the fastest it moved from any
+    /// sample of the last tenth of a second, or from the one before those. The last one makes a
+    /// steady push read the same however far apart the frames are.
     /// </summary>
     private double ThrottleRate(Sample sample) {
         var fastest = 0.0;
         for (var i = history.Count - 1; i >= 0; i--) {
             var before = history[i].Sample;
             var since = sample.Time - before.Time;
-            if (since > ThrottleSpan && i < history.Count - 1) break;
             fastest = Math.Max(fastest, Math.Abs(sample.Throttle - before.Throttle) / Math.Max(since, ThrottleSpan));
+            if (since > ThrottleSpan) break;
         }
         return fastest;
     }
