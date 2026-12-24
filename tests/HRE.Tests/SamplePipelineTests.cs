@@ -126,12 +126,123 @@ public class SamplePipelineTests(ITestOutputHelper output) {
     }
 
     [Fact]
-    public void ABreakForgetsTheHistoryAndKeepsTheCounts() {
-        var pipeline = Pipeline(Plain);
+    public void NothingIsPairedAcrossAChangeOfTables() {
+        var pipeline = Pipeline(Plain with { Delay = new TransportDelay(0.21, 0) });
         Run(pipeline, 0, 400, At);
-        pipeline.Break();
-        Assert.Equal(SampleOutcome.NoOperatingPoint, pipeline.Add(At(0.42)).Outcome);
-        Assert.Equal(11, pipeline.Count(SampleOutcome.Counted));
+        Assert.Equal(10, pipeline.Count(SampleOutcome.Counted));
+        // The engine goes over to the high-cam table between 0.40 and 0.42 s, to another place in it.
+        pipeline.ForgetPlaces();
+        var after = Run(pipeline, 420, 700, t => At(t) with { Col = 5 });
+        // The mixture read at 0.62 was made at 0.41, between the two tables.
+        Assert.All(after, r => Assert.Equal(r.Key <= 620 ? SampleOutcome.NoOperatingPoint : SampleOutcome.Counted, r.Value.Outcome));
+        Assert.Equal(5, Assert.NotNull(after[640].Pair).Col);
+        Assert.Equal(10 + 4, pipeline.Count(SampleOutcome.Counted));
+    }
+
+    /// <summary>What can come between two frames without the engine having stopped or the clock started again.</summary>
+    public enum Between { Nothing, ChangeOfTables, TheSameTimeAgain }
+
+    /// <summary>
+    /// The last frame of a fuel cut is that of 1.00 s, and the throttle goes from 0 to 40 percent
+    /// at 1.06. Gives what became of the readings, with something else happening at 1.08.
+    /// </summary>
+    private static Dictionary<int, SampleResult> CutThenThrottle(SampleSettings settings, Between what) {
+        static Sample Engine(double t) => At(t) with { FuelCut = t is > 0.599 and < 1.001, Throttle = t < 1.059 ? 0 : 40 };
+        var pipeline = Pipeline(settings);
+        Run(pipeline, 0, 1060, Engine);
+        if (what == Between.ChangeOfTables) pipeline.ForgetPlaces();
+        if (what == Between.TheSameTimeAgain) pipeline.Add(Engine(1.08));
+        return Run(pipeline, 1080, 2000, Engine);
+    }
+
+    [Theory]
+    [InlineData(Between.Nothing)]
+    [InlineData(Between.ChangeOfTables)]
+    [InlineData(Between.TheSameTimeAgain)]
+    public void AFuelCutIsStillKnownWhateverComesBetweenTheFrames(Between what) {
+        var results = CutThenThrottle(new SampleSettings { Delay = new TransportDelay(0.2, 0) }, what);
+        // One delay after the cut comes the air of its last stroke, and half a second on top of that is not trusted.
+        Assert.Equal(1720, results.First(r => r.Value.Outcome == SampleOutcome.Counted).Key);
+    }
+
+    [Theory]
+    [InlineData(Between.Nothing)]
+    [InlineData(Between.ChangeOfTables)]
+    [InlineData(Between.TheSameTimeAgain)]
+    public void AThrottleThatMovedIsStillKnownWhateverComesBetweenTheFrames(Between what) {
+        var results = CutThenThrottle(Plain with { MaxThrottleRate = 20 }, what);
+        // The frames up to 1.14 are within a tenth of a second of the throttle at 0, and the
+        // mixture read at 1.34 was made at that moment.
+        for (var ms = 1280; ms <= 1340; ms += 20) Assert.Equal(SampleOutcome.ThrottleMoving, results[ms].Outcome);
+        Assert.Equal(SampleOutcome.Counted, results[1400].Outcome);
+    }
+
+    [Fact]
+    public void AThrottleThatMovedWhileFramesWereLostIsSeen() {
+        var pipeline = Pipeline(Plain with { MaxThrottleRate = 20 });
+        Run(pipeline, 0, 1000, At);
+        // The frames from 1.02 to 1.28 are lost, and the throttle is at 60 percent after them.
+        var after = Run(pipeline, 1300, 1800, t => At(t) with { Throttle = 60 });
+        Assert.Equal(SampleOutcome.NoOperatingPoint, after[1480].Outcome);
+        Assert.Equal(SampleOutcome.ThrottleMoving, after[1500].Outcome);
+        Assert.Equal(SampleOutcome.Counted, after[1640].Outcome);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AClockThatStartsAgainForgetsTheFuelCutAndTheThrottle(bool seenByTheTime) {
+        var pipeline = Pipeline(Plain with { AfterFuelCut = 0.5, MaxThrottleRate = 20 });
+        Run(pipeline, 0, 400, t => At(t) with { FuelCut = true });
+        // The times before mean nothing now: 0.4 s may have been an hour ago. A new time can by
+        // chance be later than the last one, and then only the caller knows.
+        var start = seenByTheTime ? 200 : 420;
+        if (!seenByTheTime) pipeline.RestartClock();
+        var after = Run(pipeline, start, start + 400, t => At(t) with { Throttle = 60 });
+        Assert.All(after, r => Assert.Equal(r.Key < start + 200 ? SampleOutcome.NoOperatingPoint : SampleOutcome.Counted, r.Value.Outcome));
+        // The counts are kept: the 21 readings of the cut were refused.
+        Assert.Equal(21 + 10, pipeline.Count(SampleOutcome.NoOperatingPoint) + pipeline.Count(SampleOutcome.FuelCut));
+    }
+
+    [Fact]
+    public void OfTwoFramesWithTheSameTimeTheLaterGivesThePlace() {
+        var pipeline = Pipeline(Plain with { Delay = new TransportDelay(0.21, 0) });
+        Run(pipeline, 0, 400, At);
+        pipeline.Add(At(0.4) with { Col = 3 });
+        var after = Run(pipeline, 420, 620, t => At(t) with { Col = 3 });
+        // Made at 0.39, halfway from column 1 at 0.38 to column 3 at 0.40.
+        Assert.Equal(2, Assert.NotNull(after[600].Pair).Col, 9);
+        Assert.Equal(3, Assert.NotNull(after[620].Pair).Col, 9);
+    }
+
+    [Fact]
+    public void OfTwoFramesWithTheSameTimeBothFuelCutAndThrottleCount() {
+        var cut = Pipeline(Plain with { AfterFuelCut = 0 });
+        Run(cut, 0, 380, At);
+        cut.Add(At(0.4) with { FuelCut = true });
+        Assert.Equal(SampleOutcome.FuelCut, Run(cut, 400, 500, At)[500].Outcome);
+
+        var throttle = Pipeline(Plain with { MaxThrottleRate = 20 });
+        Run(throttle, 0, 380, At);
+        throttle.Add(At(0.4) with { Throttle = 30 });
+        Assert.Equal(SampleOutcome.ThrottleMoving, Run(throttle, 400, 500, At)[500].Outcome);
+    }
+
+    [Fact]
+    public void ACoarseClockPutsAReadingOffByOneOfItsStepsAtMost() {
+        // 83 frames a second, stamped by a clock that moves on 64 times a second: one frame in
+        // four has the time of the one before. The engine moves on by a column a second.
+        const double step = 1 / 64.0, delay = 0.2;
+        var pipeline = new SamplePipeline(new CellAccumulator(2, 14), new SampleSettings { Delay = new TransportDelay(delay, 0) });
+        for (var n = 0; n < 1000; n++) {
+            var taken = n / 83.0;
+            var result = pipeline.Add(At(Math.Floor(taken / step) * step) with { Col = taken });
+            // The clock first shows 0.2 s or more at its step 13, 0.2031 s, and frame 17 is the
+            // first one after that: 17 / 83 = 0.2048.
+            Assert.Equal(n < 17 ? SampleOutcome.NoOperatingPoint : SampleOutcome.Counted, result.Outcome);
+            if (result.Pair is { } pair) Assert.InRange(pair.Col, taken - delay - step, taken - delay + step);
+        }
+        Assert.Equal(983, pipeline.Count(SampleOutcome.Counted));
     }
 
     [Fact]

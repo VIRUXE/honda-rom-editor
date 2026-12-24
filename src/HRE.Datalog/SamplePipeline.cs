@@ -9,8 +9,8 @@ public enum SampleOutcome {
     ColdEngine,
 
     /// <summary>
-    /// It is not known where the engine was one delay earlier: the log has only begun, frames
-    /// were lost, or the engine stands still.
+    /// It is not known where the engine was one delay earlier: the log has only begun, too many
+    /// frames were lost, the table changed, or the engine stands still.
     /// </summary>
     NoOperatingPoint,
 
@@ -66,6 +66,9 @@ public sealed class SamplePipeline {
     private readonly int[] counts = new int[Enum.GetValues<SampleOutcome>().Length];
     private double lastCut = double.NegativeInfinity;
 
+    /// <summary>The time from which on the places of the history belong together, or null when the next sample is the first of them.</summary>
+    private double? placesFrom;
+
     /// <summary>A pipeline that counts on <paramref name="cells"/> the readings <paramref name="settings"/> let through.</summary>
     public SamplePipeline(CellAccumulator cells, SampleSettings settings) {
         if (!(settings.Delay.Seconds is >= 0 and <= HistoryLength)) throw new ArgumentOutOfRangeException(nameof(settings), settings.Delay, $"the fixed part of the delay is 0 to {HistoryLength} seconds");
@@ -83,8 +86,9 @@ public sealed class SamplePipeline {
     /// <summary>
     /// Takes the next sample: counts its reading on the cells, or says why not. Every frame is
     /// given here in the order it was taken, also those that will be refused, because later
-    /// readings are paired with where the engine was in them. A time that is not later than the
-    /// last one is a clock that started again, and so does the history.
+    /// readings are paired with where the engine was in them. Of two frames with the same time,
+    /// which a coarse clock gives, the later says where the engine was; the fuel cut and the
+    /// throttle of both count. A time that goes backwards is a clock that started again.
     /// </summary>
     public SampleResult Add(Sample sample) {
         Check(sample);
@@ -96,17 +100,28 @@ public sealed class SamplePipeline {
     }
 
     /// <summary>
-    /// Forgets where the engine has been and keeps the counts: for when what comes next does not
-    /// follow from what came before, as after the ECU was found again.
+    /// Forgets the places the engine has been at, so that no reading is paired with one of them.
+    /// To be called before the first sample of another table, as when the engine goes from the
+    /// low-cam to the high-cam one, and where it is not known how much time went by. The last fuel
+    /// cut and the throttle are still known: the air of the cut is in the exhaust all the same.
     /// </summary>
-    public void Break() {
+    public void ForgetPlaces() => placesFrom = null;
+
+    /// <summary>
+    /// Forgets all that came before, the last fuel cut and the throttle too, and keeps the counts.
+    /// Only for a clock that started again, as after the ECU was found again: the times before it
+    /// cannot be compared with those to come. A time that goes backwards does it by itself; a new
+    /// time that is by chance later than the last one does not.
+    /// </summary>
+    public void RestartClock() {
+        ForgetPlaces();
         history.Clear();
         lastCut = double.NegativeInfinity;
     }
 
-    /// <summary>Forgets the history and the counts. What was counted on the cells stays there.</summary>
+    /// <summary>Forgets all that came before, and the counts. What was counted on the cells stays there.</summary>
     public void Clear() {
-        Break();
+        RestartClock();
         Array.Clear(counts);
     }
 
@@ -123,9 +138,10 @@ public sealed class SamplePipeline {
     private void Remember(Sample sample) {
         if (history.Count > 0) {
             var since = sample.Time - history[^1].Sample.Time;
-            if (since <= 0) Break();
-            else if (since > LongestGap) history.Clear();
+            if (since < 0) RestartClock();
+            else if (since > LongestGap) ForgetPlaces();
         }
+        placesFrom ??= sample.Time;
         history.Add(new Moment(sample, ThrottleRate(sample)));
         // The last sample older than the history reaches is kept: the one after it may be needed with it.
         var old = 0;
@@ -156,9 +172,11 @@ public sealed class SamplePipeline {
         // The two samples around the moment the mixture was made.
         var made = sample.Time - settings.Delay.At(sample.Rpm);
         var at = history.FindLastIndex(m => m.Sample.Time <= made);
-        if (at < 0) return new(SampleOutcome.NoOperatingPoint, null);
+        if (at < 0 || made < placesFrom) return new(SampleOutcome.NoOperatingPoint, null);
         var before = history[at].Sample;
-        var after = history[Math.Min(at + 1, history.Count - 1)].Sample;
+        // Of several samples with the same time the last one counts, on this side as on the other.
+        var next = history[Math.Min(at + 1, history.Count - 1)].Sample.Time;
+        var after = history.FindLast(m => m.Sample.Time == next).Sample;
 
         if (settings.AfterFuelCut is { } wait && lastCut >= Math.Min(before.Time, made - wait)) return new(SampleOutcome.FuelCut, null);
         if (settings.MaxThrottleRate is { } most) {
