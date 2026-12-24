@@ -115,6 +115,10 @@ public sealed class OstrichDriver : IDisposable {
     /// <summary>The most time spent waiting for a line to go silent: a line that never does is not an Ostrich's.</summary>
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
 
+    /// <summary>How often a port that was closed for another speed is tried before it is given up, and the pause between: Windows can take a moment to release it.</summary>
+    private const int ReopenTries = 5;
+    private static readonly TimeSpan ReopenPause = TimeSpan.FromMilliseconds(100);
+
     private readonly IEcuLink link;
     private readonly byte[] version = new byte[3];
     private bool inStep;
@@ -138,13 +142,14 @@ public sealed class OstrichDriver : IDisposable {
     /// Looks for an Ostrich on a serial port, which <paramref name="open"/> opens at the speed it
     /// is given: at full speed first, then at the start speed, where it is asked to change to full
     /// speed. A device that does not change is used at the speed it has. A port that is not used
-    /// is closed again.
+    /// is closed again. A port that cannot be opened at all is the <see cref="LinkException"/> of
+    /// <paramref name="open"/>; one that does not open again for another speed is a problem.
     /// </summary>
     public static OstrichOpening Open(Func<int, IEcuLink> open) {
-        var atFullSpeed = OpenAt(open, FullBaudRate, out var otherDevice);
-        if (atFullSpeed.Driver is not null || otherDevice) return atFullSpeed;
+        var atFullSpeed = OpenOrClose(open(FullBaudRate), out var known);
+        if (known) return atFullSpeed;
 
-        var link = open(StartBaudRate);
+        if (Reopen(open, StartBaudRate) is not { } link) return NotReopened;
         OstrichDriver? used = null;
         try {
             var driver = new OstrichDriver(link);
@@ -157,23 +162,42 @@ public sealed class OstrichDriver : IDisposable {
         } finally {
             if (used is null) link.Dispose();
         }
-        var raised = OpenAt(open, FullBaudRate, out _);
-        return raised.Driver is not null ? raised : OpenAt(open, StartBaudRate, out _);
+
+        if (Reopen(open, FullBaudRate) is not { } fast) return NotReopened;
+        var raised = OpenOrClose(fast, out known);
+        if (known) return raised;
+        return Reopen(open, StartBaudRate) is { } slow ? OpenOrClose(slow, out _) : NotReopened;
     }
 
-    private static OstrichOpening OpenAt(Func<int, IEcuLink> open, int baudRate, out bool otherDevice) {
-        var link = open(baudRate);
+    private static OstrichOpening NotReopened =>
+        new(null, "The port did not open again for a change of speed. Close any other program that uses it, then try again.");
+
+    /// <summary>Opens the port that was just closed, at another speed; null when it does not open in the time allowed.</summary>
+    private static IEcuLink? Reopen(Func<int, IEcuLink> open, int baudRate) {
+        for (var attempt = 0; attempt < ReopenTries; attempt++) {
+            if (attempt > 0) Thread.Sleep(ReopenPause);
+            try {
+                return open(baudRate);
+            } catch (LinkException) {
+                // Not released yet, or taken by another program: the next try tells.
+            }
+        }
+        return null;
+    }
+
+    private static OstrichOpening OpenOrClose(IEcuLink link, out bool known) {
         OstrichOpening? opening = null;
         try {
-            return opening = Open(link, out otherDevice);
+            return opening = Open(link, out known);
         } finally {
             if (opening?.Driver is null) link.Dispose();
         }
     }
 
-    private static OstrichOpening Open(IEcuLink link, out bool otherDevice) {
+    /// <param name="known">Whether what answered is a device this program knows, to be used or not: there is nothing to look for at another speed.</param>
+    private static OstrichOpening Open(IEcuLink link, out bool known) {
         var driver = new OstrichDriver(link);
-        var problem = driver.Recognise(out otherDevice);
+        var problem = driver.Recognise(out known);
         if (problem is null) {
             driver.Identity = new OstrichIdentity(driver.version[0], driver.version[1], driver.ReadSerial());
             problem = driver.FindBank();
@@ -410,17 +434,16 @@ public sealed class OstrichDriver : IDisposable {
 
     /// <summary>
     /// Asks what is there. Null when it is an Ostrich; otherwise the problem, and in
-    /// <paramref name="otherDevice"/> whether it is a device that is known to be something else.
+    /// <paramref name="known"/> whether it is a device this program knows, an Ostrich or another.
     /// </summary>
-    private string? Recognise(out bool otherDevice) {
-        otherDevice = false;
+    private string? Recognise(out bool known) {
         var found = FindVersion(settleFirst: false);
+        known = found == EmulatorOutcome.Good;
         if (found == EmulatorOutcome.NoReply) {
             return $"No Ostrich answers on {link.Name}. Check that its USB cable is plugged in and that the port chosen is the Ostrich's.";
         }
         if (found == EmulatorOutcome.Good) {
             if (IsOstrich) return null;
-            otherDevice = true;
             return $"What answers on {link.Name} is {OtherDevice}, not an Ostrich. Choose the port the Ostrich is on.";
         }
         return $"Something answers on {link.Name}, but not as an Ostrich does. Check that the port chosen is the Ostrich's.";

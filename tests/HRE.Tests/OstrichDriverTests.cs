@@ -473,6 +473,55 @@ public class OstrichDriverTests {
         Assert.True(stays.Finished);
     }
 
+    /// <summary>Hands out the scripts as <see cref="Port"/> does, but the port is still taken the given number of times before each opening after the first.</summary>
+    private static (Func<int, IEcuLink> Open, List<int> Speeds) SlowPort(int taken, params ScriptedLink[] links) {
+        var speeds = new List<int>();
+        var left = 0;
+        return (speed => {
+            if (left-- > 0) throw new LinkException("could not open COM3: another program is using it");
+            left = taken;
+            speeds.Add(speed);
+            return links[speeds.Count - 1];
+        }, speeds);
+    }
+
+    [Fact]
+    public void APortThatIsNotReleasedAtOnceIsOpenedALittleLater() {
+        using var slow = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSpeed, Yes);
+        using var fast = Found(Version1);
+        var (open, speeds) = SlowPort(2, Silent(), slow, fast);
+        using var driver = OstrichDriver.Open(open).Driver;
+        Assert.NotNull(driver);
+        Assert.Equal([921600, 115200, 921600], speeds);
+        Assert.True(slow.Finished && fast.Finished);
+    }
+
+    /// <summary>The port closed for a change of speed does not open again, before or after the Ostrich was told to change.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APortThatDoesNotOpenAgainIsAProblemAndNotAnException(bool afterTheChange) {
+        using var slow = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSpeed, Yes);
+        ScriptedLink[] links = afterTheChange ? [Silent(), slow] : [Silent()];
+        var opened = 0;
+        var opening = OstrichDriver.Open(_ => opened < links.Length ? links[opened++] : throw new LinkException("could not open COM3: another program is using it"));
+        Assert.Null(opening.Driver);
+        Assert.Equal("The port did not open again for a change of speed. Close any other program that uses it, then try again.", opening.Problem);
+        Assert.Equal(links.Length, opened);
+        Assert.Equal(afterTheChange, slow.Finished);
+    }
+
+    /// <summary>A port that cannot be opened in the first place is the caller's to know, as with every link.</summary>
+    [Fact]
+    public void APortThatNeverOpensIsALinkThatCouldNotBeOpened() {
+        var tries = 0;
+        Assert.Throws<LinkException>(() => OstrichDriver.Open(_ => {
+            tries++;
+            throw new LinkException("could not open COM3: there is no such serial port");
+        }));
+        Assert.Equal(1, tries);
+    }
+
     [Fact]
     public void NothingAtEitherSpeedIsSaidOnce() {
         using var first = Silent();
