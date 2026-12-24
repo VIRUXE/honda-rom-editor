@@ -4,4 +4,9 @@
     <TargetFramework>net11.0</TargetFramework>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\HRE.Core\HRE.Core.csproj" />
+    <ProjectReference Include="..\HRE.Comms\HRE.Comms.csproj" />
+  </ItemGroup>
+
 </Project>

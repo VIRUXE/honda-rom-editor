@@ -1,0 +1,279 @@
+using HRE.Comms;
+using HRE.Core;
+using HRE.Datalog;
+using HRE.Definitions;
+
+namespace HRE.Tests;
+
+/// <summary>A small ROM with a fuel table for each cam and two sets of them, whose positions can be worked out by hand.</summary>
+internal static class SmallRom {
+    /// <summary>
+    /// Columns 10, 40, 80 and 120. Rows of the low cam at 500, 1000, 2000 and 4000 rpm (0, 64, 128
+    /// and 192 on the scale that doubles every 64 steps), of the high cam at 1000, 3000, 5000 and
+    /// 7000 rpm (20, 60, 100 and 140 times 50). The second set has its columns at 0, 100, 200 and 250.
+    /// </summary>
+    public static RomImage Image { get; } = Build();
+
+    private static RomImage Build() {
+        var rom = new byte[0x400];
+        new byte[] { 10, 40, 80, 120 }.CopyTo(rom, 0x100);
+        new byte[] { 0, 64, 128, 192 }.CopyTo(rom, 0x110);
+        new byte[] { 20, 60, 100, 140 }.CopyTo(rom, 0x120);
+        new byte[] { 0, 100, 200, 250 }.CopyTo(rom, 0x130);
+        return new RomImage(rom);
+    }
+
+    public static ParamDef Low { get; } = Table("Fuel Map (Low Cam)", 0x200, false, 0x100);
+    public static ParamDef High { get; } = Table("Fuel Map (High Cam)", 0x210, true, 0x100);
+    public static ParamDef SecondLow { get; } = Table("Fuel Map 2 (Low Cam)", 0x220, false, 0x130);
+    public static ParamDef SecondHigh { get; } = Table("Fuel Map 2 (High Cam)", 0x230, true, 0x130);
+
+    private static ParamDef Table(string name, int at, bool high, int columns) => new() {
+        Category = "Fuel",
+        Name = name,
+        Offset = at,
+        Kind = new ParamKind.Table(4, 4),
+        Vtec = high,
+        RowAxis = high
+            ? Axis.At("RPM", 0x120, null, AxisEncoding.Bytes) with { Scale = 50 }
+            : Axis.At("RPM", 0x110, null, AxisEncoding.LogBytes) with { Scale = 500 },
+        // As the factory programs have it: 2 x (reading - 24), for readings of 0Bh to A1h.
+        ColAxis = Axis.At("MAP", columns, null, AxisEncoding.Bytes) with { FromMap = new MapStep(2, -48, 0x0B, 0xA1) },
+    };
+
+    /// <summary>A frame of <paramref name="layout"/> with these values, the others zero.</summary>
+    public static byte[] Frame(DatalogLayout layout, params (string Id, int Value)[] values) {
+        var frame = new byte[layout.Length];
+        foreach (var (id, value) in values) {
+            var channel = layout.Channels.Single(c => c.Id == id);
+            frame[channel.Offset] = (byte)value;
+            if (channel.Size == 2) frame[channel.Offset + 1] = (byte)(value >> 8);
+        }
+        return frame;
+    }
+}
+
+/// <summary>What a frame of each protocol says of the engine and of its place in the fuel table (issue 22).</summary>
+public class FrameReaderTests {
+    /// <summary>The values of the P28-230 project's stream routine that matter here.</summary>
+    private static readonly DatalogLayout Stream = new([("rpm_period", 2), ("injector", 2), ("map", 1), ("tps", 1), ("ect", 1), ("o2", 1)]);
+
+    /// <summary>Those of the list most ROMs with the single-byte routine have.</summary>
+    private static readonly DatalogLayout Common = new([("rpm_period", 2), ("map", 1), ("tps", 1), ("ect", 1), ("ram_11F", 1), ("ram_114", 1), ("ram_3D4", 1), ("ram_3D5", 1)]);
+
+    private static readonly FuelTables OneCam = new(SmallRom.Low);
+    private static readonly FuelTables TwoCams = new(SmallRom.Low, SmallRom.High);
+    private static readonly FuelTables TwoSets = new(SmallRom.Low, SmallRom.High, SmallRom.SecondLow, SmallRom.SecondHigh);
+
+    /// <summary>3000 rpm, 82 of the pressure sensor, half throttle, warm.</summary>
+    private static readonly (string, int)[] Cruise = [("rpm_period", 625), ("map", 0x40), ("tps", 0x7F), ("ect", 0x21)];
+
+    private static byte[] Frame(DatalogLayout layout, params (string, int)[] more) => SmallRom.Frame(layout, [.. Cruise, .. more]);
+
+    [Fact]
+    public void ThePlaceIsWorkedOutFromTheEngineSpeedAndThePressure() {
+        var reading = new FrameReader(Stream, SmallRom.Image, OneCam).Read(Frame(Stream));
+        Assert.Equal(FramePlace.InTable, reading.Place);
+        Assert.Same(SmallRom.Low, reading.Table);
+        Assert.Equal(3000, reading.Rpm);
+        // 3000 rpm is 500 x 4 x 1.5: 2 x 64 + 32 = 160, halfway from row 2 (128) to row 3 (192).
+        Assert.Equal(2.5, reading.Row!.Value, 4);
+        // 2 x (64 - 24) = 80 is column 2.
+        Assert.Equal(2, reading.Col!.Value, 4);
+
+        // On the high cam's axis 3000 rpm is 60, row 1.
+        var place = Assert.NotNull(new FrameReader(Stream, SmallRom.Image, TwoCams).PlaceIn(SmallRom.High, Frame(Stream)));
+        Assert.Equal(1, place.Row, 4);
+        Assert.Equal(2, place.Col, 4);
+        // A reading of 29 is 10, the first column, and one of 32 is 16, a fifth of the way to 40.
+        Assert.Equal(0.2, new FrameReader(Stream, SmallRom.Image, OneCam).Read(Frame(Stream, ("map", 32))).Col!.Value, 4);
+        // Beyond the table the engine is at its edge, as it is for the ECU.
+        Assert.Equal(3, new FrameReader(Stream, SmallRom.Image, OneCam).Read(Frame(Stream, ("map", 0xA1), ("rpm_period", 200))).Col!.Value);
+    }
+
+    [Fact]
+    public void TheSensorsAreReadInTheUnitsOfAPerson() {
+        var reader = new FrameReader(Stream, SmallRom.Image, OneCam);
+        // Of the notes: 2Dh is 10 %, 7Fh 50 % and E6h 100 %; a coolant reading of 21h is 88 degrees.
+        Assert.Equal(10, reader.Read(Frame(Stream, ("tps", 0x2D))).Throttle!.Value, 6);
+        Assert.Equal(50, reader.Read(Frame(Stream)).Throttle!.Value, 0.2);
+        Assert.Equal(100, reader.Read(Frame(Stream, ("tps", 0xE6))).Throttle!.Value, 6);
+        Assert.Equal(87.7, reader.Read(Frame(Stream)).Coolant!.Value, 0.1);
+        // An engine that is not turning.
+        Assert.Equal(0, reader.Read(Frame(Stream, ("rpm_period", 0))).Rpm);
+    }
+
+    [Fact]
+    public void LambdaIsWhatTheCallerMakesOfTheSensorsInput() {
+        var frame = Frame(Stream, ("o2", 51));
+        // The frame has a voltage, and nothing says which sensor gives it.
+        Assert.Null(new FrameReader(Stream, SmallRom.Image, OneCam).Read(frame).Lambda);
+        var wideband = new FrameReader(Stream, SmallRom.Image, OneCam) { Lambda = count => count == 0 ? null : 0.7 + count / 510.0 };
+        Assert.Equal(0.8, wideband.Read(frame).Lambda!.Value, 6);
+        Assert.Null(wideband.Read(Frame(Stream)).Lambda);
+        Assert.Null(new FrameReader(Common, SmallRom.Image, OneCam) { Lambda = _ => 1 }.Read(Frame(Common)).Lambda);
+    }
+
+    [Fact]
+    public void NoProtocolTellsOfTheClosedLoop() => Assert.Null(new FrameReader(EctuneDriver.FullFrame, SmallRom.Image, OneCam).Read(Frame(EctuneDriver.FullFrame)).ClosedLoop);
+
+    [Fact]
+    public void AnInjectorTimeOfZeroIsAFuelCutAndMoreIsNotTheEndOfOne() {
+        var reader = new FrameReader(Stream, SmallRom.Image, OneCam);
+        Assert.True(reader.Read(Frame(Stream)).FuelCut);
+        // The rev limiter of the P30 type shuts the injectors and this value does not show it.
+        Assert.Null(reader.Read(Frame(Stream, ("injector", 0x02E9))).FuelCut);
+        // In eCtune's ROM the value was zero in both kinds of cut.
+        var ectune = new FrameReader(EctuneDriver.FullFrame, SmallRom.Image, OneCam);
+        Assert.True(ectune.Read(Frame(EctuneDriver.FullFrame)).FuelCut);
+        Assert.False(ectune.Read(Frame(EctuneDriver.FullFrame, ("injector", 0x02C4))).FuelCut);
+        // The common single-byte list has no injector time by name, but the two halves of another.
+        var common = new FrameReader(Common, SmallRom.Image, OneCam);
+        Assert.True(common.Read(Frame(Common)).FuelCut);
+        Assert.Null(common.Read(Frame(Common, ("ram_3D5", 1))).FuelCut);
+        Assert.Null(common.Read(Frame(Common, ("ram_3D4", 1))).FuelCut);
+        // Nothing to tell it by.
+        var without = new DatalogLayout([("rpm_period", 2), ("map", 1), ("tps", 1)]);
+        Assert.Null(new FrameReader(without, SmallRom.Image, OneCam).Read(new byte[4]).FuelCut);
+    }
+
+    [Theory]
+    [InlineData(0x00, "Fuel Map (Low Cam)")]
+    [InlineData(0x02, "Fuel Map (High Cam)")]
+    [InlineData(0xFD, "Fuel Map (Low Cam)")]    // every bit but the one
+    public void TheSingleByteListTellsTheCam(int flags, string table) {
+        foreach (var (id, others) in new[] { ("ram_11F", "ram_114"), ("ram_21F", "ram_11C") }) {
+            var layout = new DatalogLayout([("rpm_period", 2), ("map", 1), ("tps", 1), ("ect", 1), (id, 1), (others, 1)]);
+            var reading = new FrameReader(layout, SmallRom.Image, TwoCams).Read(Frame(layout, (id, flags)));
+            Assert.Equal(table, reading.Table!.Name);
+        }
+    }
+
+    [Fact]
+    public void AFrameWithTheOtherRoadToTheHighCamTableIsNotTrustedToTellTheLowOne() {
+        // With bit 5 of 114h the program can take the high-cam table with the flag clear.
+        var reader = new FrameReader(Common, SmallRom.Image, TwoCams);
+        var reading = reader.Read(Frame(Common, ("ram_114", 0x20)));
+        Assert.Equal((FramePlace.TableNotKnown, null, null, null), (reading.Place, reading.Table, reading.Row, reading.Col));
+        Assert.Same(SmallRom.High, reader.Read(Frame(Common, ("ram_114", 0x20), ("ram_11F", 0x02))).Table);
+        Assert.Same(SmallRom.Low, reader.Read(Frame(Common, ("ram_114", 0xDF))).Table);
+    }
+
+    [Fact]
+    public void TheFullFrameOfEctuneTellsTheCamAndTheSetOfMaps() {
+        var layout = EctuneDriver.FullFrame;
+        var reader = new FrameReader(layout, SmallRom.Image, TwoSets);
+        ParamDef? Table(params (string, int)[] more) => reader.Read(Frame(layout, more)).Table;
+        Assert.Same(SmallRom.Low, Table());
+        Assert.Same(SmallRom.High, Table(("ram_3B1", 0x08)));
+        Assert.Same(SmallRom.SecondLow, Table(("ram_409", 0x20)));
+        Assert.Same(SmallRom.SecondHigh, Table(("ram_3B1", 0x08), ("ram_409", 0x20)));
+        Assert.Null(Table(("ram_11C", 0x20)));
+        // The second set has other columns: 80 is eight tenths of the way from 0 to 100.
+        Assert.Equal(0.8, reader.Read(Frame(layout, ("ram_409", 0x20))).Col!.Value, 4);
+        // The definitions have no second set: its table is not known.
+        Assert.Equal(FramePlace.TableNotKnown, new FrameReader(layout, SmallRom.Image, TwoCams).Read(Frame(layout, ("ram_409", 0x20))).Place);
+
+        // The short frame has neither.
+        Assert.False(new FrameReader(EctuneDriver.ShortFrame, SmallRom.Image, TwoSets).TellsTable);
+        Assert.Equal(FramePlace.TableNotKnown, new FrameReader(EctuneDriver.ShortFrame, SmallRom.Image, TwoSets).Read(Frame(EctuneDriver.ShortFrame)).Place);
+        Assert.True(reader.TellsTable);
+    }
+
+    [Fact]
+    public void TheValveIsTheTableOnlyInAProgramThatSwitchesBothTogether() {
+        var layout = new DatalogLayout([("rpm_period", 2), ("map", 1), ("tps", 1), ("ect", 1), ("ram_022", 1)]);
+        // The factory program opens the valve first and takes the other table when the oil pressure has come.
+        Assert.Equal(FramePlace.TableNotKnown, new FrameReader(layout, SmallRom.Image, TwoCams).Read(Frame(layout, ("ram_022", 0x47))).Place);
+
+        // SB P1.0, SB 11Fh.1 ... RB P1.0, RB 11Fh.1
+        byte[] set = [0xC5, 0x22, 0x18, 0xC4, 0x1F, 0x19], clear = [0xC5, 0x22, 0x08, 0xC4, 0x1F, 0x09];
+        var rom = SmallRom.Image.With(set.Select((b, i) => (0x300 + i, b)));
+        Assert.False(new FrameReader(layout, rom, TwoCams).TellsTable);
+        var gold = new FrameReader(layout, rom.With(clear.Select((b, i) => (0x320 + i, b))), TwoCams);
+        Assert.Same(SmallRom.High, gold.Read(Frame(layout, ("ram_022", 0x47))).Table);
+        Assert.Same(SmallRom.Low, gold.Read(Frame(layout, ("ram_022", 0x46))).Table);
+    }
+
+    [Fact]
+    public void WhereTheFrameDoesNotTellTheUserCan() {
+        var reader = new FrameReader(Stream, SmallRom.Image, TwoCams);
+        Assert.False(reader.TellsTable);
+        var reading = reader.Read(Frame(Stream, ("injector", 700)));
+        Assert.Equal((FramePlace.TableNotKnown, null), (reading.Place, reading.Table));
+        // What does not hang on the table is known all the same.
+        Assert.Equal(3000, reading.Rpm);
+
+        var said = new FrameReader(Stream, SmallRom.Image, TwoCams) { WhenNotTold = SmallRom.Low }.Read(Frame(Stream));
+        Assert.Equal((FramePlace.InTable, SmallRom.Low), (said.Place, said.Table));
+        // What the frame does tell goes before what was said.
+        var told = new FrameReader(Common, SmallRom.Image, TwoCams) { WhenNotTold = SmallRom.Low };
+        Assert.Same(SmallRom.High, told.Read(Frame(Common, ("ram_11F", 0x02))).Table);
+        Assert.Throws<ArgumentException>(() => new FrameReader(Stream, SmallRom.Image, OneCam) { WhenNotTold = SmallRom.High });
+    }
+
+    [Fact]
+    public void APressureTheEcuDoesNotTakeGivesNoPlace() {
+        var reader = new FrameReader(Stream, SmallRom.Image, OneCam);
+        foreach (var map in new[] { 0x0A, 0xA2 }) {
+            var reading = reader.Read(Frame(Stream, ("map", map)));
+            Assert.Equal((FramePlace.PressureNotTaken, null, null), (reading.Place, reading.Row, reading.Col));
+            Assert.Same(SmallRom.Low, reading.Table);
+        }
+    }
+
+    [Fact]
+    public void WhatCannotBePlacedSaysWhy() {
+        void Expect(string why, DatalogLayout layout, FuelTables? tables) {
+            var reader = new FrameReader(layout, SmallRom.Image, tables);
+            Assert.Contains(why, reader.Problem, StringComparison.Ordinal);
+            Assert.Equal(FramePlace.NotPossible, reader.Read(new byte[layout.Length]).Place);
+        }
+        Expect("no fuel map", Stream, null);
+        Expect("engine speed", new([("map", 1), ("tps", 1)]), OneCam);
+        Expect("manifold pressure", new([("rpm_period", 2), ("tps", 1)]), OneCam);
+        Expect("throttle", new([("rpm_period", 2), ("map", 1)]), OneCam);
+        Expect("column", Stream, new FuelTables(SmallRom.Low with { ColAxis = SmallRom.Low.ColAxis with { FromMap = null } }));
+        Assert.Null(new FrameReader(Stream, SmallRom.Image, TwoCams).Problem);
+        // Of two sets, one may be read from the sensor and the other not.
+        var half = new FuelTables(SmallRom.Low, SmallRom.High, SmallRom.SecondLow with { ColAxis = SmallRom.SecondLow.ColAxis with { FromMap = null } }, SmallRom.SecondHigh);
+        var mixed = new FrameReader(EctuneDriver.FullFrame, SmallRom.Image, half);
+        Assert.Null(mixed.Problem);
+        Assert.Equal(FramePlace.NotPossible, mixed.Read(Frame(EctuneDriver.FullFrame, ("ram_409", 0x20))).Place);
+        Assert.Equal(FramePlace.InTable, mixed.Read(Frame(EctuneDriver.FullFrame)).Place);
+    }
+
+    [Fact]
+    public void AReadingBecomesASample() {
+        var reader = new FrameReader(Stream, SmallRom.Image, OneCam) { Lambda = _ => 0.95 };
+        var sample = Assert.NotNull(reader.Read(Frame(Stream, ("injector", 700))).At(12.5));
+        Assert.Equal((12.5, 3000, 0.95, null, null), (sample.Time, sample.Rpm, sample.Lambda, sample.FuelCut, sample.ClosedLoop));
+        Assert.Equal(2.5, sample.Row!.Value, 4);
+        Assert.Equal(87.7, sample.Coolant!.Value, 0.1);
+        // Without a place it is still a sample; without engine speed or throttle it is none.
+        Assert.Null(Assert.NotNull(reader.Read(Frame(Stream, ("map", 0))).At(1)).Row);
+        Assert.Null(new FrameReader(new([("map", 1), ("tps", 1)]), SmallRom.Image, OneCam).Read(new byte[2]).At(1));
+    }
+
+    [Fact]
+    public void TheFuelMapsAreFoundByTheNamesTheDefinitionsGiveThem() {
+        Assert.Null(FuelTables.Of([]));
+        Assert.Null(FuelTables.Of([SmallRom.High]));
+        Assert.Equal(OneCam, FuelTables.Of([SmallRom.Low]));
+        Assert.Equal(TwoSets, FuelTables.Of([SmallRom.SecondHigh, SmallRom.High, SmallRom.SecondLow, SmallRom.Low]));
+        Assert.Equal(["Fuel Map (Low Cam)", "Fuel Map (High Cam)"], TwoCams.All.Select(t => t.Name));
+
+        // Every pack that ships has them under these names; so does the base.
+        var (packs, errors) = DefinitionPacks.LoadDirectory(Path.Combine(Workspace.RepositoryRoot, "packs"));
+        Assert.Empty(errors);
+        Assert.All(packs, p => {
+            var names = p.Params.Select(d => d.Name).ToList();
+            Assert.Contains(FuelTables.LowName, names);
+            Assert.Contains(FuelTables.HighName, names);
+            Assert.Equal(p.Id == "ectune-273", names.Contains(FuelTables.SecondLowName) && names.Contains(FuelTables.SecondHighName));
+        });
+        var project = ParamDefinitions.Parse(File.ReadAllText(Path.Combine(Workspace.P28Base, "definitions.toml"))).Params.Select(p => p.Name).ToList();
+        Assert.Contains(FuelTables.LowName, project);
+        Assert.Contains(FuelTables.HighName, project);
+    }
+}
