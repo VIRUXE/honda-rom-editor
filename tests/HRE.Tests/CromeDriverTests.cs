@@ -304,8 +304,10 @@ public class CromeCorpusTests {
     /// </summary>
     private static void Logged(string relative, Func<IEcuLink, byte[], IDatalogDriver> make, byte stray, string protocol) {
         var path = Path.Combine(Workspace.Root, relative);
-        using var ecu = new VirtualEcu(path, oneWire: false, seconds: 60, control: true);
-        using var link = TcpLink.Connect("127.0.0.1", ecu.LinePort, TimeSpan.FromSeconds(5));
+        VirtualEcu.OnLine(() => new VirtualEcu(path, oneWire: false, seconds: 60, control: true), (ecu, link) => Logged(ecu, link, path, make, stray, protocol));
+    }
+
+    private static void Logged(VirtualEcu ecu, TcpLink link, string path, Func<IEcuLink, byte[], IDatalogDriver> make, byte stray, string protocol) {
         using var control = new TcpClient("127.0.0.1", ecu.ControlPort);
         using var answers = new StreamReader(control.GetStream());
         var driver = make(link, File.ReadAllBytes(path));

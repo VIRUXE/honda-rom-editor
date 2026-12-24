@@ -232,9 +232,10 @@ public class EctuneVirtualEcuTests {
     private const string BaseRom = "hondaecu/test-roms/editors/ectune/eCt-273-v0.0.65.bin";
 
     [VirtualEcuFact(BaseRom)]
-    public void TheRomIsLoggedFollowsTheEngineAndIsFoundAgainWhenOutOfStep() {
-        using var ecu = new VirtualEcu(Path.Combine(Workspace.Root, BaseRom), oneWire: false, seconds: 60, control: true);
-        using var link = TcpLink.Connect("127.0.0.1", ecu.LinePort, TimeSpan.FromSeconds(5));
+    public void TheRomIsLoggedFollowsTheEngineAndIsFoundAgainWhenOutOfStep() =>
+        VirtualEcu.OnLine(() => new VirtualEcu(Path.Combine(Workspace.Root, BaseRom), oneWire: false, seconds: 60, control: true), Logged);
+
+    private static void Logged(VirtualEcu ecu, TcpLink link) {
         using var control = new TcpClient("127.0.0.1", ecu.ControlPort);
         using var answers = new StreamReader(control.GetStream());
         var driver = new EctuneDriver(link, EctuneDriver.FullFrame);

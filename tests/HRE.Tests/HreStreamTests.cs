@@ -314,10 +314,11 @@ public class HreStreamTests {
         Assert.True(built.Succeeded, string.Join("\n", built.Diagnostics.Concat<object>(built.Problems)));
         var plan = HreLogging.Plan(built.Image!.Bytes);
         Assert.NotNull(plan);
-        var layout = plan.Layout;
+        VirtualEcu.OnLine(() => new VirtualEcu(project.OutputPath, oneWire: false, seconds: 90, control: true), (ecu, link) => Logged(ecu, link, plan, built.Image.Bytes));
+    }
 
-        using var ecu = new VirtualEcu(project.OutputPath, oneWire: false, seconds: 90, control: true);
-        using var link = TcpLink.Connect("127.0.0.1", ecu.LinePort, TimeSpan.FromSeconds(5));
+    private static void Logged(VirtualEcu ecu, TcpLink link, HreStreamPlan plan, ReadOnlySpan<byte> image) {
+        var layout = plan.Layout;
         using var control = new TcpClient("127.0.0.1", ecu.ControlPort);
         using var answers = new StreamReader(control.GetStream());
         var driver = new HreStreamDriver(link, plan);
@@ -390,7 +391,7 @@ public class HreStreamTests {
         Assert.Equal(ReadOutcome.Good, driver.Read(frame));
         Assert.Equal(DatalogProtocols.HreStream, DatalogProtocols.Detect(link));
         Assert.Equal(0, link.Read(silence, TimeSpan.FromMilliseconds(100)));
-        var opening = DatalogProtocols.Open(link, built.Image.Bytes, declared: null);
+        var opening = DatalogProtocols.Open(link, image, declared: null);
         Assert.Equal((DatalogProtocols.HreStream, ProtocolSource.RomRoutine, null), (opening.Protocol, opening.Source, opening.Problem));
         Assert.Equal(ReadOutcome.Good, opening.Driver!.Read(frame));
         // The factory ROM is not the one in the ECU: its pack names no protocol and it holds no list.
