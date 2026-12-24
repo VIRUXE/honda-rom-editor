@@ -40,10 +40,26 @@ public sealed class P07VirtualEcuTests {
     /// <summary>The electrical load detector's reading, one byte, 5 V full scale.</summary>
     private const string LoadCell = "3C6";
 
-    /// <summary>The fault flags and the stored code word.</summary>
-    private static readonly string[] Faults = ["99-9D", "212-215"];
+    /// <summary>The fault flags, one bit for each check that has just failed, and the stored codes, bit 0 of the first byte code 1.</summary>
+    private static readonly string[] FaultBytes = ["99-9D", "212-215"];
+
+    private const int FlagCount = 5;
 
     private const string Idle = "rpm=800 map=35 tps=0";
+
+    /// <summary>
+    /// What the program holds against the engine over a while: every flag that was up at some
+    /// moment, every flag that was never down, and the codes stored at the end.
+    /// </summary>
+    private sealed record FaultState(string Raised, string Standing, string Codes);
+
+    /// <summary>
+    /// The faults of a healthy idle: no code, no flag that stays, and one that comes and goes,
+    /// <c>9Ch.0</c>. The main loop raises it (37CAh) when it finds a TDC edge that no crank tooth
+    /// has taken yet, and clears it on its next pass; the TDC edge falls between two teeth, so that
+    /// is part of a good idle. It becomes code 4 only after 45 such passes without a tooth.
+    /// </summary>
+    private static readonly FaultState HealthyIdle = new("0000000100", "0000000000", "00000000");
 
     private sealed record Images(string P28, string P07);
 
@@ -112,6 +128,27 @@ public sealed class P07VirtualEcuTests {
             return [.. answer.Skip(1).Select(b => byte.Parse(b, NumberStyles.HexNumber, CultureInfo.InvariantCulture))];
         }
 
+        /// <summary>
+        /// The faults over at least a second. One reading says nothing about the flags: the program
+        /// clears them on every pass, about 6 ms, and raises again those whose check fails, so
+        /// <c>9Ch.0</c> is up in about one reading of thirteen at idle. The watch goes on until it has
+        /// seen that one, 10 s at most, so that what it returns does not hang on when it began.
+        /// </summary>
+        public FaultState Faults() {
+            var raised = new byte[FlagCount];
+            var standing = Enumerable.Repeat((byte)0xFF, FlagCount).ToArray();
+            byte[] now;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            do {
+                now = Ram(FaultBytes);
+                for (var i = 0; i < FlagCount; i++) {
+                    raised[i] |= now[i];
+                    standing[i] &= now[i];
+                }
+            } while (clock.Elapsed < TimeSpan.FromSeconds(1) || (!Bit(raised[3], 0) && clock.Elapsed < TimeSpan.FromSeconds(10)));
+            return new FaultState(Convert.ToHexString(raised), Convert.ToHexString(standing), Convert.ToHexString(now[FlagCount..]));
+        }
+
         /// <summary>The outputs as the ECU answers them: <c>port_c</c>, <c>p4_edges</c> and so on.</summary>
         public Dictionary<string, string> Outputs() {
             var answer = Say("outputs").Split(' ');
@@ -150,18 +187,18 @@ public sealed class P07VirtualEcuTests {
         }
     }
 
-    /// <summary>The switch byte and the fault bytes of a run through the same steps on every board.</summary>
-    private sealed record Seen(byte[] FaultsAtIdle, (byte On, byte Off) Starter, (byte On, byte Off) VtecPressure, (byte On, byte Off) AirCon, (byte On, byte Off) Brake, byte[] Load, byte[] FaultsAfter);
+    /// <summary>The switch byte and the faults of a run through the same steps on every board.</summary>
+    private sealed record Seen(FaultState FaultsAtIdle, (byte On, byte Off) Starter, (byte On, byte Off) VtecPressure, (byte On, byte Off) AirCon, (byte On, byte Off) Brake, byte[] Load, FaultState FaultsAfter);
 
     private static Seen Run(Bench bench) {
-        var atIdle = bench.Ram(Faults);
+        var atIdle = bench.Faults();
         var starter = bench.Toggle("starter");
         var vtec = bench.Toggle("vtec_pressure");
         var ac = bench.Toggle("ac");
         var brake = bench.Toggle("brake");
         byte[] load = [bench.Load(1.0), bench.Load(4.0)];
         bench.Set(Idle, 2000);
-        return new Seen(atIdle, starter, vtec, ac, brake, load, bench.Ram(Faults));
+        return new Seen(atIdle, starter, vtec, ac, brake, load, bench.Faults());
     }
 
     private static bool Bit(byte value, int bit) => (value >> bit & 1) != 0;
@@ -169,8 +206,8 @@ public sealed class P07VirtualEcuTests {
     /// <summary>
     /// The P07 build on the P07 board boots, answers on the HRE stream, takes engine speed, load and
     /// throttle from the control channel, reads each P07 input where that board has it, drives the
-    /// P28's crank phase line on port C bit 7 and never P4.0, and holds the same fault bytes as the
-    /// P28 build on the P28 board through the same steps.
+    /// P28's crank phase line on port C bit 7 and never P4.0, and raises the same fault flags and
+    /// stores the same codes as the P28 build on the P28 board through the same steps.
     /// </summary>
     [P07BoardFact]
     public async Task TheP07BuildRunsOnTheP07Board() {
@@ -202,9 +239,10 @@ public sealed class P07VirtualEcuTests {
         Assert.InRange(seen.Load[0], 0x31, 0x35);
         Assert.InRange(seen.Load[1], 0xCA, 0xCE);
 
-        // The same steps on the P28 build and board: the same switch bytes, load and fault bytes.
-        Assert.Equal(Convert.ToHexString(p28.FaultsAtIdle), Convert.ToHexString(seen.FaultsAtIdle));
-        Assert.Equal(Convert.ToHexString(p28.FaultsAfter), Convert.ToHexString(seen.FaultsAfter));
+        // The same steps on the P28 build and board: the same switch bytes, load and faults.
+        Assert.Equal(HealthyIdle, p28.FaultsAtIdle);
+        Assert.Equal(p28.FaultsAtIdle, seen.FaultsAtIdle);
+        Assert.Equal(p28.FaultsAfter, seen.FaultsAfter);
         Assert.Equal([p28.Starter, p28.VtecPressure, p28.AirCon, p28.Brake], [seen.Starter, seen.VtecPressure, seen.AirCon, seen.Brake]);
         Assert.Equal(p28.Load, seen.Load);
     }
