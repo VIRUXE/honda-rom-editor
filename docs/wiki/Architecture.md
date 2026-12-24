@@ -16,7 +16,7 @@
 
 - Stateless logic lives in static classes (`Checksum`, `TableMath`, `OverlayOps`, `ConfigInc`, frame codecs). Instances exist only for things with state or a lifetime: the ROM document, links, drivers, devices, forms.
 - No mutable static state. A ROM image is immutable; every edit produces a new image and an undo step.
-- Interfaces only where there are several real implementations (links, datalog drivers, ROM emulators).
+- Interfaces only where there are several real implementations (links, datalog drivers).
 - Opening braces stay on the line that opens the block (see `.editorconfig`).
 - The interface follows the [[Design principles]]. One black theme, no setting; colours come from `DarkTheme` only, which hands out the user's contrast theme when Windows has one on.
 - The window holds no logic and no wording of its own: `RomSession.Open` says what came of opening a file, `Details` builds every page and so holds every sentence, `PageView` shows a page as standard controls. All three are tested without showing a window.
@@ -63,10 +63,12 @@ The drivers share one interface, `IDatalogDriver`: the layout of a frame, `Conne
 
 ## ROM emulator drivers
 
-`OstrichDriver` speaks the Moates Ostrich protocol over a link. It is one class and not an interface with implementations: the other emulators on [[Hardware]] speak the same protocol, and what differs between them is what a device can do, which it is asked (`RunningBank` is null when it has no banks). An interface comes when a device with another protocol does.
+`OstrichDriver` speaks the Moates Ostrich protocol over a link. It is one class and not an interface with implementations: One ROM is made to speak the same protocol, and what differs is what a device can do, which it is asked (`SelectedBank` is null when it has no banks). Whether the CobraRTP takes the plain commands this driver sends is not known; see [[Hardware]]. An interface comes when a device needs another driver.
 
 - **Finding it.** `Open` takes a link that is open, or a function that opens a serial port at a given speed. The change of speed is done with the second; a link has no speed of its own, and a TCP connection never gets the command. It returns the driver, or the reason there is none.
 - **Addresses are those of the ROM file.** Where the ROM lies in the emulator's memory is the driver's business.
 - **One `Write`** for the upload of a ROM and for a cell changed while the engine runs. Fewer than 256 bytes always go in one command.
 - **Every result says how far it came**, what went wrong and a sentence for the user. As with the datalog drivers, only a lost link is an exception; a transfer that is told to stop ends between two blocks with the usual one.
-- **After a bad answer** the driver lets the line go silent until the device has dropped what it was waiting for, and finds it by its version again before the next command. It repeats nothing by itself.
+- **After a bad answer** the driver lets the line go silent until the device has dropped what it was waiting for, finds it by its version again, asks which bank the ECU runs from and selects the bank it was working in, all before the next command. It repeats no other command by itself.
+- **It claims no more than the device said.** `RunningBank` is what the device last answered, and null while a change of it has no answer. `SelectedBank`, where reads and writes go, can differ from it after a restart of the device: who writes to a running engine compares the two.
+- **A port that does not open again** for a change of speed is a problem like any other. When the port cannot be opened in the first place, that is the `LinkException` of the link.
