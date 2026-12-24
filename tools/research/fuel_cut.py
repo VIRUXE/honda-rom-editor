@@ -9,6 +9,9 @@ A drive with a cruise, a throttle closed at 4000 rpm and a pull past the rev lim
 For each leg after the first idle it prints how long the injectors stood still (no opening within
 50 ms before or after) and, of that time, how long the logged value was zero; and the other way
 round, how long the value was zero while the injectors opened.
+
+The time the injectors stood still is a lower bound: it takes about 0.11 s without an opening for
+a cut to be seen at all, and a longer cut comes out short by about as much.
 """
 import csv
 import os
