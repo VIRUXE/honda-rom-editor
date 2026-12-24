@@ -103,6 +103,9 @@ public sealed class OstrichDriver : IDisposable {
     /// <summary>How often a plain read is tried on a device set to a vendor: once more than one damaged answer can spoil.</summary>
     private const int VendorTries = 2;
 
+    /// <summary>How often a device that is being opened is asked for its bank before it is taken to have none, or to be out of order.</summary>
+    private const int BankTries = 3;
+
     /// <summary>How long the version may take. It is what tells whether anything is there, so it is short.</summary>
     private static readonly TimeSpan VersionTimeout = TimeSpan.FromMilliseconds(400);
 
@@ -372,14 +375,23 @@ public sealed class OstrichDriver : IDisposable {
     }
 
     /// <summary>
-    /// Has reads and writes go to the bank the ECU runs from. A device that refuses the question
-    /// which one that is has no banks. Any other wrong answer is a problem: without the bank, a
-    /// change could go where the ECU does not read. Returns it, or null.
+    /// Has reads and writes go to the bank the ECU runs from. A question damaged on the way is
+    /// refused with the same byte as one the device does not know, so it is asked again, and only
+    /// a device that refuses it every time is taken to have no banks. Anything else that goes on
+    /// going wrong is a problem: without the bank, a change could go where the ECU does not read.
+    /// Returns it, or null.
     /// </summary>
     private string? FindBank() {
-        var outcome = FindAgain();
-        if (outcome == EmulatorOutcome.Good) outcome = SettleBanks();
-        return outcome == EmulatorOutcome.Good || (outcome == EmulatorOutcome.Refused && RunningBank is null) ? null : ReadProblem(outcome);
+        var outcome = EmulatorOutcome.NoReply;
+        var refusals = 0;
+        for (var attempt = 0; attempt < BankTries; attempt++) {
+            outcome = FindAgain();
+            // Once the bank is known, finding the device again has selected it too.
+            if (outcome == EmulatorOutcome.Good && SelectedBank is null) outcome = SettleBanks();
+            if (outcome == EmulatorOutcome.Good) return null;
+            if (outcome == EmulatorOutcome.Refused && RunningBank is null) refusals++;
+        }
+        return refusals == BankTries ? null : ReadProblem(outcome);
     }
 
     private (byte? Vendor, string? Serial) ReadSerial() {

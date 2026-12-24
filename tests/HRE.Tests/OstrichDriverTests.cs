@@ -207,11 +207,38 @@ public class OstrichDriverTests {
         Assert.True(whole.Finished);
     }
 
+    /// <summary>The question about the bank has no answer of its own that says "damaged": a sum that is wrong is refused with the byte a device without banks answers.</summary>
     [Theory]
-    [InlineData(new byte[] { })]
+    [InlineData(new byte[] { 0x3F })]
     [InlineData(new byte[] { 0x20 })]
-    public void AnOstrichWhoseBankIsNotKnownIsNotUsed(byte[] reply) {
-        using var link = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, Serial).Expect(AskRunning, reply);
+    [InlineData(new byte[] { })]
+    public void AQuestionAboutTheBankThatGoesWrongOnceIsAskedAgain(byte[] reply) {
+        using var link = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, Serial).Expect(AskRunning, reply)
+            .Expect(AskVersion, Version2).Expect(AskRunning, [0x03]).Expect([0x42, 0x52, 0x03, 0x97], Yes);
+        using var driver = Driver(link);
+        Assert.Equal((3, 3), (driver.RunningBank, driver.SelectedBank));
+        Assert.True(link.Finished);
+    }
+
+    /// <summary>The bank is known and the choice of it goes wrong: both are done again, and the device is not taken for one without banks.</summary>
+    [Fact]
+    public void AFirstChoiceOfTheBankThatGoesWrongIsMadeAgain() {
+        using var link = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, Serial).Expect(AskRunning, [0x03]).Expect([0x42, 0x52, 0x03, 0x97], No)
+            .Expect(AskVersion, Version2).Expect(AskRunning, [0x03]).Expect([0x42, 0x52, 0x03, 0x97], Yes);
+        using var driver = Driver(link);
+        Assert.Equal((3, 3), (driver.RunningBank, driver.SelectedBank));
+        Assert.True(link.Finished);
+    }
+
+    /// <summary>Only a device that refuses the question each time has no banks. One that also answers something else, or nothing, is one whose bank is not known.</summary>
+    [Theory]
+    [InlineData(new byte[] { }, new byte[] { }, new byte[] { })]
+    [InlineData(new byte[] { 0x20 }, new byte[] { 0x20 }, new byte[] { 0x20 })]
+    [InlineData(new byte[] { 0x3F }, new byte[] { 0x20 }, new byte[] { 0x3F })]
+    [InlineData(new byte[] { 0x3F }, new byte[] { 0x3F }, new byte[] { })]
+    public void AnOstrichWhoseBankIsNotKnownIsNotUsed(byte[] first, byte[] second, byte[] third) {
+        using var link = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, Serial).Expect(AskRunning, first)
+            .Expect(AskVersion, Version2).Expect(AskRunning, second).Expect(AskVersion, Version2).Expect(AskRunning, third);
         var opening = OstrichDriver.Open(link);
         Assert.Null(opening.Driver);
         Assert.NotNull(opening.Problem);
@@ -346,9 +373,12 @@ public class OstrichDriverTests {
 
     [Fact]
     public void ADeviceWithNoBanksSaysSoAndIsSentNothing() {
-        using var link = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSerial, Serial).Expect(AskRunning, No);
+        using var link = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSerial, Serial).Expect(AskRunning, No)
+            .Expect(AskVersion, Version1).Expect(AskRunning, No).Expect(AskVersion, Version1).Expect(AskRunning, No);
         using var driver = Driver(link);
         Assert.Null(driver.RunningBank);
+        Assert.Null(driver.SelectedBank);
+        Assert.True(link.Finished);
         var written = link.Written.Count;
         foreach (var result in new[] { driver.SelectBank(1), driver.RunBank(1), driver.StartWithBank(0) }) {
             Assert.Equal(EmulatorOutcome.Refused, result.Outcome);
@@ -841,6 +871,21 @@ public class OstrichVirtualEcuTests(ITestOutputHelper output) {
         Assert.Null(driver.SelectBank(2).Problem);
         Assert.Null(driver.Read(0x7051, held).Problem);
         Assert.Equal(change, held);
+        Assert.Equal((2, 2), (driver.RunningBank, driver.SelectedBank));
+    }
+
+    /// <summary>The question about the bank reaches the emulator damaged while it is opened, and is refused: the emulator is still known to have banks.</summary>
+    [VirtualEcuFact(Stock)]
+    public void ADamagedQuestionOnOpeningDoesNotHideTheBanks() {
+        using var ecu = new VirtualEcu(Workspace.P28Stock, oneWire: true, seconds: 60, ostrich: true);
+        using var link = new Meddled(TcpLink.Connect("127.0.0.1", ecu.OstrichPort, TimeSpan.FromSeconds(5))) {
+            Command = [0x42, 0x45, 0x52, 0xD9],
+            Instead = [0x42, 0x45, 0x52, 0xD8],
+        };
+        using var driver = Opened(OstrichDriver.Open(link));
+        Assert.Null(link.Command);
+        Assert.Equal((0, 0), (driver.RunningBank, driver.SelectedBank));
+        Assert.Null(driver.RunBank(2).Problem);
         Assert.Equal((2, 2), (driver.RunningBank, driver.SelectedBank));
     }
 
