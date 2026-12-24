@@ -114,7 +114,7 @@ On the emulator the correction is large. With the P28-230 image held at 3000 rpm
 
 ## What the frames say
 
-From the lists of values on the pages of the three protocols ([HRE stream](HRE-stream.md), [eCtune](eCtune-datalog.md), [CROME](CROME-datalog.md)):
+What becomes of a frame before it is a sample, and which cam's table it is of, is on [its own page](Datalog-feed.md). From the lists of values on the pages of the three protocols ([HRE stream](HRE-stream.md), [eCtune](eCtune-datalog.md), [CROME](CROME-datalog.md)):
 
 | | Throttle | Coolant | Injector time | Closed loop | Frames a second, on the emulator |
 |---|---|---|---|---|---|
@@ -141,7 +141,7 @@ No frame has a value known to be a fuel cut flag. The injector time does it, but
 
 - **The times are lower bounds.** The script counts the injectors as still only where none opened for about 0.11 s, 0.05 s to either side. A shorter cut is not seen, and a longer one comes out about 0.1 s too short.
 - **An injector time of zero is a fuel cut**, in all of them. It never was zero in the cruise. Around the start and the end of a cut the value and the injectors differ by a few hundredths of a second.
-- **In the three images of the P30 type a number above zero does not rule a cut out.** `1C6`, the value named `injector`, goes on as if nothing were the matter while the rev limiter holds the injectors shut. Those readings are of air, and look very lean. So for these ROMs the fuel cut is `true` at zero, `false` above it well below the rev limit, and has to be `null` or worked out from the limit near it. That is for the sensor definitions ([#104](https://github.com/VIRUXE/honda-rom-editor/issues/104)) to settle.
+- **In the three images of the P30 type a number above zero does not rule a cut out.** `1C6`, the value named `injector`, goes on as if nothing were the matter while the rev limiter holds the injectors shut. Those readings are of air, and look very lean. So for these ROMs the fuel cut is `true` at zero, `false` above it well below the rev limit, and has to be `null` or worked out from the limit near it. `FrameReader` gives `null` for anything above zero; the limit is not looked at.
 - **`3D4` tells both cuts** in the one P30-type image it was tried on. The older QD2 lists send it, without a name in the driver.
 - **Where there is no injector time** the fuel cut is not known. The throttle filter then catches the closing of the throttle and nothing of the cut that follows; its readings are at the closed-throttle end of the table and very lean.
 

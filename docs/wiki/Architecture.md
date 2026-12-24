@@ -6,7 +6,7 @@
 | `HRE.Definitions` | Project manifest, parameter definitions, feature flags, calibration overlay, symbol map; definition packs and patch recipes |
 | `HRE.Build` | Runs the assembler as an external tool and turns a source project into a ROM image |
 | `HRE.Comms` | Raw-byte links (serial, TCP, scripted), the eCtune-compatible, CROME-compatible and HRE stream datalog drivers, and the Moates Ostrich driver, which are in; the drivers for the other ROM emulators, which are to come |
-| `HRE.Datalog` | The sample pipeline, which pairs each lambda reading with where the engine was when its mixture was made and leaves out what says nothing about the table, and the cell accumulator it feeds, which are in; channel maps and log files, which are to come |
+| `HRE.Datalog` | The sample pipeline, which pairs each lambda reading with where the engine was when its mixture was made and leaves out what says nothing about the table, the cell accumulator it feeds, and the feed, which reads the drivers' frames and hands them to the pipeline, which are in; log files, which are to come |
 | `HRE.App` | WinForms application: main window, the list, pages built from standard controls, the table grid with its surface and graph, settings, the black theme |
 | `HRE.Tests` | xUnit tests |
 | `tools/HRE.Shots` | Saves a picture of the main window, for the documentation and for checking the theme |
@@ -44,7 +44,7 @@ In a script time does not pass: a read with nothing to give returns at once, as 
 
 ## Datalog drivers
 
-A driver speaks one protocol over a link. It hands on frames, not readings: a frame is the bytes the ECU sent, and a `DatalogLayout` says which value is where, each under a short name (`map`, `rpm_period`) that is the same in every protocol. Turning a stored value into degrees or kilopascals is done later, by the sensor definitions.
+A driver speaks one protocol over a link. It hands on frames, not readings: a frame is the bytes the ECU sent, and a `DatalogLayout` says which value is where, each under a short name (`map`, `rpm_period`) that is the same in every protocol. Turning a stored value into degrees, percent or a place in the fuel table is done later, by `FrameReader` (below).
 
 The drivers share one interface, `IDatalogDriver`: the layout of a frame, `Connect`, which finds the ECU by the protocol's handshake, and `Read`, which asks for one frame.
 
@@ -60,6 +60,23 @@ The drivers share one interface, `IDatalogDriver`: the layout of a frame, `Conne
 - **Every request has one of four outcomes**: a good frame, no reply, a reply cut short, a reply whose check is wrong. None is an exception; only a lost link is.
 - **A bad frame is never handed on**, in whole or in part.
 - **After a bad reply the driver waits for the line to go quiet, empties it, and finds the ECU again** before it asks for anything. How it finds it is the protocol's business; see [[Datalog protocol]] for each.
+
+## From a driver to the cells
+
+`HRE.Datalog` holds what lies between a driver and the cells of a fuel table. It refers to `HRE.Comms` for the frames and to `HRE.Core` for the tables, and to nothing of the window. The drivers do not know of it, and `HRE.Comms` still needs no other project.
+
+| Type | What it does |
+|---|---|
+| `FuelTables` | Finds the fuel tables among the parameters of a ROM: one for each cam, and the second set of eCtune |
+| `FrameReader` | Says what a frame means: the fuel table in use, the place in it, engine speed, throttle, coolant, fuel cut. What the frame does not tell is null, and why it has no place is said |
+| `DatalogFeed` | Owns the driver, the pipeline and an accumulator for each fuel table. Each call of `Read` asks for one frame and returns what became of it; it counts the outcomes |
+
+- **The feed has no thread and no timer.** Its `Read` waits as long as the driver's does. Whoever calls it from a thread reads its counts and cells from the same thread.
+- **What is known of the ROM comes from its definitions.** Which column belongs to a reading of the pressure sensor is `from_map` in the pack (see [[Definition packs]]). `FrameReader.Problem` says in words why no frame of a ROM can be placed, and `FrameReader.TellsTable` whether its frames tell the cam.
+- **Two things only the user can say**: what the voltage at the oxygen sensor input means in lambda (`FrameReader.Lambda`), and which table is in use where the frames do not tell (`FrameReader.WhenNotTold`). Without the first no reading is counted.
+- **The PC's clock is given to the feed** as a `TimeProvider`, so a test moves it by hand.
+
+What each protocol tells and how that was found is in [`docs/research/Datalog-feed.md`](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/Datalog-feed.md).
 
 ## ROM emulator drivers
 
