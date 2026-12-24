@@ -16,6 +16,7 @@ partial class MainForm {
         this.menu = new HRE.App.ThemedMenuStrip();
         this.fileMenu = new System.Windows.Forms.ToolStripMenuItem();
         this.newTuneItem = new System.Windows.Forms.ToolStripMenuItem();
+        this.makeTuneItem = new System.Windows.Forms.ToolStripMenuItem();
         this.openItem = new System.Windows.Forms.ToolStripMenuItem();
         this.recentMenu = new System.Windows.Forms.ToolStripMenuItem();
         this.closeItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -94,6 +95,7 @@ partial class MainForm {
         //
         this.fileMenu.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.newTuneItem,
+            this.makeTuneItem,
             this.openItem,
             this.recentMenu,
             this.closeItem,
@@ -113,6 +115,14 @@ partial class MainForm {
         this.newTuneItem.ShortcutKeys = ((System.Windows.Forms.Keys)((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.N)));
         this.newTuneItem.Text = "&New tune";
         this.newTuneItem.Click += new System.EventHandler(this.NewTuneItem_Click);
+        //
+        // makeTuneItem
+        //
+        this.makeTuneItem.AccessibleDescription = "Start a tune that holds the tables of the ROM that is open. A page shows what carries over first";
+        this.makeTuneItem.Name = "makeTuneItem";
+        this.makeTuneItem.ShortcutKeys = ((System.Windows.Forms.Keys)(((System.Windows.Forms.Keys.Control | System.Windows.Forms.Keys.Shift) | System.Windows.Forms.Keys.T)));
+        this.makeTuneItem.Text = "Make a &tune from this ROM";
+        this.makeTuneItem.Click += new System.EventHandler(this.MakeTuneItem_Click);
         //
         // openItem
         //
@@ -597,6 +607,7 @@ partial class MainForm {
     private ThemedMenuStrip menu;
     private System.Windows.Forms.ToolStripMenuItem fileMenu;
     private System.Windows.Forms.ToolStripMenuItem newTuneItem;
+    private System.Windows.Forms.ToolStripMenuItem makeTuneItem;
     private System.Windows.Forms.ToolStripMenuItem openItem;
     private System.Windows.Forms.ToolStripMenuItem recentMenu;
     private System.Windows.Forms.ToolStripMenuItem closeItem;

@@ -461,7 +461,7 @@ public sealed class TuneWindowTests : IDisposable {
         var (folder, gate, context) = Setup();
         using var form = Window(context, new AppSettings { LastEcu = "a" });
         var file = (ToolStripMenuItem)form.MainMenuStrip!.Items[0];
-        Assert.Equal(["&New tune", "&Open...", "&Recent files", "&Close", "-", "&Save", "Save &as...", "&Export ROM...", "-", "E&xit"],
+        Assert.Equal(["&New tune", "Make a &tune from this ROM", "&Open...", "&Recent files", "&Close", "-", "&Save", "Save &as...", "&Export ROM...", "-", "E&xit"],
             file.DropDownItems.Cast<ToolStripItem>().Select(i => i is ToolStripSeparator ? "-" : i.Text));
         var (newTune, open, export) = (Item(form, "&New tune"), Item(form, "&Open..."), Item(form, "&Export ROM..."));
         Assert.Equal(Keys.Control | Keys.N, newTune.ShortcutKeys);
@@ -587,8 +587,32 @@ public sealed class TuneWindowTests : IDisposable {
         Assert.Equal("mytune.hre (changes not saved) - Honda ROM Editor", form.Text);
     });
 
+    [OtherPathFact(OtherPath.Junction)]
+    public void TheOpenTuneReachedThroughAJunctionIsTheOpenTune() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        var tunes = Path.Combine(folder, "tunes");
+        Directory.CreateDirectory(tunes);
+        var path = FakeTuneBuilds.WriteTune(tunes, "mytune.hre", Plain);
+        var other = FileIdentityTests.Make(OtherPath.Junction, path)!;
+        try {
+            using var form = Window(context, new AppSettings { LastEcu = "a" });
+            form.AskAboutChanges = _ => ChangesAnswer.Save;
+            form.OpenFile(path);
+            Built(form);
+            Assert.True(form.CurrentTune!.Shown!.Document!.Apply("Change", [(FakeTuneBuilds.TblFuel, 0x77)]));
+
+            // The same file by another path: saved before it is read, so the tune read again has the change.
+            form.OpenFile(other);
+            Built(form);
+            Assert.Equal(0x77, form.CurrentTune!.Shown!.Document!.Image[FakeTuneBuilds.TblFuel]);
+            Assert.False(form.CurrentTune.IsDirty);
+        } finally {
+            FileIdentityTests.DeleteJunction(tunes);
+        }
+    });
+
     [Fact]
-    public void TheKeyboardOnAChoiceStaysInItsOwnOptionWhenABuildEnds() => AppShellTests.OnUiThread(() => {
+    public void TheKeyboardOnAChoiceStaysInItsOwnOptionWhenABuildEnds()=> AppShellTests.OnUiThread(() => {
         var folder = NewFolder();
         var twin = FakeTuneBuilds.MiniBaseWithTwinOptions(folder);
         var context = new TuneContext([twin], FakeTuneBuilds.Ecus, Path.Combine(folder, "builds")) { Build = FakeTuneBuilds.Build(null) };
@@ -635,9 +659,9 @@ public sealed class TuneWindowTests : IDisposable {
         grid.NudgeMore(1);
         var value = form.CurrentTune!.Shown!.Document!.Image[FakeTuneBuilds.TblFuel];
         Assert.True(UndoItem(form).Enabled);
-        grid.Focus();
+        grid.Select();
         Settle();
-        Assert.True(grid.Focused);
+        Assert.True(HasKeyboard(form, grid));
 
         var tune = form.CurrentTune;
         tune.SetFeature("FEATURE_X", false);
@@ -646,10 +670,48 @@ public sealed class TuneWindowTests : IDisposable {
         Assert.Equal("Fuel Map (Low Cam)", Assert.IsType<ParamDef>(form.Tree.SelectedNode?.Tag).Name);
         // The table is that of the new build, with the change in it; what came before the build cannot be taken back.
         Assert.NotSame(grid, form.Page.Grid);
-        Assert.True(form.Page.Grid!.Focused);
+        Assert.True(HasKeyboard(form, form.Page.Grid!));
         Assert.Equal(value, tune.Shown!.Document!.Image[FakeTuneBuilds.TblFuel]);
         Assert.False(UndoItem(form).Enabled);
         Assert.Equal("&Undo", UndoItem(form).Text);
+    });
+
+    [Fact]
+    public void ATableStaysWhereItWasScrolledToWithItsSelectionWhenABuildEnds() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.ClientSize = new Size(form.ClientSize.Width, 260);
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        Assert.True(form.SelectParam("Fuel Map (Low Cam)"));
+        var grid = form.Page.Grid!;
+        grid.CurrentCell = grid[1, 1];
+        grid[2, 1].Selected = true;
+        grid.Focus();
+        Settle();
+        // Scrolled down to just above the cells, which are all still in view.
+        form.Page.AutoScrollPosition = new Point(0, grid.Top - form.Page.AutoScrollPosition.Y - 4);
+        Settle();
+        var scrolled = -form.Page.AutoScrollPosition.Y;
+        Assert.True(scrolled > 0, "the page should scroll in a window this low");
+
+        var tune = form.CurrentTune!;
+        tune.SetFeature("FEATURE_X", false);
+        PumpUntil(() => !form.IsBuilding && tune.Shown!.Job.Tune.Equals(tune.Current));
+        Settle();
+        var now = form.Page.Grid!;
+        Assert.NotSame(grid, now);
+        Assert.Equal(scrolled, -form.Page.AutoScrollPosition.Y);
+        Assert.Equal([new CellRef(1, 1), new CellRef(1, 2)], now.SelectedRefs);
+        Assert.Equal(new Point(1, 1), now.CurrentCellAddress);
+        Assert.True(now.Focused);
+
+        // Another entry, and back: that page starts at the top, with the first cell chosen, as any page does.
+        form.Tree.SelectedNode = Entry(form, "Features");
+        Assert.True(form.SelectParam("Fuel Map (Low Cam)"));
+        Assert.Equal(0, form.Page.AutoScrollPosition.Y);
+        Assert.Equal(new Point(0, 0), form.Page.Grid!.CurrentCellAddress);
     });
 
     [Fact]
@@ -945,6 +1007,33 @@ public sealed class TuneWindowTests : IDisposable {
     });
 
     [Fact]
+    public void PickingAnEcuThatCannotBeBuiltWhileAFeatureIsBuiltSaysTheBuild() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var told = new List<string>();
+        form.Announced += told.Add;
+        var tune = form.CurrentTune!;
+
+        // A feature switched, and at once an ECU that cannot be built: the ROM of the feature is being built for the Board A.
+        gate.Hold();
+        tune.SetFeature("FEATURE_X", false);
+        form.PickEcu("c");
+        Assert.True(form.IsBuilding);
+        Assert.Equal([Details.BuildingTold(tune)], told);
+        Assert.Equal("Building the ROM for the Board A. Not run on a real engine computer yet.", told[0]);
+
+        // Once it is on screen, that is said.
+        gate.Release();
+        BuiltFor(form, "a");
+        Settle();
+        Assert.Equal([Details.BuildingTold(tune), Details.ShownTold(tune)], told);
+        Assert.StartsWith("Cannot be built for the Board C yet.", told[1]);
+    });
+
+    [Fact]
     public void PickingAnEcuRebuildsAtOnceWithoutAskingAndKeepsTheTuneSaved() => AppShellTests.OnUiThread(() => {
         var (folder, gate, context) = Setup();
         var path = FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain);
@@ -1159,8 +1248,171 @@ public sealed class TuneWindowTests : IDisposable {
         Assert.Equal("b", form.EcuList.SelectedId);
     });
 
+    /// <summary>A key pressed in the selector, as Windows gives it to the list when it has the keyboard.</summary>
+    private static void KeyInList(EcuSelector list, Keys key) {
+        var message = Message.Create(list.Handle, 0x0100, (nint)key, 0);
+        typeof(Control).GetMethod("WndProc", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(list, [message]);
+    }
+
     [Fact]
-    public void TheKeyboardIsNotLostWhenTheNoticeThatHadItGoes() => AppShellTests.OnUiThread(() => {
+    public void ArrowKeysInTheClosedListBuildOnlyForTheEcuTheyStopOn() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var list = form.EcuList;
+        // Long enough for the build of another change to end in between.
+        list.SettleTime = TimeSpan.FromSeconds(2);
+        var picked = new List<string>();
+        list.Picked += picked.Add;
+        list.Select();
+        Settle();
+        Assert.True(list.Focused);
+
+        // Down twice and up once: each ECU is shown, and read, as it is reached; none is built for yet.
+        KeyInList(list, Keys.Down);
+        Assert.Equal("b", list.SelectedId);
+        KeyInList(list, Keys.Down);
+        Assert.Equal("c", list.SelectedId);
+        KeyInList(list, Keys.Up);
+        Assert.Equal("b", list.SelectedId);
+        Assert.Empty(picked);
+        Assert.Equal("a", form.CurrentTune!.EcuId);
+        // The list is brought up to date meanwhile (a build of another change ending): it stays where the keys left it.
+        form.CurrentTune.SetFeature("FEATURE_X", false);
+        PumpUntil(() => !form.IsBuilding);
+        Assert.Equal("b", list.SelectedId);
+        Assert.Empty(picked);
+        var builds = gate.Started;
+
+        // Once the keys stop, the ECU they stopped on is picked, once.
+        PumpUntil(() => picked.Count > 0);
+        Assert.Equal(["b"], picked);
+        Assert.Equal("b", form.CurrentTune.EcuId);
+        PumpUntil(() => !form.IsBuilding);
+        Assert.Equal(builds + 1, gate.Started);
+
+        // Enter picks at once the ECU reached, as leaving the list does; nothing is picked again afterwards.
+        list.SettleTime = TimeSpan.FromMilliseconds(300);
+        KeyInList(list, Keys.Up);
+        KeyInList(list, Keys.Return);
+        Assert.Equal(["b", "a"], picked);
+        KeyInList(list, Keys.Down);
+        form.Tree.Select();
+        Settle();
+        Assert.Equal(["b", "a", "b"], picked);
+        Thread.Sleep(400);
+        Settle();
+        Assert.Equal(["b", "a", "b"], picked);
+    });
+
+    [Fact]
+    public void AnEcuChosenInTheOpenListIsPickedAtOnce() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var list = form.EcuList;
+        var picked = new List<string>();
+        list.Picked += picked.Add;
+
+        // A click in the open list: the choice is told without a key being pressed.
+        list.SelectedIndex = 1;
+        typeof(ComboBox).GetMethod("OnSelectionChangeCommitted", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(list, [EventArgs.Empty]);
+        Assert.Equal(["b"], picked);
+    });
+
+    [Fact]
+    public void AnEcuTheKeysWereOnIsNotPickedForTheNextTune() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        var settings = new AppSettings { LastEcu = "a" };
+        using var form = Window(context, settings);
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "first.hre", Plain));
+        Built(form);
+        var list = form.EcuList;
+        list.SettleTime = TimeSpan.FromMilliseconds(300);
+        var picked = new List<string>();
+        list.Picked += picked.Add;
+        list.Select();
+        Settle();
+
+        // Down in the closed list, then another tune before the keys have rested.
+        KeyInList(list, Keys.Down);
+        Assert.Equal("b", list.SelectedId);
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "second.hre", Plain));
+        Assert.Equal("a", list.SelectedId);
+        Thread.Sleep(450);
+        Settle();
+        Assert.Empty(picked);
+        Assert.Equal("a", form.CurrentTune!.EcuId);
+        Assert.Equal("a", settings.LastEcu);
+
+        // Closing the tune drops it too: nothing is picked once the next one is open.
+        Built(form);
+        list.Select();
+        Settle();
+        KeyInList(list, Keys.Down);
+        Assert.True(form.CloseRom());
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "third.hre", Plain));
+        Thread.Sleep(450);
+        Settle();
+        Assert.Empty(picked);
+        Assert.Equal("a", form.CurrentTune!.EcuId);
+    });
+
+    [Fact]
+    public void OpeningTheListDropsTheEcuTheKeysWereOn() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var list = form.EcuList;
+        list.SettleTime = TimeSpan.FromMilliseconds(300);
+        var picked = new List<string>();
+        list.Picked += picked.Add;
+        list.Select();
+        Settle();
+
+        KeyInList(list, Keys.Down);
+        // The list opens, as Alt+Down opens it: the user is choosing there now.
+        typeof(ComboBox).GetMethod("OnDropDown", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(list, [EventArgs.Empty]);
+        Thread.Sleep(450);
+        Settle();
+        Assert.Empty(picked);
+        Assert.Equal("a", form.CurrentTune!.EcuId);
+    });
+
+    [Fact]
+    public void ALetterInTheClosedListStepsAsAnArrowKeyDoes() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        using var form = Window(context, new AppSettings { LastEcu = "a" });
+        form.Show();
+        form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
+        Built(form);
+        var list = form.EcuList;
+        list.SettleTime = TimeSpan.FromMilliseconds(300);
+        var picked = new List<string>();
+        list.Picked += picked.Add;
+        list.Select();
+        Settle();
+
+        // Every ECU's name starts with "Board": each B steps to the next, as Windows gives letters, as characters.
+        var wndProc = typeof(Control).GetMethod("WndProc", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        wndProc.Invoke(list, [Message.Create(list.Handle, 0x0102, 'B', 0)]);
+        Assert.Equal("b", list.SelectedId);
+        wndProc.Invoke(list, [Message.Create(list.Handle, 0x0102, 'B', 0)]);
+        Assert.Equal("c", list.SelectedId);
+        Assert.Empty(picked);
+        PumpUntil(() => picked.Count > 0);
+        Assert.Equal(["c"], picked);
+    });
+
+    [Fact]
+    public void TheKeyboardIsNotLostWhenTheNoticeThatHadItGoes()=> AppShellTests.OnUiThread(() => {
         var (folder, gate, context) = Setup();
         using var form = Window(context, new AppSettings { LastEcu = "a" });
         form.Show();
@@ -1356,6 +1608,10 @@ public sealed class TuneWindowTests : IDisposable {
         form.Show();
         form.OpenFile(FakeTuneBuilds.WriteTune(folder, "mytune.hre", Plain));
         Built(form);
+        // A key reaches only the active window: the window is made the active one of its thread
+        // even when another program is in front (or the desktop is locked) and Windows will not
+        // bring it to the front.
+        ActiveInItsThread(form);
         form.Tree.Select();
         Settle();
         Assert.True(form.Tree.Focused);
@@ -1366,6 +1622,7 @@ public sealed class TuneWindowTests : IDisposable {
 
         // A ROM file has no selector: the key does nothing.
         form.OpenFile(MiniRomIn(folder));
+        ActiveInItsThread(form);
         form.Tree.Select();
         Settle();
         Assert.False(Mnemonic(form, 'U'));
@@ -1373,6 +1630,33 @@ public sealed class TuneWindowTests : IDisposable {
         Assert.True(form.Tree.Focused);
         Assert.False(form.EcuList.Focused);
     });
+
+    /// <summary>
+    /// Makes the window the active one as far as it and its thread know, whether or not Windows lets
+    /// it come to the front: Windows refuses that to a program that is not in front itself (another
+    /// program is, or the desktop is locked), and the window then neither believes it is active nor
+    /// puts the keyboard on the control it selects. The keyboard focus itself is kept for each
+    /// thread, so once the window believes it is active the controls it selects have it, as when
+    /// it is in front.
+    /// </summary>
+    private static void ActiveInItsThread(Form form) {
+        form.Activate();
+        Settle();
+        if (form.ContainsFocus || Form.ActiveForm == form) return;
+        const int WM_ACTIVATE = 0x0006, WA_ACTIVE = 1;
+        object[] message = [Message.Create(form.Handle, WM_ACTIVATE, WA_ACTIVE, 0)];
+        typeof(Form).GetMethod("WndProc", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, message);
+        Settle();
+    }
+
+    /// <summary>
+    /// Whether the control has the keyboard. While the window is the active one, it is the control
+    /// Windows gives the keys to. While it is not (another program in front, a locked desktop),
+    /// Windows gives keys to none of its controls and Focused is false for all of them; it is then
+    /// the control the window gives the keyboard to once it is active again, as the window itself
+    /// tells which control has it (see MainForm.KeyboardHolder).
+    /// </summary>
+    private static bool HasKeyboard(MainForm form, Control control) => form.ContainsFocus ? control.Focused : Remembered(form) == control;
 
     /// <summary>The control each container of the window remembers as its active one, followed down: what gets the keyboard once the window is active.</summary>
     private static Control? Remembered(ContainerControl container) {

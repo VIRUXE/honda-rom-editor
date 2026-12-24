@@ -14,6 +14,8 @@ The factory image itself is not part of this repository.
 
 The base also builds for the P07 / P1G two-processor board (`ECU` set to 1, tested as `ECU_P07` in the source). Every changed place has the form `IF ECU_P07`, the P07 instructions, `ELSE`, the stock instructions, `ENDIF`, so the `ECU` 0 build is unchanged. The code the P07 build adds sits in the free run of `FFh` bytes at 789Ah in `src/788f_serial_comm_subroutine_788f.asm`. It has never been run on a real engine computer; see `docs/research/P07-P1G-board.md` and the open points of the `p07-lean` entry in `project.toml`.
 
+It builds for the P30 for Japan (`ECU` 2, `ECU_P30`) and for the P72 whose factory program is number 273 (`ECU` 3, `ECU_P72`) in the same way. The P30 build changes two option bytes and how one board marking is read; the P72 build makes `P4.2` and `P4.3` plain port pins and switches the intake runner valve, with a short routine of its own at 789Ah. Neither has run on a real engine computer; see `docs/research/P30-board.md`, `docs/research/P72-board.md` and the open points of the two entries in `project.toml`.
+
 Names in `src/` are mostly generic (`engine_subroutine_XXXX`); they say where a routine is, not what it does.
 
 ## Technical notes on the features

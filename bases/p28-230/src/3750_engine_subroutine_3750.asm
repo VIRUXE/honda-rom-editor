@@ -135,7 +135,12 @@ label_3828:     CMP     SSP, #0047eh           ; 3828 1 208 180 A0C07E04
                 ENDIF
                 ASSERT  $ == 0386Ch, "P4IO self-test patch size changed"
                 JNE     label_3892             ; 386C 1 208 180 CE24
+                IF ECU_P72
+                CMPB    P4SF, #0f0h            ; the value 21E9h sets for the P72
+                ELSE
                 CMPB    P4SF, #0f4h            ; 386E 1 208 180 C52EC0F4
+                ENDIF
+                ASSERT  $ == 03872h, "P4SF self-test patch size changed"
                 JNE     label_3892             ; 3872 1 208 180 CE1E
                 LB      A, TCON0               ; 3874 0 208 180 F540
                 MOVB    r0, #0f3h              ; 3876 0 208 180 98F3

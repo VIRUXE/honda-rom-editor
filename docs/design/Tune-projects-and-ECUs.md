@@ -29,11 +29,12 @@ those boxes. The P07 / P1G is the first case, not the whole feature.
 
 - Changing a ROM made by another program so that it runs in another ECU. That is what hts2p07
   does for one firmware; this editor builds its own program for the ECU instead.
-- Importing an existing `.bin` into a tune. It is the next piece and gets its own design.
+- Importing an existing `.bin` into a tune. It is the next piece and gets its own design: [Importing a ROM into a tune](Importing-a-ROM-into-a-tune.md).
 - Lean-burn control. It needs the second processor and its sensor, and is not part of the base
   program.
 - Moving wires between pins by choice (issues 140 and 103).
-- A P07 board in the virtual ECU. Wanted, but a project of its own in `hondaecu-cli`.
+- A P07 board in the virtual ECU. A project of its own in `hondaecu-cli`; a first model, `--ecu p07`
+  on its `p07-board` branch, runs the P07 build (see the research note).
 - Opening `.bin` files changes in no way.
 
 ## Anti-goals
@@ -57,8 +58,9 @@ those boxes. The P07 / P1G is the first case, not the whole feature.
   (to check that a base still assembles to it), it is the one published in
   `hondabase/files-archive` on GitHub (`ecu-roms/37820-P28-L50.bin` for P28-230), found in the
   workspace corpus or fetched, and checked by its SHA-256.
-- The virtual ECU models a P28 only, so P07 wiring cannot be run before someone has a board on
-  a bench.
+- The virtual ECU's P07 board was written from the same notes as the P07 build, so running the
+  build on it shows the build reads and drives the pins the notes name, not that the notes are
+  right. P07 wiring is not proven before someone has a board on a bench.
 
 ## Approaches
 
@@ -154,7 +156,8 @@ value = 141
   processor." "The factory lean-burn mode is not part of this program.").
 - There is one ECU per code on the case label, as issue 141 has the tuner pick it, and two
   where one code was sold with two different boards (the P07). ECUs that need no different
-  code build the same ROM. The builds for ECUs other than `p28` and `p07-lean` come with issue 141.
+  code build the same ROM. The builds for `p30` and `p72` came with issue 141
+  ([plan](plans/2026-12-23-p30-p72-builds.md)); other ECUs follow in the same way.
 - A base says which ECUs it builds for in its `project.toml`, one `[[ecus]]` entry each: the
   ECU's `id`, the `value` that stands for it in the source, and the points still `open`. The
   first entry is the ECU the base was written for. The source tests `IF ECU == n`.

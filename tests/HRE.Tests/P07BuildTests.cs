@@ -234,6 +234,18 @@ public sealed partial class P07BuildTests {
         DiffersOnlyAtTheListedPlaces(p28, p07, "of an unchanged tune");
     }
 
+    /// <summary>
+    /// The SHA-256 of the P07 build of an unchanged tune. The builds for other boards share the
+    /// source with it: a change made for one of them must leave this image as it is.
+    /// </summary>
+    private const string UnchangedTuneSha256 = "143fa9c27b12e1859f6a6fa32fc48076908bd90ce95ef5db0204ec46be811348";
+
+    [AssemblerFact]
+    public async Task TheP07BuildOfAnUnchangedTuneIsTheImageItWas() {
+        var (_, p07, _) = await BuildBoth();
+        Assert.True(string.Equals(UnchangedTuneSha256, p07.Sha256(), StringComparison.OrdinalIgnoreCase), $"the P07 build of an unchanged tune hashes to {p07.Sha256()}, not to {UnchangedTuneSha256}");
+    }
+
     [AssemblerFact]
     public async Task TheP07BuildStillAssemblesWithEveryOptionAndWithEveryFeatureOff() {
         var romBase = RomBase.Open(Workspace.P28Base);

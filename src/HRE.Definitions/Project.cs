@@ -43,6 +43,15 @@ public sealed record ProjectManifest {
     public IReadOnlyList<OptionDef> Options { get; init; } = [];
 
     /// <summary>
+    /// The kinds of ROM whose tables mean the same as this base's, by the id of their definition
+    /// pack (<c>[[imports]]</c>, one <c>pack</c> each). An entry is a statement by whoever maintains
+    /// the base, made after checking it: in a ROM of that kind, a table or setting of the same name
+    /// as one of the base's holds numbers that mean the same to the engine. Only a ROM of a kind
+    /// named here can be made into a tune on this base.
+    /// </summary>
+    public IReadOnlyList<string> Imports { get; init; } = [];
+
+    /// <summary>
     /// The key of the option that chooses the datalog routine. Its choices are named like the
     /// protocols in a definition pack ("ectune", "crome-qd2"), so one driver serves both.
     /// </summary>
@@ -68,11 +77,23 @@ public sealed record ProjectManifest {
             Features = [.. TomlReader.Tables(root, "features").Select(f =>
                 new FeatureDef(TomlReader.String(f, "key"), TomlReader.String(f, "label"), TomlReader.Bool(f, "default"), TomlReader.String(f, "doc", "")))],
             Options = [.. TomlReader.Tables(root, "options").Select(ParseOption)],
+            Imports = [.. TomlReader.Tables(root, "imports").Select(ParseImport)],
         };
+        if (manifest.Imports.GroupBy(i => i).FirstOrDefault(g => g.Count() > 1) is { } twice) {
+            throw new HreFormatException($"the kind of ROM {twice.Key} is named twice under [[imports]]");
+        }
         manifest.CheckPaths();
         manifest.CheckKeys();
         manifest.CheckEcus();
         return manifest;
+    }
+
+    /// <summary>One <c>[[imports]]</c> entry: <c>pack</c>, the id of a definition pack, and nothing else.</summary>
+    private static string ParseImport(TomlTable import) {
+        if (import.Keys.FirstOrDefault(k => k != "pack") is { } unknown) throw new HreFormatException($"[[imports]] has no key `{unknown}`; it takes pack");
+        var pack = TomlReader.String(import, "pack");
+        if (pack.Length == 0) throw new HreFormatException("[[imports]]: `pack` must name a kind of ROM");
+        return pack;
     }
 
     private static OptionDef ParseOption(TomlTable o) {

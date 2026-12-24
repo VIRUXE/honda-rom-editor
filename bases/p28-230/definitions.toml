@@ -1,35 +1,47 @@
 # P28-230 parameters, bound to the aliases in aliases.inc.
 #
-# The ROM stores its breakpoints as bytes (log-rpm, linear-rpm and MAP codes), not as the
-# editor's 16-bit words, so every axis below is a fixed list converted to rpm / kPa.
+# The four main maps are described as the ROM keeps them, the way packs/obd1-p30.pack.toml
+# describes the same ROM, with a symbol wherever the pack has an address. So a table of a tune
+# looks as the same table of a ROM file does, its steps can be changed, and the tables of a ROM
+# of that kind can be compared with these byte for byte.
+#
+# Each fuel map is followed by one multiplier per column: the ECU uses cell x multiplier. Fuel
+# is shown as a quarter of that.
+# RPM rows: the low-cam steps double every 64 steps from 500 rpm; the high-cam steps are linear.
+# MAP columns: kPa for the factory sensor.
 
 [[param]]
 category = "Fuel"
 name = "Fuel Map (Low Cam)"
+doc = "How much fuel the engine gets at each engine speed (rows) and engine load (columns) while VTEC is off. A bigger number means more fuel."
 symbol = "fuel_low_cam"
 kind = "table"
 rows = 20
 cols = 10
-unit = "raw"
+scale = 0.25
 vtec = false
-row_axis = { label = "RPM", values = [500, 602, 703, 797, 1000, 1297, 1500, 1703, 2000, 2188, 2594, 2906, 3000, 3406, 4000, 4438, 5000, 6000, 7000, 8000] }
-col_axis = { label = "MAP kPa", values = [11, 29, 40, 52, 63, 75, 87, 92, 98, 104] }
+row_axis = { label = "RPM", symbol = "rpm_steps_low_cam", encoding = "log-bytes", scale = 500 }
+col_axis = { label = "MAP kPa", symbol = "load_steps", encoding = "bytes", scale = 0.36105, bias = 11.43 }
+multiplier = { symbol = "fuel_low_cam_multipliers", kind = "linear" }
 
 [[param]]
 category = "Fuel"
 name = "Fuel Map (High Cam)"
+doc = "How much fuel the engine gets at each engine speed (rows) and engine load (columns) while VTEC is on. A bigger number means more fuel."
 symbol = "fuel_high_cam"
 kind = "table"
 rows = 20
 cols = 10
-unit = "raw"
+scale = 0.25
 vtec = true
-row_axis = { label = "RPM", values = [0, 599, 986, 1514, 2007, 2500, 2993, 3521, 4014, 4507, 4754, 5000, 5247, 5493, 6021, 6514, 7007, 7500, 8028, 9014] }
-col_axis = { label = "MAP kPa", values = [11, 29, 40, 52, 63, 75, 87, 92, 98, 104] }
+row_axis = { label = "RPM", symbol = "rpm_steps_high_cam", encoding = "bytes", scale = 35.2126 }
+col_axis = { label = "MAP kPa", symbol = "load_steps", encoding = "bytes", scale = 0.36105, bias = 11.43 }
+multiplier = { symbol = "fuel_high_cam_multipliers", kind = "linear" }
 
 [[param]]
 category = "Ignition"
 name = "Ignition Map (Low Cam)"
+doc = "When the spark fires at each engine speed (rows) and engine load (columns) while VTEC is off, in degrees before the piston reaches the top. A bigger number means an earlier spark."
 symbol = "ign_low_cam"
 kind = "table"
 rows = 20
@@ -38,12 +50,13 @@ unit = "° BTDC"
 scale = 0.25
 bias = -6.0
 vtec = false
-row_axis = { label = "RPM", values = [500, 602, 703, 797, 1000, 1297, 1500, 1703, 2000, 2188, 2594, 2906, 3000, 3406, 4000, 4438, 5000, 6000, 7000, 8000] }
-col_axis = { label = "MAP kPa", values = [11, 29, 40, 52, 63, 75, 87, 92, 98, 104] }
+row_axis = { label = "RPM", symbol = "rpm_steps_low_cam", encoding = "log-bytes", scale = 500 }
+col_axis = { label = "MAP kPa", symbol = "load_steps", encoding = "bytes", scale = 0.36105, bias = 11.43 }
 
 [[param]]
 category = "Ignition"
 name = "Ignition Map (High Cam)"
+doc = "When the spark fires at each engine speed (rows) and engine load (columns) while VTEC is on, in degrees before the piston reaches the top. A bigger number means an earlier spark."
 symbol = "ign_high_cam"
 kind = "table"
 rows = 20
@@ -52,8 +65,8 @@ unit = "° BTDC"
 scale = 0.25
 bias = -6.0
 vtec = true
-row_axis = { label = "RPM", values = [0, 599, 986, 1514, 2007, 2500, 2993, 3521, 4014, 4507, 4754, 5000, 5247, 5493, 6021, 6514, 7007, 7500, 8028, 9014] }
-col_axis = { label = "MAP kPa", values = [11, 29, 40, 52, 63, 75, 87, 92, 98, 104] }
+row_axis = { label = "RPM", symbol = "rpm_steps_high_cam", encoding = "bytes", scale = 35.2126 }
+col_axis = { label = "MAP kPa", symbol = "load_steps", encoding = "bytes", scale = 0.36105, bias = 11.43 }
 
 # The three words below are not 16-bit big-endian rpm values in this ROM, so min = max = the
 # stock raw value: the editor shows the bytes but cannot change them. Their names say so, and differ

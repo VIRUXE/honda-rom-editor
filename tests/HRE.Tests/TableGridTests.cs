@@ -205,6 +205,43 @@ public class TableGridTests {
     });
 
     [Fact]
+    public void TypingThatCannotBeTakenIsGivenUpAndLeavesNoFieldUp() => OnUiThread(() => {
+        var (document, fuel, _) = Mini();
+        using var form = new Form { ShowInTaskbar = false };
+        var grid = new TableGrid(document, fuel) { Dock = DockStyle.Fill };
+        form.Controls.Add(grid);
+        _ = form.Handle;
+        _ = grid.Handle;
+        grid.CurrentCell = grid[1, 1];
+        var before = document.Image.ToArray();
+        var shown = (string)grid[1, 1].Value!;
+        // The cells of this column hold whole numbers for the grid, so a point alone cannot be read
+        // as one: the grid says so and keeps the field up, and taking the typing as a value fails.
+        grid.Columns[1].ValueType = typeof(int);
+        var refused = 0;
+        grid.DataError += (_, e) => {
+            refused++;
+            e.ThrowException = false;
+        };
+        Assert.True(grid.TypeChar('.'));
+        Assert.True(grid.IsCurrentCellInEditMode);
+        Assert.False(grid.EndEdit());
+        Assert.True(grid.IsCurrentCellInEditMode);
+        Assert.Equal(1, refused);
+
+        // Given up instead: no field is left up, and nothing is changed.
+        grid.FinishTyping();
+        Assert.False(grid.IsCurrentCellInEditMode);
+        Assert.Null(grid.EditingControl);
+        Assert.Equal(before, document.Image.ToArray());
+        Assert.False(document.CanUndo);
+        Assert.Equal(shown, grid[1, 1].FormattedValue?.ToString());
+        // With no field up, the grid can go.
+        grid.Dispose();
+        Assert.True(grid.IsDisposed);
+    });
+
+    [Fact]
     public void ADigitStartsTypingInTheCell() => OnUiThread(() => {
         var (document, fuel, _) = Mini();
         using var form = new Form { ShowInTaskbar = false };

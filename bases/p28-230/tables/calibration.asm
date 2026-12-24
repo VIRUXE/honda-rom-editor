@@ -5,9 +5,23 @@ tbl_6000:       DB  000h ; 6000
 tbl_6001:       DB  0FFh ; 6001
 tbl_6002:       DB  000h ; 6002
 tbl_6003:       DB  0FFh ; 6003
+                IF ECU_P30
+; Honda's P30 programs hold 00h here: the barometric sensor is not read and the pressure of the
+; air is taken as fixed (0A4h = F9h at 3C30h).
+tbl_6004:       DB  000h
+                ELSE
 tbl_6004:       DB  0FFh ; 6004
+                ENDIF
+                ASSERT  $ == 06005h, "the barometric sensor switch changed size"
 tbl_6005:       DB  0FFh ; 6005
+                IF ECU_P30
+; Honda's P30 programs hold FFh here: the check of the main processor's transition input 2
+; (062Ch, 147Bh), which sets the fault 9Ch.6, is skipped.
+tbl_6006:       DB  0FFh
+                ELSE
 tbl_6006:       DB  000h ; 6006
+                ENDIF
+                ASSERT  $ == 06007h, "the injector check switch changed size"
 tbl_6007:       DB  0FFh ; 6007
 tbl_6008:       DB  0FFh ; 6008
 tbl_6009:       DB  000h ; 6009

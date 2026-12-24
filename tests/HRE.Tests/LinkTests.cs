@@ -260,8 +260,30 @@ internal sealed partial class VirtualEcu : IDisposable {
         return candidates.FirstOrDefault(File.Exists);
     }
 
-    /// <summary>Starts the ECU on <paramref name="romPath"/>, on a free port, for at most <paramref name="seconds"/>.</summary>
-    public VirtualEcu(string romPath, bool oneWire, int seconds, bool control = false, bool ostrich = false) {
+    private static readonly Lazy<string> Usage = new(ReadUsage);
+
+    /// <summary>Whether the <c>serve</c> command of the ECU found says every one of <paramref name="words"/> in its usage, as a board it can model.</summary>
+    public static bool Offers(params string[] words) => Executable is not null && words.All(w => Usage.Value.Contains(w, StringComparison.Ordinal));
+
+    private static string ReadUsage() {
+        var start = new ProcessStartInfo(Executable!, ["serve", "--help"]) {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        using var help = Process.Start(start)!;
+        var said = help.StandardError.ReadToEndAsync();
+        var usage = help.StandardOutput.ReadToEnd() + said.Result;
+        help.WaitForExit();
+        return usage;
+    }
+
+    /// <summary>
+    /// Starts the ECU on <paramref name="romPath"/>, on a free port, for at most <paramref name="seconds"/>,
+    /// on the board of <paramref name="ecu"/> (its <c>--ecu</c> answer) or, without one, on a P28.
+    /// </summary>
+    public VirtualEcu(string romPath, bool oneWire, int seconds, bool control = false, string? ecu = null, bool ostrich = false) {
         var start = new ProcessStartInfo(Executable!) {
             RedirectStandardError = true,
             RedirectStandardInput = true,
@@ -272,6 +294,7 @@ internal sealed partial class VirtualEcu : IDisposable {
             "serve", romPath, "--line", "0", "--seconds", $"{seconds}",
             .. oneWire ? ["--one-wire"] : Array.Empty<string>(), .. control ? ["--control", "0"] : Array.Empty<string>(),
             .. ostrich ? ["--ostrich-tcp", "0"] : Array.Empty<string>(),
+            .. ecu is null ? Array.Empty<string>() : ["--ecu", ecu],
         ];
         foreach (var arg in args) start.ArgumentList.Add(arg);
         process = Process.Start(start)!;

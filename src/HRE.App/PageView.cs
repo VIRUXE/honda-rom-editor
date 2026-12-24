@@ -243,6 +243,11 @@ public sealed class PageView : Panel {
         // So do the notes, with what is selected in them; the choice of where they are kept goes with them.
         var keptNotes = Page?.Blocks.OfType<PageBlock.Notes>().FirstOrDefault() is { } notesBlock && notesBox is { } written && ReferenceEquals(written.Document, notesBlock.Document) ? written : null;
         var keptPlace = keptNotes is null || Page!.Blocks.OfType<PageBlock.Notes>().First().SideFile is null ? null : notesPlace;
+        // The same table in another document (the ROM of a tune built again) is shown by cells made
+        // anew; they take the cells chosen in the old ones and where they were scrolled to.
+        var carried = keptGrid is null && grid is { } before && Page?.Blocks.OfType<PageBlock.Grid>().FirstOrDefault() is { } next && SameTable(before.Param, next.Def)
+            ? (Current: before.CurrentCellAddress, Selected: before.SelectedRefs, Across: before.HorizontalScrollingOffset)
+            : default((Point Current, IReadOnlyList<CellRef> Selected, int Across)?);
         // What the line under it said last stays too.
         var said = keptGrid is not null || keptSetting is not null || keptSwitch is not null ? note?.Text ?? "" : "";
         // The pictures of a table stay with its cells: the surface is as it was turned.
@@ -319,6 +324,19 @@ public sealed class PageView : Panel {
         foreach (Control control in Controls) control.TabIndex = index++;
         ResumeLayout();
         Arrange();
+        if (carried is { } state && grid is { } made) Choose(made, state.Current, state.Selected, state.Across);
+    }
+
+    /// <summary>Whether two descriptions are of the same table: the same name, in the same category, of the same size.</summary>
+    private static bool SameTable(ParamDef a, ParamDef b) =>
+        a.Name == b.Name && a.Category == b.Category && a.Kind is ParamKind.Table x && b.Kind is ParamKind.Table y && (x.Rows, x.Cols) == (y.Rows, y.Cols);
+
+    /// <summary>Chooses in the cells the cell the keyboard is on and the cells selected, and scrolls them across as they were.</summary>
+    private static void Choose(TableGrid grid, Point current, IReadOnlyList<CellRef> selected, int across) {
+        if (current is { X: >= 0, Y: >= 0 }) grid.CurrentCell = grid[current.X, current.Y];
+        grid.ClearSelection();
+        foreach (var cell in selected) grid[cell.Col, cell.Row].Selected = true;
+        if (across > 0) grid.HorizontalScrollingOffset = across;
     }
 
     /// <summary>The table on the page when the page shows the same one, of the same document; null otherwise.</summary>

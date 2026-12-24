@@ -2,7 +2,7 @@
 
 What differs between the two-processor P07 / P1G board (board 02D01560, lean burn) and the board the P28-230 program was written for, how that was found out, and what the P28-230 source project changes to build for the P07 board. The wiki page [Tunes, programs and ECUs](https://github.com/VIRUXE/honda-rom-editor/wiki/Tunes) says how a tune is built for an ECU.
 
-**Nothing in this note was run on a real engine computer or in an emulator.** The build was checked by assembling it, comparing the two images byte by byte, and reading the instructions back from the image with the disassembler. Where the code does not show what a pin drives on the board, this note says so and the question is listed as open.
+**Nothing in this note was run on a real engine computer.** The build was checked by assembling it, comparing the two images byte by byte, and reading the instructions back from the image with the disassembler, and it was run on a model of the P07 board in the virtual ECU (see [Run on the virtual P07 board](#run-on-the-virtual-p07-board)). That model was written from this note and from Honda's P07 program, so the run shows that the build reads and drives the pins this note names, not that the note is right about the board. Where the code does not show what a pin drives on the board, this note says so and the question is listed as open.
 
 ## Credit
 
@@ -174,7 +174,7 @@ Verdict: confirmed. The electrical load is on A/D channel 5 (`ADCR5H`) in Honda'
 
 **Outputs the P07 never drives.** Port B bit 4 (`P0.4`, P28 `3387h`), port B bit 6 (`P0.6`, P28 `2744h`, `274Ah`, `2752h`) and port C bit 6 (`P1.6`, P28 `44F3h`). The P07 sets port B bits 4 and 6 to 1 at reset and never writes them; port C bit 6 is 1 at reset in both programs and the P07 never writes it. Where these lines go on the P07 board: not confirmed. The documentation of hts2p07 removes the port B bit 6 toggle in its own patch.
 
-**No handshake with the second processor was found.** The only external addresses `p07-g01-252.bin` uses are `0F00h`, `1F00h`, `2F00h` and `3F00h`. Its restart path differs from the P28-230 only at `1F3Ch` (starter), `1FC3h` and `1FC9h` (`P0`, `P1`), `2011h` (`P4`), `2028h` (`P4IO`), the RAM initialisation and the shifted RAM map. How the main processor gets the wideband value is not shown by any external-bus access. The board documentation of hts2p07 reports the wideband input on pin `D12`, on A/D channel 3; the P07 reads `ADCR3H` at `2605h`, aligned with the P28's `29A1h`. Neither `D12` nor `D14` was checked here, and this build reads no wideband.
+**The exchange with the second processor.** Besides the 82C55 at `0F00h`, `1F00h`, `2F00h` and `3F00h`, `p07-g01-252.bin` reads two more external addresses. The routine at `46D8h`, called from `0CFCh` and `0D1Bh`, masks interrupts and reads `4B00h` into `r1` (`46EDh`) and `4D00h` into `r0` (`46EFh`), then keeps the word with its low six bits cleared in `168h`, `r0` bit 5 in `123h.0` and `r0 & 0Fh` in `1D2h`; `168h` is compared with `A800h` at `5C84h` and read at `16E3h`. The P28-230 has no such routine. This was found while building the board model in the virtual ECU (an earlier version of this note said no such access existed). That it is the second processor answering, and that the word is the wideband reading, is inferred: with nothing answering at those addresses Honda's P07 program sets code 48, the wideband sensor, and with a fixed byte there it does not. This build reads neither address and reads no wideband. Its restart path differs from the P28-230 only at `1F3Ch` (starter), `1FC3h` and `1FC9h` (`P0`, `P1`), `2011h` (`P4`), `2028h` (`P4IO`), the RAM initialisation and the shifted RAM map. How the main processor gets the wideband value is not shown by any external-bus access. The board documentation of hts2p07 reports the wideband input on pin `D12`, on A/D channel 3; the P07 reads `ADCR3H` at `2605h`, aligned with the P28's `29A1h`. Neither `D12` nor `D14` was checked here, and this build reads no wideband.
 
 ## What the P07 build changes
 
@@ -259,7 +259,37 @@ The other long runs of `FFh` in the image were not used: `584Dh` to `58BEh`, `65
 - The P28 build has the SHA-256 recorded as `base_sha256` in `project.toml`; a test builds it and compares.
 - A test builds both images and requires that every differing byte lies in a listed place, that each listed place really differs, and that the places do not overlap and do not contain the checksum byte.
 - For each changed place a test reads the instructions back from the image with the disassembler and compares them with what is meant, including the exact instructions of the two input routines.
-- The built P07 routines were not run on anything.
+- The built P07 routines were run on the virtual ECU's P07 board model only (next section).
+
+## Run on the virtual P07 board
+
+The virtual ECU, [hondaecu-cli](https://github.com/VIRUXE/hondaecu-cli), has a model of this board, `--ecu p07`, described in its `docs/P07_BOARD.md` (on its `p07-board` branch, not yet published). The model was written from the facts of this note and from Honda's P07 program `p07-g01-252.bin`, not from this build: no switch buffer at `4700h` (a read there gets the open bus, `FFh`), the starter on `P4.0` as an input, port A with the P07 layout and the `37h` rest levels, the electrical load detector on A/D channel 5, no knock board. The second processor gives the heartbeat on `TRNSIT.3` as on a P28 and does not answer at `4B00h` and `4D00h`. The model's own check is Honda's P07 program: it boots, idles, engages the A/C clutch on the request at port A bit 3, switches VTEC on and sets one code, 48, which goes away when a byte answers at those two addresses; and Honda's P28 program on the model holds the fuel pump on through the whole priming (the starter read as engaged from the open bus at `4700h`) and sets codes 22 and 41, as the sections above predict.
+
+The tests in `tests/HRE.Tests/P07VirtualEcuTests.cs` build an unchanged tune with the HRE stream for `p28` and for `p07-lean` and run each on that model. They are skipped when the virtual ECU found has no P07 board.
+
+| Checked | P07 build on the P07 board |
+|---|---|
+| It starts and runs its main loop | Answers the HRE stream's ID request and sends frames |
+| Engine speed, load and throttle from the control channel | 3000 and 1500 rpm come back as set; manifold pressure, throttle and injector time fall with them |
+| Starter on `P4.0` | `211h.0` follows it |
+| VTEC pressure switch on port A bit 4 | `211h.1` follows it |
+| A/C request on port A bit 3 | `211h.2` follows it |
+| The input on port A bit 1 | `211h.4` follows it |
+| Electrical load on A/D channel 5 | `3C6h` follows the voltage: `33h` at 1 V, `80h` at 2.5 V, `CCh` at 4 V |
+| Crank phase on port C bit 7 | The line moves at the points where the P28 build moves `P4.0` (twice between power-on and idle in the same run); `P4.0` is never driven |
+| Fault flags `99h` to `9Dh` and stored codes `212h` to `215h` | The same bytes as the P28 build on the P28 board, at idle and after the same switch and load steps |
+
+The emulator's `check` command, which drives key on, cranking, idles cold and warm, A/C, full throttle and the code read-out, gives the same picture: the P07 build on the P07 board runs without touching an address the board does not have, primes the pump for 2.1 s, idles, engages the A/C clutch, switches VTEC on at about 4880 rpm (the P28 build on the P28 board: 4875 rpm), stops fuel at 7420 rpm and stores no code. Its verdict is "could not tell" only because the model reports itself as not the whole board.
+
+The negative controls, in the same tests: the P28 build on the P07 board does not follow the starter, the VTEC pressure switch, the A/C request, the brake input or the electrical load, reads the starter as engaged, and drives `P4.0`, the starter's pin on that board; under `check` it keeps the fuel pump on through the whole priming and sets codes 22 and 41. The P07 build on the P28 board follows none of those inputs either; under `check` its lamp never goes out, it sets code 22 and VTEC never switches on.
+
+What this run cannot show:
+
+- That the note is right about the board. The model and the build come from the same reading of Honda's P07 program, so a wrong reading would be wrong in both and pass.
+- Electrical levels: thresholds, pull-ups, filtering, what a pin floats to.
+- The second processor beyond its heartbeat: what it answers at `4B00h` and `4D00h`, whether it needs anything from port C bit 7, `P4.2`, `P4.3` or `PWM0`, and the lean-burn control it runs.
+- Everything the model keeps as on a P28 because nothing says otherwise: the multiplexer inputs (questions 2 and 3), A/D channels 2 and 3, `P4.6`, what port C bit 2 drives.
+- An engine that answers: fuel, spark and idle are not judged.
 
 ## What was left alone, and why
 
@@ -288,6 +318,7 @@ The other long runs of `FFh` in the image were not used: `584Dh` to `58BEh`, `65
 5. **What the heater output on port C bit 2 does on the P07 board**, and whether the P28 timed cycle is right for it.
 6. **What the P07-only paths do** (`5D1Dh` to `5D51h` with the third `SB P1.7`, `59C3h` on `22Fh.2`, the `PWM0` routine).
 7. **Which board `P07-900-262MCU.bin` is for** (it reads `4700h` with `XOR C0h`), and whether a P07 build should cover it.
-8. **The stack.** Each new call adds two bytes at its depth. The main program's stack use at the call sites is 6 bytes in both builds, but the deepest stack use including interrupts was not measured against the limit.
+8. **The exchange with the second processor at `4B00h` and `4D00h`.** What the two bytes are, whether reading them matters to the second processor, and whether a P07 build should read them (for the wideband value or for code 48) is open. This build does not read them.
+9. **The stack.** Each new call adds two bytes at its depth. The main program's stack use at the call sites is 6 bytes in both builds, but the deepest stack use including interrupts was not measured against the limit.
 
 Everything in the build waits for question 1 above all: until the program has run on a bench engine computer, treat every item here as read, not as proven.

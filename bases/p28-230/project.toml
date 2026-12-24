@@ -29,6 +29,44 @@ open = [
     "Some P07 boxes run a factory program for a different board version (the one whose program number ends in 262). This build is not made for that board.",
 ]
 
+[[ecus]]
+id = "p30"
+value = 2
+open = [
+    "This build has never been run on a real engine computer. It was checked by reading Honda's programs and on an emulator of a P28 board, not of a P30 board, so try it on a bench before a car.",
+    "The knock sensor is not listened to. The factory P30 program for Japan takes ignition timing back when the engine knocks; this program never does, so keep the ignition tables safe for the fuel in the tank.",
+    "The factory P30 program reads one more sensor and switches one more output when the board is marked as having them. This build never does, and what they are was not found out. If something fitted to the car stops working with this build, this is the likely reason.",
+    "The factory P30 program for Japan changes fuel and idle in some conditions when the board is marked for it; another research names this the road speed limiter. This build leaves it out.",
+    "This build follows the factory programs of the P30 sold in Japan. The P30 sold in Europe (the label ends in G00) marks its board differently for the electrical load detector, and no P30 sold in the USA was studied. On those boxes the idle may not follow electrical load as it should, or a trouble code for the electrical load detector may appear.",
+]
+
+[[ecus]]
+id = "p72"
+value = 3
+open = [
+    "This build has never been run on a real engine computer. It was checked by reading Honda's programs and on an emulator of a P28 board, so try it on a bench before a car.",
+    "The knock sensor is not listened to. The factory P72 program takes ignition timing back when the engine knocks; this program never does, so keep the ignition tables safe for the fuel in the tank.",
+    "The intake runner valve is switched on the output the factory program numbered 273 uses. Another factory P72 program (269) uses a different output; which boxes that is was not found out. On such a box the valve stays in its rest position and something else is switched at 5750 rpm. Check on a bench that the valve output switches near 5750 rpm before driving.",
+    "Only part of the factory P72 program was compared with this one: every place where it reaches the board's pins, but not every sensor input behind the analog switches. If a reading is wrong on this board, this is the likely reason.",
+    "A P72 for an automatic gearbox was not studied. Two outputs a P28 switches for an automatic gearbox are used differently by this build, so do not use it with an automatic gearbox.",
+]
+
+# The kinds of ROM whose tables mean the same as this program's, by the id of their definition
+# pack. Only a ROM of one of these kinds can be made into a tune. An entry says that someone
+# checked it: in a ROM of that kind, a table of the same name as one in definitions.toml holds
+# numbers that mean the same to the engine. Equal names and scales do not show that; a fuel
+# figure has no unit, and only a measurement tells what injector time it gives.
+#
+# obd1-p30: the early factory program. P28-230 is one of its ROMs.
+[[imports]]
+pack = "obd1-p30"
+
+# obd1-p28: the later factory program. Its fingerprint holds the same engine speed and load
+# codes, its ignition cells are the same quarter degrees, and its fuel figure gives the same
+# injector time, measured on the emulator (docs/research/Injector-time.md).
+[[imports]]
+pack = "obd1-p28"
+
 [[features]]
 key = "FEATURE_DTC_FREEZE_FRAME"
 label = "Snapshot of the readings at the first trouble code"

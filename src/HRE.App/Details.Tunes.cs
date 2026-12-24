@@ -180,16 +180,57 @@ public static partial class Details {
         }
         blocks.Add(new PageBlock.Notice(Severity.Problem, "Some changed values of this tune do not fit this program",
             "They point at places the program does not have, so the ROM was not built. Your tune was not changed. You can still save it: these values are kept in the file. A newer version of Honda ROM Editor may know them."));
-        if (shown.Result.Misfits.Count > 0) blocks.Add(new PageBlock.Section("Changed values that do not fit", [.. shown.Result.Misfits.Select(m => new DetailRow("", MisfitWords(m)))]));
+        if (shown.Result.Misfits.Count > 0) blocks.Add(new PageBlock.Section("Changed values that do not fit", [.. MisfitLines(s.Base.Definitions, shown.Result.Misfits).Select(line => new DetailRow("", line))]));
         return blocks;
     }
 
-    /// <summary>A changed value that does not fit, as the tune file names it, and why.</summary>
-    private static string MisfitWords(OverlayMisfit misfit) {
-        var (name, at, value) = (misfit.Edit.Symbol, misfit.Edit.Offset.ToString(Format), misfit.Edit.Value.ToString(Format));
-        return misfit.Kind == OverlayErrorKind.UnknownSymbol
-            ? $"{name}, byte {at}, set to {value}: this program has no place of that name."
-            : $"{name}, byte {at}, set to {value}: that place is past the end of the ROM.";
+    /// <summary>
+    /// The changed values that do not fit, in words: by the table or setting of the program they are
+    /// of, as the user knows it, and why; those of one table for one reason on one line. The names
+    /// the program's source gives its places are in the technical section, with what the build said.
+    /// </summary>
+    internal static IEnumerable<string> MisfitLines(DefinitionsFile definitions, IReadOnlyList<OverlayMisfit> misfits) =>
+        misfits.GroupBy(m => (Place: PlaceOf(definitions, m.Edit.Symbol), m.Kind)).Select(group => {
+            var count = group.Count();
+            var values = count == 1 ? "a changed value" : $"{count} changed values";
+            if (group.Key.Place is not { } place) {
+                var told = count == 1 ? "A changed value is" : $"{count} changed values are";
+                return group.Key.Kind == OverlayErrorKind.UnknownSymbol
+                    ? $"{told} for a table or setting this program does not have."
+                    : $"{told} past the end of the ROM, in a place that is not a table or setting of this program.";
+            }
+            return group.Key.Kind == OverlayErrorKind.UnknownSymbol
+                ? $"{place}: this program has no place for {(count == 1 ? "it" : $"these {count} values")}."
+                : $"{place}: {values} {(count == 1 ? "lies" : "lie")} past the end of the ROM.";
+        });
+
+    /// <summary>
+    /// The table or setting of the program, or the part of a table, that a name of its source stands
+    /// for; null when none does. Steps shared by several tables are named with every table that
+    /// shares them, the first few by name and the others counted.
+    /// </summary>
+    private static string? PlaceOf(DefinitionsFile definitions, string symbol) {
+        if (definitions.Params.FirstOrDefault(p => p.Symbol == symbol) is { } own) return own.Name;
+        var parts = new List<(string Part, string Table)>();
+        foreach (var p in definitions.Params) {
+            if (p.RowAxis is AxisSpec.AtSymbol rows && rows.Symbol == symbol) parts.Add(("rows", p.Name));
+            if (p.ColAxis is AxisSpec.AtSymbol cols && cols.Symbol == symbol) parts.Add(("columns", p.Name));
+            if (p.Multiplier?.Symbol == symbol) parts.Add(("multipliers", p.Name));
+        }
+        static string Its(string part) => part == "multipliers" ? "the multipliers of its columns" : $"the steps of its {part}";
+        static string Of(string part) => part == "multipliers" ? "the multipliers of the columns of" : $"the steps of the {part} of";
+        if (parts.Count == 0) return null;
+        if (parts.Count == 1) return $"{parts[0].Table}, {Its(parts[0].Part)}";
+        var named = parts.GroupBy(p => p.Part).Select(g => $"{Of(g.Key)} {Tables([.. g.Select(p => p.Table)])}");
+        var place = string.Join(" and ", named);
+        return $"{char.ToUpperInvariant(place[0])}{place[1..]}, which share them";
+    }
+
+    /// <summary>"A", "A and B", "A, B and C"; past four, the first three and how many more.</summary>
+    private static string Tables(IReadOnlyList<string> names) {
+        const int Named = 3;
+        if (names.Count > Named + 1) return $"{string.Join(", ", names.Take(Named))} and {names.Count - Named} more tables";
+        return names.Count == 1 ? names[0] : $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
     }
 
     /// <summary>The page of the notes kept in the tune.</summary>

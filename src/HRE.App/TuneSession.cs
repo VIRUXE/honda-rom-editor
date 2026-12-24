@@ -93,8 +93,8 @@ public sealed class TuneView {
 /// <summary>
 /// A tune opened from a file, or started new: the tune as last saved and as it is now, the program
 /// it is made on, the ECU picked, and the build on screen. Every change of the image on screen is
-/// turned back into edits of the tune, and so is a change of an image it replaced since the last
-/// build ended; a change of the ECU, a feature or an option builds again.
+/// turned back into edits of the tune, and so is a change of the image it replaced, until another
+/// replaces it in turn; a change of the ECU, a feature or an option builds again.
 /// The tune is the truth: a build that ends after the tune changed is thrown away and asked for
 /// again, so no edit is lost to it. Used from the window's thread; builds run elsewhere and come
 /// back through the <see cref="SynchronizationContext"/> current when the session was made.
@@ -114,7 +114,7 @@ public sealed class TuneSession : IDisposable {
     private readonly AppSettings settings;
     private readonly TuneBuildQueue queue;
 
-    /// <summary>The documents whose changes go into the tune: the one on screen, and those it replaced since the last build ended.</summary>
+    /// <summary>The documents whose changes go into the tune: the one on screen, and the one it replaced.</summary>
     private readonly Dictionary<RomDocument, Followed> followed = new(ReferenceEqualityComparer.Instance);
 
     private bool disposed;
@@ -127,13 +127,15 @@ public sealed class TuneSession : IDisposable {
         public Action? NotesChanged { get; set; }
     }
 
-    private TuneSession(string? path, Tune tune, RomBase romBase, BaseAge age, TuneContext context, AppSettings settings) {
+    /// <param name="saved">The tune as it counts as saved, when that is not <paramref name="tune"/>: a tune started with values in it has never been saved with them.</param>
+    private TuneSession(string? path, Tune tune, RomBase romBase, BaseAge age, TuneContext context, AppSettings settings, Tune? saved = null) {
         Path = path;
         Base = romBase;
         Context = context;
         Age = age;
         this.settings = settings;
-        Saved = Current = tune;
+        Current = tune;
+        Saved = saved ?? tune;
         Choices = ChoicesFor(romBase, context.Ecus);
         BuildFolder = BuildFolders.NewFolder(context.BuildRoot);
 
@@ -198,6 +200,13 @@ public sealed class TuneSession : IDisposable {
 
     /// <summary>The build on screen; null before the first build ends, without the assembler, and after a build that threw.</summary>
     public TuneView? Shown { get; private set; }
+
+    /// <summary>
+    /// Whether the image on screen, as changed on screen since, is the ROM of the tune as it is now:
+    /// built with the features and options it has. False while a change of them waits for its build,
+    /// and while nothing is on screen.
+    /// </summary>
+    public bool ShowsCurrentProgram => Shown is { } shown && SameProgram(shown.Job.Tune, Current);
 
     /// <summary>Why the last build gave nothing; null after a build that gave a result.</summary>
     public Exception? BuildFailure { get; private set; }
@@ -283,6 +292,26 @@ public sealed class TuneSession : IDisposable {
     }
 
     /// <summary>
+    /// A tune on <paramref name="romBase"/> that starts as <paramref name="start"/> (what was carried
+    /// over from a ROM), not yet saved anywhere. It counts as changed from the first moment: what it
+    /// holds is in no file. <paramref name="suggestedName"/> is the file name offered when it is
+    /// first saved.
+    /// </summary>
+    public static TuneSession New(RomBase romBase, TuneContext context, AppSettings settings, Tune start, string? suggestedName) {
+        ArgumentNullException.ThrowIfNull(romBase);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(start);
+        if (start.Base != romBase.Id) throw new ArgumentException($"the tune is for the base {start.Base}, not {romBase.Id}", nameof(start));
+        var blank = new Tune { Base = romBase.Id, BaseVersion = romBase.Manifest.Version };
+        var tune = start with { BaseVersion = romBase.Manifest.Version, Overlay = OverlayOps.Sorted(start.Overlay) };
+        return new TuneSession(null, tune, romBase, BaseAge.Same, context, settings, blank) { SuggestedName = suggestedName };
+    }
+
+    /// <summary>The file name to offer when a tune that was started from a ROM is first saved; null otherwise.</summary>
+    public string? SuggestedName { get; private init; }
+
+    /// <summary>
     /// Picks the ECU the tune is shown and exported for, and builds for it. Not a change of the
     /// tune: it does not make it unsaved. The ECU already picked again does nothing, unless no ECU
     /// had been picked yet: then the pick is remembered, as it was the user's. When the build is
@@ -311,7 +340,7 @@ public sealed class TuneSession : IDisposable {
                 Job = shown.Job,
                 Result = shown.Result,
                 Document = new RomDocument(document.Image, Current.Notes) { IsReadOnly = Fit.State == FitState.CannotBuild },
-            }, buildEnded: false);
+            });
             return;
         }
         if (Fit.State == FitState.CannotBuild && Shown is { Document: { IsReadOnly: false } editable } before) {
@@ -320,7 +349,7 @@ public sealed class TuneSession : IDisposable {
                 Job = before.Job,
                 Result = before.Result,
                 Document = new RomDocument(editable.Image, Current.Notes) { IsReadOnly = true },
-            }, buildEnded: false);
+            });
         }
         if (CanBuild) RequestBuild();
     }
@@ -483,7 +512,7 @@ public sealed class TuneSession : IDisposable {
         }
         if (done.Failure is { } failure) {
             BuildFailure = failure;
-            Show(null, buildEnded: true);
+            Show(null);
             return;
         }
         var result = done.Result!;
@@ -492,24 +521,25 @@ public sealed class TuneSession : IDisposable {
             Job = done.Job,
             Result = result,
             Document = result.Image is { } image ? new RomDocument(image, Current.Notes) { IsReadOnly = Fit.State == FitState.CannotBuild } : null,
-        }, buildEnded: true);
+        });
     }
 
     /// <summary>
-    /// Puts a build on screen. The document it replaces is still followed until the next build
-    /// ends: a change made in it as it went (a dialog that was open over its table, a number being
-    /// typed into a cell) still reaches the tune. When a build has ended, the documents replaced
-    /// before it are let go.
+    /// Puts a build on screen. The document it replaces is still followed until the next one is put
+    /// on screen (the end of a build, or a pick of an ECU that shows the same image): a change made in
+    /// it as it went (a dialog that was open over its table, a number being typed into a cell) still
+    /// reaches the tune. The documents replaced before it are let go.
     /// </summary>
-    private void Show(TuneView? view, bool buildEnded) {
-        if (buildEnded) {
-            foreach (var old in followed.Keys.Where(d => !ReferenceEquals(d, Shown?.Document)).ToList()) Unfollow(old);
-        }
+    private void Show(TuneView? view) {
+        foreach (var old in followed.Keys.Where(d => !ReferenceEquals(d, Shown?.Document)).ToList()) Unfollow(old);
         // The session follows the new document before anyone else hears of it, so its handlers run first.
         if (view?.Document is { } document) Follow(document, view);
         Shown = view;
         ShownChanged?.Invoke();
     }
+
+    /// <summary>How many documents are followed into the tune: for the tests.</summary>
+    internal int FollowedCount => followed.Count;
 
     private void Follow(RomDocument document, TuneView view) {
         var entry = new Followed(view, document.Image);

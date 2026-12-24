@@ -1,5 +1,15 @@
 id = "p30"
 name = "P30"
-doc = "The code on the case label reads 37820-P30."
+doc = "The code on the case label reads 37820-P30. The build is made for the P30 sold in Japan with the B16A engine, from its factory programs. It has a knock sensor, which this program does not use."
 tested = false
-differs = ["Not studied yet: what differs from the P28 board is not written down."]
+notices = [
+    "As in the factory P30 program, the pressure of the outside air is not measured: the program takes it as fixed, so the fuel is not corrected for altitude. On an emulator of a P28 board, the same tune built for the P30 gave 2 to 3 % less fuel with the engine running than built for the P28, and 8 % more while cranking, so check the fuel after moving a tune from a P28.",
+    "The knock sensor is not used. Knock control is off in this program and the editor offers no switch for it.",
+    "A P30 sold in Europe (the label ends in G00) or in the USA is not what this build was made from.",
+]
+differs = [
+    "The barometric sensor is not read; the pressure of the outside air is taken as fixed.",
+    "One check input of the main processor, which a P28 uses after each injection, is not used.",
+    "Whether an electrical load detector is fitted is read from another marking on the board.",
+    "The knock sensor is used by the factory program, which this program does not do.",
+]

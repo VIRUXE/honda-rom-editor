@@ -33,7 +33,7 @@ A file that is not opened leaves the window as it was and is explained above the
 | It is far larger than a ROM | "... is too large to be a ROM". Such a file is not read at all |
 | The right size, but no known ROM | "This version does not know the ROM in ...", with a link to the list of ROMs that open. The file's SHA-256 is in the technical details, for a report |
 
-Opening never changes the file. When the ROM that is open has changes that are not saved, the program first asks what to do with them (see [Saving](#saving)); a file that would not open anyway is explained without that question.
+Opening never changes the file. When the ROM that is open has changes that are not saved, the program first asks what to do with them (see [Saving](#saving)); a file that would not open anyway is explained without that question. Opening the ROM that is already open asks the same, and when the changes are saved, the file is read after they are written: the window shows the ROM with them.
 
 ## The list
 
@@ -41,7 +41,8 @@ Opening never changes the file. When the ROM that is open has changes that are n
 
 | Selected | The page shows |
 |---|---|
-| Overview | What kind of ROM the file was recognised as; whether its checksum is correct, with what a checksum is; its size; what it holds, group by group; its add-ons and whether each is on; the first line of the notes |
+| Overview | What kind of ROM the file was recognised as; whether its checksum is correct, with what a checksum is; its size; what it holds, group by group; its add-ons and whether each is on; the first line of the notes; and **Make a tune from this ROM**, or why a tune cannot be made from it yet |
+| Tune from this ROM | In the list once **File > Make a tune from this ROM** was used: what of the ROM carries over to a tune and what does not, with **Start the tune**. See [Tunes](#tunes) |
 | Notes | What you wrote about this tune, in a field to write in: see [Notes](#notes) |
 | A group | Its tables and settings, each with its description |
 | A table | Its cells, to read and to change, straight under its name. Beside them, or under them in a narrow window, the table as a surface and as a graph. Under them: the keys that work in the cells; what the table is, in a sentence; what its rows and columns stand for, how many steps each has and from where to where they run; the range of its values; whether the engine computer uses it with VTEC on or off |
@@ -167,7 +168,7 @@ Closing the file, opening another one and closing the window ask first when ther
 
 ## Tunes
 
-A tune is the changes you made, kept apart from the ECU it will run in, in a `.hre` file. **File > New tune** (Ctrl+N), or **Start a new tune** on the start page, starts one; **File > Open...** opens one. While a tune is open, a bar under the menu shows the file name and the ECU list (Alt+U), with whether the tune fits the ECU picked, in words, a symbol and a colour. The list has **Features** besides the tables, and **Notes** once the ROM is built, and **File > Export ROM...** (Ctrl+Shift+E) writes the ROM built for the ECU picked. How a tune is kept, what each state means and what is not in yet is on the page [[Tunes]].
+A tune is the changes you made, kept apart from the ECU it will run in, in a `.hre` file. **File > New tune** (Ctrl+N), or **Start a new tune** on the start page, starts one; **File > Open...** opens one; **File > Make a tune from this ROM** (Ctrl+Shift+T) shows what of the open ROM carries over to a tune, and starts one from it. While a tune is open, a bar under the menu shows the file name and the ECU list (Alt+U), with whether the tune fits the ECU picked, in words, a symbol and a colour. The list has **Features** besides the tables, and **Notes** once the ROM is built, and **File > Export ROM...** (Ctrl+Shift+E) writes the ROM built for the ECU picked. How a tune is kept, what each state means and what is not in yet is on the page [[Tunes]].
 
 ## Technical details
 
@@ -186,6 +187,7 @@ Every value on a page is a field that can be reached with Tab, selected and copi
 | Alt, then the underlined letter | Opens a menu; every command has a letter |
 | Ctrl+O, Ctrl+W | Open a file, close it |
 | Ctrl+N | New tune |
+| Ctrl+Shift+T | Make a tune from the ROM that is open: shows what carries over first |
 | Ctrl+S, Ctrl+Shift+S | Save; save as another file |
 | Ctrl+Shift+E | Export the ROM of the open tune |
 | Alt+U | Moves to the ECU list of an open tune |
