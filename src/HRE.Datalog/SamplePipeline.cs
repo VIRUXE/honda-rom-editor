@@ -48,7 +48,10 @@ public readonly record struct SampleResult(SampleOutcome Outcome, PairedReading?
 /// </para>
 /// </summary>
 public sealed class SamplePipeline {
-    /// <summary>The longest time between two frames that is bridged, in seconds. The slowest HRE stream sends one every 0.1 s.</summary>
+    /// <summary>
+    /// The longest time between two frames that is bridged, in seconds. The slowest HRE stream
+    /// sends one every 0.1 s, so there one lost frame is bridged and two in a row are not.
+    /// </summary>
     private const double LongestGap = 0.25;
 
     /// <summary>How far back the history reaches, in seconds. A longer delay finds no pairing.</summary>

@@ -44,7 +44,8 @@ public sealed record SampleSettings {
 
     /// <summary>
     /// How long after a fuel cut the mixture is still not trusted, in seconds. The delay comes on
-    /// top of it. Zero leaves out the cut alone; null counts the readings of a cut too.
+    /// top of it. Zero leaves out what is read from the start of the cut to one delay after its
+    /// end, which has in it the last mixture made before the cut; null counts all of it.
     /// </summary>
     public double? AfterFuelCut { get; init; } = 0.5;
 

@@ -110,11 +110,29 @@ public class SamplePipelineTests(ITestOutputHelper output) {
         Assert.All(after, r => Assert.Equal(r.Key < 900 ? SampleOutcome.NoOperatingPoint : SampleOutcome.Counted, r.Value.Outcome));
     }
 
-    [Fact]
-    public void AFrameOrTwoLostIsBridged() {
+    [Theory]
+    [InlineData(0.205, true)]
+    [InlineData(0.240, true)]
+    [InlineData(0.260, false)]
+    public void AHoleOfAQuarterOfASecondIsBridgedAndALongerOneIsNot(double hole, bool bridged) {
         var pipeline = Pipeline(Plain);
         Run(pipeline, 0, 400, At);
-        Assert.Equal(SampleOutcome.Counted, pipeline.Add(At(0.6)).Outcome);
+        // 0.205 s is the most between two frames of the slowest HRE stream with a lost one between them.
+        var result = pipeline.Add(At(0.4 + hole) with { Col = 3 });
+        Assert.Equal(bridged ? SampleOutcome.Counted : SampleOutcome.NoOperatingPoint, result.Outcome);
+        // The place 0.2 s earlier lies in the hole, on the straight line across it.
+        if (bridged) Assert.Equal(1 + 2 * (hole - 0.2) / hole, Assert.NotNull(result.Pair).Col, 9);
+    }
+
+    [Theory]
+    [InlineData(1.95, SampleOutcome.Counted)]
+    [InlineData(2.05, SampleOutcome.NoOperatingPoint)]
+    public void TheHistoryReachesTwoSecondsBack(double delay, SampleOutcome expected) {
+        var pipeline = Pipeline(Plain with { Delay = new TransportDelay(0.1, 4) });
+        // An engine so slow that its four turns take the rest of the delay, on another column each second.
+        var last = Run(pipeline, 0, 5000, t => At(t) with { Col = t, Rpm = 4 * 60 / (delay - 0.1) })[5000];
+        Assert.Equal(expected, last.Outcome);
+        if (last.Pair is { } pair) Assert.Equal(5 - delay, pair.Col, 9);
     }
 
     [Fact]
@@ -339,6 +357,27 @@ public class SamplePipelineTests(ITestOutputHelper output) {
     }
 
     [Fact]
+    public void WithNoTimeAfterItAFuelCutIsLeftOutFromItsStartToOneDelayAfterIt() {
+        var pipeline = Pipeline(Plain with { AfterFuelCut = 0 });
+        var results = Run(pipeline, 0, 2000, t => At(t) with { FuelCut = t is > 0.999 and < 1.499 });
+        Assert.Equal(SampleOutcome.Counted, results[980].Outcome);
+        // What is read at 1.10 was made at 0.90 with the fuel on, if the delay is right; if the
+        // real one is shorter, it is air.
+        for (var ms = 1000; ms <= 1680; ms += 20) Assert.Equal(SampleOutcome.FuelCut, results[ms].Outcome);
+        Assert.Equal(SampleOutcome.Counted, results[1720].Outcome);
+    }
+
+    [Fact]
+    public void AMixtureMadeBetweenACutFrameAndTheNextIsLeftOut() {
+        var pipeline = Pipeline(Plain with { Delay = new TransportDelay(0.21, 0), AfterFuelCut = 0 });
+        // The fuel came back somewhere between 1.00 and 1.02 s. What is read at 1.22 was made at
+        // 1.01, which is after the last frame of the cut and still may be of it.
+        var results = Run(pipeline, 0, 1400, t => At(t) with { FuelCut = t < 1.001 });
+        Assert.Equal(SampleOutcome.FuelCut, results[1220].Outcome);
+        Assert.Equal(SampleOutcome.Counted, results[1240].Outcome);
+    }
+
+    [Fact]
     public void AFuelCutIsStillKnownAfterLostFrames() {
         var pipeline = Pipeline(Plain with { AfterFuelCut = 1 });
         Run(pipeline, 0, 400, t => At(t) with { FuelCut = true });
@@ -411,6 +450,21 @@ public class SamplePipelineTests(ITestOutputHelper output) {
         Assert.Equal(SampleOutcome.Counted, results[1240].Outcome);
     }
 
+    [Theory]
+    [InlineData(true, false, SampleOutcome.WrongLoop)]
+    [InlineData(false, true, SampleOutcome.WrongLoop)]
+    [InlineData(null, true, SampleOutcome.WrongLoop)]
+    [InlineData(true, null, SampleOutcome.WrongLoop)]
+    [InlineData(null, false, SampleOutcome.LoopNotKnown)]
+    [InlineData(false, null, SampleOutcome.LoopNotKnown)]
+    [InlineData(false, false, SampleOutcome.Counted)]
+    public void BothSamplesAroundTheMixtureHaveToBeOfTheLoopAskedFor(bool? before, bool? after, SampleOutcome expected) {
+        var pipeline = Pipeline(Plain with { Delay = new TransportDelay(0.21, 0), Loop = LoopFilter.OpenOnly });
+        // What is read at 1.22 was made at 1.01, between the samples of 1.00 and 1.02.
+        var results = Run(pipeline, 0, 1220, t => At(t) with { ClosedLoop = t < 1.01 ? before : after });
+        Assert.Equal(expected, results[1220].Outcome);
+    }
+
     [Fact]
     public void AFilterThatIsOffLetsEverythingPass() {
         var pipeline = Pipeline(Plain);
@@ -422,23 +476,67 @@ public class SamplePipelineTests(ITestOutputHelper output) {
     public void WhatIsRefusedIsCountedByItsReasonAndKeptOutOfTheCells() {
         var cells = new CellAccumulator(4, 6);
         var pipeline = new SamplePipeline(cells, Plain with { MinCoolant = 70, MaxThrottleRate = 20, AfterFuelCut = 0, Loop = LoopFilter.OpenOnly });
-        var results = Run(pipeline, 0, 5000, t => At(t) with {
-            Coolant = t < 0.499 ? 60 : 88,
-            Throttle = t < 1.999 ? 20 : 40,
-            FuelCut = t is > 2.999 and < 3.099,
-            ClosedLoop = t < 3.999 ? false : t < 4.499 ? true : null,
-        });
-        foreach (var outcome in Enum.GetValues<SampleOutcome>()) {
-            Assert.Equal(results.Values.Count(r => r.Outcome == outcome), pipeline.Count(outcome));
-            Assert.Equal(outcome is not (SampleOutcome.NoOperatingPoint or SampleOutcome.NoReading), pipeline.Count(outcome) > 0);
+        // A frame every 30 ms, so that the mixture read in frame n was made between the frames
+        // n - 7 and n - 6, and the throttle of a frame is compared with those from n - 4 on.
+        for (var n = 0; n < 170; n++) {
+            if (n is >= 40 and <= 48) continue;
+            pipeline.Add(At(n * 0.03) with {
+                Lambda = n is 5 or (>= 120 and <= 123) ? null : 1,
+                Coolant = n < 20 ? 60 : 88,
+                Throttle = n is >= 70 and < 102 ? 40 : 20,
+                FuelCut = n is >= 100 and <= 103,
+                ClosedLoop = n < 140 ? false : n < 150 ? true : null,
+            });
         }
-        Assert.Equal(25, pipeline.Count(SampleOutcome.ColdEngine));
-        Assert.Equal(cells.Samples, pipeline.Count(SampleOutcome.Counted));
-        Assert.All(results.Values, r => Assert.Equal(r.Outcome == SampleOutcome.Counted, r.Pair is not null));
+        // Worked out by hand, in frames:
+        // no reading       5 (cold too) and 120 to 123
+        // cold             0 to 19 but for 5; the log has no history yet in the first 7, and cold goes first
+        // no place         49 to 55: 40 to 48 are lost, and 55 was made between 48 and 49
+        // fuel cut         100 to 110: from the cut to where 103 is the frame before the mixture
+        // throttle         it moved in the frames 70 to 73 and 102 to 105, which are on the way of
+        //                  70 to 80 and 102 to 112, of which the fuel cut has all but 111 and 112
+        // closed loop      146 to 156: 140 to 149 are on one side of their mixture
+        // loop not known   157 to 169
+        // counted          20 to 39, 56 to 69, 81 to 99, 113 to 119, 124 to 145
+        Assert.Equal(5, pipeline.Count(SampleOutcome.NoReading));
+        Assert.Equal(19, pipeline.Count(SampleOutcome.ColdEngine));
+        Assert.Equal(7, pipeline.Count(SampleOutcome.NoOperatingPoint));
+        Assert.Equal(11, pipeline.Count(SampleOutcome.FuelCut));
+        Assert.Equal(11 + 2, pipeline.Count(SampleOutcome.ThrottleMoving));
+        Assert.Equal(11, pipeline.Count(SampleOutcome.WrongLoop));
+        Assert.Equal(13, pipeline.Count(SampleOutcome.LoopNotKnown));
+        Assert.Equal(20 + 14 + 19 + 7 + 22, pipeline.Count(SampleOutcome.Counted));
+        Assert.Equal(82, cells.Samples);
 
         pipeline.Clear();
         Assert.All(Enum.GetValues<SampleOutcome>(), outcome => Assert.Equal(0, pipeline.Count(outcome)));
-        Assert.Equal(SampleOutcome.NoOperatingPoint, pipeline.Add(At(5.02)).Outcome);
+        Assert.Equal(SampleOutcome.NoOperatingPoint, pipeline.Add(At(5.1)).Outcome);
+    }
+
+    [Theory]
+    [InlineData(SampleOutcome.NoReading)]
+    [InlineData(SampleOutcome.ColdEngine)]
+    [InlineData(SampleOutcome.NoOperatingPoint)]
+    [InlineData(SampleOutcome.FuelCut)]
+    [InlineData(SampleOutcome.ThrottleMoving)]
+    [InlineData(SampleOutcome.WrongLoop)]
+    [InlineData(SampleOutcome.LoopNotKnown)]
+    public void OfSeveralReasonsTheFirstInTheOrderIsGiven(SampleOutcome first) {
+        var pipeline = Pipeline(new SampleSettings { Delay = new TransportDelay(0.2, 0), Loop = LoopFilter.OpenOnly });
+        // The last reading is refused for this reason and for every one after it in the order.
+        SampleResult last = default;
+        for (var n = 0; n <= 40; n++) {
+            if (n == 38 && first <= SampleOutcome.NoOperatingPoint) pipeline.ForgetPlaces();
+            last = pipeline.Add(At(n * 0.03) with {
+                Lambda = n == 40 && first <= SampleOutcome.NoReading ? null : 1,
+                Coolant = n == 40 && first <= SampleOutcome.ColdEngine ? 60 : 88,
+                FuelCut = n == 38 && first <= SampleOutcome.FuelCut,
+                Throttle = n >= 38 && first <= SampleOutcome.ThrottleMoving ? 40 : 20,
+                // The mixture of frame 40 was made between 33 and 34.
+                ClosedLoop = n <= 33 ? null : first <= SampleOutcome.WrongLoop,
+            });
+        }
+        Assert.Equal(first, last.Outcome);
     }
 
     [Fact]
