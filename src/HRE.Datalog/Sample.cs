@@ -13,11 +13,11 @@ public readonly record struct Sample {
     /// </summary>
     public required double Time { get; init; }
 
-    /// <summary>The row the engine was at, a position between the cells as <c>TableMath.TablePos</c> gives it.</summary>
-    public required double Row { get; init; }
+    /// <summary>The row the engine was at, a position between the cells as <c>TableMath.TablePos</c> gives it, or null when the frame does not tell.</summary>
+    public required double? Row { get; init; }
 
     /// <summary>The column the engine was at, as <see cref="Row"/>.</summary>
-    public required double Col { get; init; }
+    public required double? Col { get; init; }
 
     /// <summary>Engine speed. It says how long the exhaust takes to reach the sensor.</summary>
     public required double Rpm { get; init; }

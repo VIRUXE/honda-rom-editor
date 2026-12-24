@@ -44,7 +44,8 @@ There is no pairing, and the reading is refused as `NoOperatingPoint`, when:
 - **the history does not reach back that far**: the first readings of a log. Two seconds are kept; a longer delay finds nothing.
 - **the engine stands still**, as said above.
 - **too many frames were lost on the way.** A hole of up to 0.25 s between two samples is bridged with the straight line; across a longer one nothing is paired, and the places start again at the sample after it. The slowest HRE stream sends a frame every 0.1 s, so there one lost frame, a hole of 0.197 to 0.205 s, is bridged and two in a row are not. A logger slower than four frames a second pairs nothing, and the count says so.
-- **the caller said that the places before do not belong with those after**: `ForgetPlaces()`, below.
+- **a frame on the way did not say where in the table the engine was**: its sample has no row and column.
+- **the caller said that the places before do not belong with those after**: `SwitchTo()` or `ForgetPlaces()`, below.
 - **the clock started again**: a time that goes backwards, or `RestartClock()`.
 
 ### What is forgotten when
@@ -52,12 +53,14 @@ There is no pairing, and the reading is refused as `NoOperatingPoint`, when:
 | What happened | Places | Last fuel cut, throttle |
 |---|---|---|
 | A hole of more than 0.25 s | Forgotten | Kept |
-| `ForgetPlaces()`: the engine is in another table now, or it is not known how much time went by | Forgotten | Kept |
+| `SwitchTo()`: the engine is in another table now | Forgotten | Kept |
+| `ForgetPlaces()`: it is not known how much time went by | Forgotten | Kept |
+| A sample without a row and column | Forgotten | Kept, and its own fuel cut and throttle count |
 | A time that goes backwards, or `RestartClock()`: the clock started from zero | Forgotten | Forgotten |
 
 - **Why the cut and the throttle are kept.** The air of a fuel cut goes down the pipe whatever becomes of the frames, and a change of cams does not stop it. Were they forgotten there, the readings of a cut would be counted as soon as the places reached one delay back. With a delay of 0.2 s, the default half second after a cut, and a cut that ended at 1.00 s, a change of cams at 1.08 s would let the reading of 1.28 s in, where 1.72 s is the first one to be trusted.
 - **Why a clock that started again forgets them.** Its times cannot be compared with those before: the cut may have been a second ago or an hour.
-- **From the low-cam table to the high-cam one**, and back, `ForgetPlaces()` is to be called before the first sample of the other table: a place in the one and a place in the other cannot be interpolated between. The pipeline does not know of cams.
+- **From the low-cam table to the high-cam one**, and back, `SwitchTo()` is to be called before the first sample of the other table, with the cells of that table: a place in the one and a place in the other cannot be interpolated between. The pipeline does not know of cams. One pipeline goes through both tables, and not one for each, because the second would not know of a cut that happened in the first.
 
 ### Which clock
 

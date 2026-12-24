@@ -13,7 +13,7 @@ public enum SampleOutcome {
 
     /// <summary>
     /// It is not known where the engine was one delay earlier: the log has only begun, too many
-    /// frames were lost, the table changed, or the engine stands still.
+    /// frames were lost, the table changed, a frame did not tell, or the engine stands still.
     /// </summary>
     NoOperatingPoint,
 
@@ -66,10 +66,10 @@ public sealed class SamplePipeline {
     /// <summary>A sample, and how fast the throttle had been moving when it was taken.</summary>
     private readonly record struct Moment(Sample Sample, double ThrottleRate);
 
-    private readonly CellAccumulator cells;
     private readonly SampleSettings settings;
     private readonly List<Moment> history = [];
     private readonly int[] counts = new int[Enum.GetValues<SampleOutcome>().Length];
+    private CellAccumulator cells;
     private double lastCut = double.NegativeInfinity;
 
     /// <summary>The time from which on the places of the history belong together, or null when the next sample is the first of them.</summary>
@@ -106,10 +106,19 @@ public sealed class SamplePipeline {
     }
 
     /// <summary>
+    /// The samples from here on are of another table, whose readings go to <paramref name="cells"/>:
+    /// to be called before its first sample, as when the engine goes from the low-cam to the
+    /// high-cam one. It forgets the places, as <see cref="ForgetPlaces"/> does.
+    /// </summary>
+    public void SwitchTo(CellAccumulator cells) {
+        this.cells = cells;
+        ForgetPlaces();
+    }
+
+    /// <summary>
     /// Forgets the places the engine has been at, so that no reading is paired with one of them.
-    /// To be called before the first sample of another table, as when the engine goes from the
-    /// low-cam to the high-cam one, and where it is not known how much time went by. The last fuel
-    /// cut and the throttle are still known: the air of the cut is in the exhaust all the same.
+    /// To be called where it is not known how much time went by. The last fuel cut and the
+    /// throttle are still known: the air of the cut is in the exhaust all the same.
     /// </summary>
     public void ForgetPlaces() => placesFrom = null;
 
@@ -133,8 +142,8 @@ public sealed class SamplePipeline {
 
     private void Check(Sample sample) {
         if (!double.IsFinite(sample.Time)) throw new ArgumentOutOfRangeException(nameof(sample), sample.Time, "the time is a number of seconds");
-        if (!(sample.Row >= 0 && sample.Row <= cells.Rows - 1)) throw new ArgumentOutOfRangeException(nameof(sample), sample.Row, $"the table has rows 0 to {cells.Rows - 1}");
-        if (!(sample.Col >= 0 && sample.Col <= cells.Cols - 1)) throw new ArgumentOutOfRangeException(nameof(sample), sample.Col, $"the table has columns 0 to {cells.Cols - 1}");
+        if (sample.Row is { } row && !(row >= 0 && row <= cells.Rows - 1)) throw new ArgumentOutOfRangeException(nameof(sample), sample.Row, $"the table has rows 0 to {cells.Rows - 1}");
+        if (sample.Col is { } col && !(col >= 0 && col <= cells.Cols - 1)) throw new ArgumentOutOfRangeException(nameof(sample), sample.Col, $"the table has columns 0 to {cells.Cols - 1}");
         if (!double.IsFinite(sample.Rpm) || sample.Rpm < 0) throw new ArgumentOutOfRangeException(nameof(sample), sample.Rpm, "engine speed is a number from zero up");
         if (sample.Lambda is { } lambda && double.IsFinite(lambda) && lambda <= 0) throw new ArgumentOutOfRangeException(nameof(sample), sample.Lambda, "lambda is a number above zero, or null when there is no reading");
         if (!double.IsFinite(sample.Throttle)) throw new ArgumentOutOfRangeException(nameof(sample), sample.Throttle, "the throttle is a number of percent");
@@ -147,7 +156,9 @@ public sealed class SamplePipeline {
             if (since < 0) RestartClock();
             else if (since > LongestGap) ForgetPlaces();
         }
-        placesFrom ??= sample.Time;
+        // Across a sample that does not say where the engine was nothing is paired.
+        if (sample.Row is null || sample.Col is null) ForgetPlaces();
+        else placesFrom ??= sample.Time;
         history.Add(new Moment(sample, ThrottleRate(sample)));
         // The last sample older than the history reaches is kept: the one after it may be needed with it.
         var old = 0;
@@ -179,7 +190,7 @@ public sealed class SamplePipeline {
         // The two samples around the moment the mixture was made.
         var made = sample.Time - settings.Delay.At(sample.Rpm);
         var at = history.FindLastIndex(m => m.Sample.Time <= made);
-        if (at < 0 || made < placesFrom) return new(SampleOutcome.NoOperatingPoint, null);
+        if (at < 0 || placesFrom is not { } from || made < from) return new(SampleOutcome.NoOperatingPoint, null);
         var before = history[at].Sample;
         // Of several samples with the same time the last one counts, on this side as on the other.
         var next = history[Math.Min(at + 1, history.Count - 1)].Sample.Time;
@@ -198,7 +209,9 @@ public sealed class SamplePipeline {
         }
 
         var share = after.Time > before.Time ? (made - before.Time) / (after.Time - before.Time) : 0;
-        return new(SampleOutcome.Counted, new PairedReading(Between(before.Row, after.Row, share), Between(before.Col, after.Col, share), lambda));
+        // Every sample since the places start has one.
+        double row = Between(before.Row!.Value, after.Row!.Value, share), col = Between(before.Col!.Value, after.Col!.Value, share);
+        return new(SampleOutcome.Counted, new PairedReading(row, col, lambda));
     }
 
     /// <summary>A share of the way from one number to another, never beyond either: rounding must not take the engine off the table.</summary>
