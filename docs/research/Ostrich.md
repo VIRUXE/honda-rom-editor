@@ -26,6 +26,7 @@ Every command but the version ends in a check: the sum of the bytes before it, m
 | Read n pages of 256 | `5A 52 n mm hh` | n x 256 bytes, sum |
 | Write n pages of 256 | `5A 57 n mm hh`, then n x 256 bytes | `4F` |
 | Which bank does the ECU run from | `42 45 52` | One byte, 0 to 8 |
+| Which bank is read and written | `42 52 52` | One byte, 0 to 7, or 8 after bank 8 was selected |
 | Read and write in bank b | `42 52 b` | `4F` |
 | Run the ECU from bank b | `42 45 b` | `4F` |
 | Start with bank b at power-on, and perhaps run from it at once (see [Banks](#banks)) | `42 53 b` | `4F` |
@@ -42,7 +43,11 @@ Every command but the version ends in a check: the sum of the bytes before it, m
   | Major 5 | Chip burner | The sheet: "5 for BURN1" |
 
   A Demon and a chip burner are named and sent nothing more.
-- **The vendor byte can stand in the way.** The sheet gives `52`, `57`, `5A 52` and `5A 57` a second, longer form "when crypted", on its Ostrich pages too, and does not say there when it applies. Its Demon page does, for the Demon: "Vendor ID byte selection will determine encryption method, no encryption for ID=0". eCtune can set the vendor of an Ostrich to 1 and back to 0. An Ostrich with another vendor than 0 may therefore wait for more bytes when it gets a plain command, and never answer. The driver does not know the encrypted forms, so it does not use such an Ostrich: opening it ends with a message that names the vendor and says to set it back to 0. On a Demon a change of vendor wipes the memory, by the sheet; its Ostrich pages do not say so of an Ostrich. Whether an Ostrich really refuses plain commands then is not known.
+- **The vendor byte may stand in the way, so it is tried.** The sheet gives `52`, `57`, `5A 52` and `5A 57` a second, longer form "when crypted", on its Ostrich pages too, and does not say there when it applies. Its Demon page does, for the Demon: "Vendor ID byte selection will determine encryption method, no encryption for ID=0". No source says so of an Ostrich, nor with what vendor one is sold. eCtune can set the vendor of an Ostrich to 1 and back to 0.
+
+  When the vendor is not 0, the driver reads one page in the plain form (`5A 52 01 00 80`, the first 256 bytes of the ROM) before it goes on. That changes nothing in the device, not even the bank, is 257 bytes to receive, and is not the command the sheet calls disruptive. If the bytes and their sum are right, the Ostrich is used as any other and its vendor stays in what the driver says of it. If not, the device is found again and the read is tried once more. After two bad answers opening it ends with a message that names the vendor, says that a plain read was tried twice and what became of it (not answered, refused, answered in part, or with bytes that do not add up), and says to set the vendor back to 0. A device that waits for the longer form gives no answer; that takes about 5 s to find out. The driver does not know the encrypted forms.
+
+  The read shows that plain reads are taken, not that plain writes are. By the sheet both have the longer form in the same case. A device that waited for the longer form of a write would not answer the plain one, and the driver would report that. On a Demon a change of vendor wipes the memory, by the sheet; its Ostrich pages do not say so of an Ostrich.
 - **The serial number has a trap.** When the vendor and the serial number are all zero, keith-daigle/moates saw the sum of the request (`A1`) in place of the reply's. Both are taken.
 - **Blocks are 4 KB.** One command can carry 64 KB, but the sheet says speed is only gained up to about 4 KB, "n=16".
 - **A small change is one command.** Fewer than 256 bytes go in a single `57`, wherever they start, so a change is taken whole or not at all.
@@ -67,14 +72,21 @@ When the first two differ, a change is answered `O` and never reaches the engine
 
 - **When it opens the device** it asks which bank the ECU runs from (`42 45 52`) and selects that one for reading and writing (`42 52 b`).
 - **When it has the ECU run from another bank** (`42 45 b`) it asks again which one that is, and reading and writing follow what the device says.
+- **Before each block that is read or written**, 4 KB at most, it asks which bank that will go to (`42 52 52`). When it is not the bank it should be, the driver asks for the running bank and selects the right one again before it sends the block. At the start of every read, write or comparison it asks for the running bank too.
 - **After any missing or wrong answer** it asks for the running bank and selects the bank for reading and writing again, before the next command is sent. If either is not answered well, that command is not sent. So a write is never called good after the selection before it was lost.
 - **It says only what the device said.** While a change of the running bank has no answer, `RunningBank` is null, and it is asked for before the next command.
 
-The bank selected again is the one the driver was working in. After a restart that need not be the bank the ECU runs from: the device is back at its start bank, and `RunningBank` and `SelectedBank` then differ. The driver does not move the ECU, or the writes, to another bank by itself. **A restart is noticed only by an answer that goes wrong.** If the device restarts between two commands and the port stays open, the next write goes to bank 0 and is called good; whether that can happen is for a real unit to show.
+The bank selected again is the one the driver was working in. After a restart that need not be the bank the ECU runs from: the device is back at its start bank, and `RunningBank` and `SelectedBank` then differ. The driver does not move the ECU, or the writes, to another bank by itself.
+
+**A restart need not make any answer go wrong.** If the device restarts between two commands and the port stays open, reading and writing are back at bank 0 and nothing says so. Without the question before each block, the next write would go to bank 0 and be called good, and a comparison would be made with the wrong bank. The running bank is asked for as well because bank 0 is also the bank most work is done in: there a restart does not show in the first answer, but it can have put the ECU on another bank. What is left is a restart in the moment between the question and the block.
+
+The question is asked before each block and not once for a whole ROM: a restart after the first block would otherwise send the rest over whatever bank 0 holds, and a comparison afterwards would find the damage and not undo it. What that costs is under [Tried on the virtual ECU](#tried-on-the-virtual-ecu). A question that goes wrong does not end the transfer, since it changes nothing: the device is found again and the block is sent. So a device that does not know this question still works, 0.7 s slower for each block. The sheet has it on both its Ostrich pages, and One ROM answers it.
 
 **What `42 53 b` does at once is not clear.** The sheet: "Select which bank to emulate from and make it persistent upon power cycle". That can mean the start bank only, or the running bank as well. mstrand/ostrich2 sends it in place of `42 45 b` for a lasting change, which fits the second; the virtual ECU and its page take the first. The driver asks for the running bank after it and goes by the answer: if the ECU runs from the new bank, reads and writes that went to the running bank follow.
 
-**The sheet gives the Ostrich 1.0 the same banks as the 2.0.** The driver therefore does not decide by the version. A device that answers `?` to the question about its bank has none, and choosing one is then refused without sending anything. A device with bank 0 only, as One ROM is, answers the question, and refuses the others itself.
+**The sheet gives the Ostrich 1.0 the same banks as the 2.0.** The driver therefore does not decide by the version. A device with bank 0 only, as One ROM is, answers the question, and refuses the others itself. A device with no banks is taken to be one that answers `?` to the question about its running bank, as to a command it does not know; choosing a bank is then refused without sending anything, and nothing is asked before a block. No source says that there is such an Ostrich, or what one would answer.
+
+**One `?` is not enough for that**, because a question damaged on the way gets the same answer. While it opens the device the driver asks up to three times, each time after it has let the line go silent and has found the device again by its version. Three refusals mean no banks. One good answer means banks. Anything else (silence, a bank above 8, or these mixed with refusals) opens nothing and is reported. A device with no banks takes 1.3 s longer to open for it.
 
 ## The speed
 
@@ -88,7 +100,7 @@ A TCP connection has no speed, so there is nothing to change and the command is 
 
 ## When an answer goes wrong
 
-A device that got part of a command waits for the rest and takes the next command for it. The virtual ECU's Ostrich and One ROM both give up after half a second of silence. After any missing or wrong answer the driver waits for 0.6 s of silence, asks for the version, twice at most, and sets the banks right (see [Banks](#banks)); only then does it send the next command. It does not repeat the command that went wrong by itself.
+A device that got part of a command waits for the rest and takes the next command for it. The virtual ECU's Ostrich and One ROM both give up after half a second of silence. The sheet gives no such time. After any missing or wrong answer the driver waits for 0.6 s of silence, asks for the version, twice at most, and sets the banks right (see [Banks](#banks)); only then does it send the next command. It does not repeat the command that went wrong by itself, except the questions: which bank, and the plain read on a device with a vendor.
 
 ## Tried on the virtual ECU
 
@@ -98,7 +110,11 @@ The factory P28 ROM `37820-P28-L50.bin`, and the ROM the P28-230 project builds 
 - **The address**: 32 KB read from ROM address 0 are the ROM file byte for byte.
 - **Bank 1** was filled with the ROM inverted and read back equal; three bytes changed in it were found by the comparison, with the first address; bank 0 was as before.
 - **Time**: 32 KB are read in 1 ms and written in 1 ms, one byte is read in 0.05 ms. This is a socket on one computer and says nothing about a real device: at 921600 baud 32 KB are 0.36 s on the line, and at 115200 2.8 s.
-- **A command cut short**: with the first four bytes of a 16-byte write already sent, the driver finds the device, and the same in the middle of a session costs one command and not the next.
+- **A command cut short**: with the first four bytes of a 16-byte write already sent, the driver finds the device. The same in the middle of a session swallows the question about the bank, and the read after it is made all the same, about 2.7 s late.
+- **A restart nobody noticed**: the virtual ECU's Ostrich cannot restart by itself, so its two banks were set back to 0 by commands sent past the driver. The next write is in bank 2, where it was meant to go, bank 0 is as before, and the driver says that the ECU runs from bank 0. A comparison after another such restart is made with bank 2.
+- **What asking for the bank costs**: a question takes 0.03 ms. A change of one byte goes from 0.04 ms to 0.10 ms with its two questions, and 32 KB from 0.5 ms to 0.8 ms with nine (medians of 1,000 and of 300). Asked only once, at the start, 32 KB would take about 0.6 ms. On a real device the line and the USB adapter decide: with the "10-20 mS at the most" the sheet gives for an answer, a small change takes up to 40 ms longer and 32 KB up to 0.18 s longer. That is an estimate, not a measurement.
+- **A vendor**: set to vendor 1, the virtual ECU's Ostrich goes on answering plain commands, and the driver uses it. That is how it was written and says nothing about a real one.
+- **A damaged question on opening**: with the sum of the first question about the bank changed on the way, the driver still knows the device has banks.
 - **A lost selection**: the ECU is put on bank 2 and the command that has writes go there too is dropped on the way. The next write is in bank 2, and bank 0 is as before. Before the driver selected the bank again, that write was in bank 0 and was called good.
 - **A refused read**: a request for 4 KB with a wrong sum is known to be refused after 0.22 s.
 - **A cell changed at idle**: 800 rpm, 35 kPa, fuel cell `7051` up by `20`. The injector time in the log goes from 716 or 717 to between 818 and 823 (means of 50 frames, four runs, half a second after the write).
@@ -134,11 +150,12 @@ dotnet test tests/HRE.Tests --filter "FullyQualifiedName~Ostrich" --logger "cons
 
 For [#39](https://github.com/VIRUXE/honda-rom-editor/issues/39):
 
-- Everything above on an Ostrich 1.0 and on a 2.0, and what an Ostrich 1.0 with old firmware answers to the bank commands.
+- Everything above on an Ostrich 1.0 and on a 2.0, and what an Ostrich 1.0 with old firmware answers to the bank commands: whether there is one without banks, and whether it then answers `?` or nothing. One that answers nothing is not opened today.
 - The version replies: what an Ostrich 2.0 answers, 20 or 10 as the major number, and whether there are Demons that answer 11.
-- The vendor byte: what an Ostrich reports as it is sold, and whether one with another vendor than 0 answers plain reads and writes. Only the sheet's Demon page ties encryption to the vendor. If it does answer them, the driver should use it. It cannot be tried with the driver, which does not open such a device; `hondaecu-cli moates` can.
+- The vendor byte: what an Ostrich reports as it is sold, and whether one with another vendor than 0 answers plain reads and writes. The driver now finds out about reads by itself: it opens such a device when it answers a plain read, and says so when it does not. What has to be seen is which of the two happens, and, when it opens, that a write arrives.
 - Whether `42 53 b` also changes the bank the ECU runs from at once.
-- Whether the device can restart with its port still open, and what the three bank settings are then. The sheet says that the read and write bank is 0 again.
+- Whether the device can restart with its port still open, and what the three bank settings are then. The sheet says that the read and write bank is 0 again. The driver now asks before each block, so a write does not depend on the answer; what is open is whether it happens, and what the ECU runs from afterwards.
+- How long the questions about the bank take over USB, for a small change and for a whole ROM.
 - The change of speed. It was tried on scripts only: there was no serial port at hand, and closing a port and opening it again straight away at another speed is not tried on a USB adapter either.
 - How long the device waits for the rest of a command. If it is longer than 0.6 s, finding it again takes more tries than the driver makes.
 - Whether reading, with either command, disturbs a running ECU.
