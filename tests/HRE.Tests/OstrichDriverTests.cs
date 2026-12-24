@@ -48,6 +48,7 @@ public class OstrichDriverTests {
         Assert.Equal("Ostrich 2.0", driver.Identity.Name);
         Assert.Equal("20.04", driver.Identity.Firmware);
         Assert.Equal("45 4D 55 4C 41 54 45 44", driver.Identity.Serial);
+        Assert.Equal((byte)0, driver.Identity.Vendor);
         Assert.Equal(0, driver.RunningBank);
         Assert.True(link.Finished);
     }
@@ -78,7 +79,33 @@ public class OstrichDriverTests {
             .Expect(AskVersion, Version1).Expect(AskRunning, [0x00]).Expect(SelectBank0, Yes);
         using var driver = Driver(link);
         Assert.Null(driver.Identity.Serial);
+        Assert.Null(driver.Identity.Vendor);
         Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void AnOstrichSetToAVendorIsNotUsedAndTheReasonIsSaid() {
+        const string problem = "This Ostrich is set to vendor 1, and may then take encrypted commands only, which this program cannot send. "
+            + "Set it back to vendor 0 with the program that set it, then try again.";
+        byte[] serial = [0x01, 0x45, 0x4D, 0x55, 0x4C, 0x41, 0x54, 0x45, 0x44, 0x52];
+        using var link = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, serial);
+        var opening = OstrichDriver.Open(link);
+        Assert.Null(opening.Driver);
+        Assert.Equal(problem, opening.Problem);
+        Assert.True(link.Finished);
+
+        // On a serial port it is not looked for again at the other speed: it has been found.
+        using var fast = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, serial);
+        var (open, speeds) = Port(fast);
+        Assert.Equal(problem, OstrichDriver.Open(open).Problem);
+        Assert.Equal([921600], speeds);
+
+        // Nor after its speed was raised.
+        using var slow = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSpeed, Yes);
+        using var raised = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSerial, serial);
+        (open, speeds) = Port(Silent(), slow, raised);
+        Assert.Equal(problem, OstrichDriver.Open(open).Problem);
+        Assert.Equal([921600, 115200, 921600], speeds);
     }
 
     [Theory]

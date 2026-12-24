@@ -39,8 +39,9 @@ public readonly record struct EmulatorComparison(EmulatorResult Result, int? Fir
 /// <summary>What an Ostrich says of itself.</summary>
 /// <param name="Major">10 for an Ostrich 1.0, 20 for an Ostrich 2.0.</param>
 /// <param name="Minor">The revision of its firmware.</param>
+/// <param name="Vendor">The vendor it is set to, 0 for none; null when it did not give one.</param>
 /// <param name="Serial">Its serial number, eight bytes in hex; null when it did not give one.</param>
-public sealed record OstrichIdentity(byte Major, byte Minor, string? Serial) {
+public sealed record OstrichIdentity(byte Major, byte Minor, byte? Vendor, string? Serial) {
     /// <summary>The name of the device. One that answers as an Ostrich of another version has the same commands and is called just that.</summary>
     public string Name => Major switch {
         10 => "Ostrich 1.0",
@@ -126,7 +127,7 @@ public sealed class OstrichDriver : IDisposable {
     private OstrichDriver(IEcuLink link) => this.link = link;
 
     /// <summary>What the device said of itself when it was found.</summary>
-    public OstrichIdentity Identity { get; private set; } = new(0, 0, null);
+    public OstrichIdentity Identity { get; private set; } = new(0, 0, null, null);
 
     /// <summary>The bank the ECU runs from, 0 to 7, or 8 when the device presents all of them as one; null when the device has no banks.</summary>
     public int? RunningBank { get; private set; }
@@ -199,8 +200,11 @@ public sealed class OstrichDriver : IDisposable {
         var driver = new OstrichDriver(link);
         var problem = driver.Recognise(out known);
         if (problem is null) {
-            driver.Identity = new OstrichIdentity(driver.version[0], driver.version[1], driver.ReadSerial());
-            problem = driver.FindBank();
+            var (vendor, serial) = driver.ReadSerial();
+            driver.Identity = new OstrichIdentity(driver.version[0], driver.version[1], vendor, serial);
+            problem = vendor is null or 0 ? driver.FindBank()
+                : string.Create(CultureInfo.InvariantCulture, $"This Ostrich is set to vendor {vendor}, and may then take encrypted commands only, which this program cannot send. ")
+                    + "Set it back to vendor 0 with the program that set it, then try again.";
         }
         return problem is null ? new(driver, null) : new(null, problem);
     }
@@ -321,17 +325,17 @@ public sealed class OstrichDriver : IDisposable {
         return SetBank('R', reply[0] % AllBanks).Problem;
     }
 
-    private string? ReadSerial() {
+    private (byte? Vendor, string? Serial) ReadSerial() {
         // The vendor, the eight bytes of the serial number, their sum.
         var reply = new byte[10];
-        if (Ask(Summed("NS"u8), reply) != EmulatorOutcome.Good) return null;
+        if (Ask(Summed("NS"u8), reply) != EmulatorOutcome.Good) return (null, null);
         // With all nine zero, the last byte is the request's own sum.
         var sum = reply.AsSpan(..^1).ContainsAnyExcept((byte)0) ? DatalogLayout.Sum(reply.AsSpan(..^1)) : reply[^1] == 0 ? (byte)0 : DatalogLayout.Sum("NS"u8);
         if (reply[^1] != sum) {
             Lost(EmulatorOutcome.Damaged);
-            return null;
+            return (null, null);
         }
-        return string.Join(' ', reply[1..^1].Select(b => b.ToString("X2", CultureInfo.InvariantCulture)));
+        return (reply[0], string.Join(' ', reply[1..^1].Select(b => b.ToString("X2", CultureInfo.InvariantCulture))));
     }
 
     /// <summary>
