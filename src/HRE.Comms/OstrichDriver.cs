@@ -227,8 +227,10 @@ public sealed class OstrichDriver : IDisposable {
 
     /// <summary>
     /// Reads the ROM from <paramref name="address"/> on, until <paramref name="buffer"/> is full.
-    /// A block that arrived damaged is not put in it. The maker's sheet warns that reading usually
-    /// disturbs what the ECU reads at that moment: read with the engine off.
+    /// A block that arrived damaged is not put in it. The maker's sheet says of the command for
+    /// fewer than 256 bytes that it usually disturbs what the ECU reads at that moment, and does
+    /// not say it of the one for whole pages, which most of a ROM is read with. Until a real unit
+    /// shows otherwise, read with the engine off.
     /// </summary>
     /// <param name="progress">Told after each block, of 4 KB at most, how many bytes are done.</param>
     /// <param name="cancel">Looked at before each block; stopping there leaves the emulator ready for the next command.</param>
