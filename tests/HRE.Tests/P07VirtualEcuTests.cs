@@ -159,9 +159,9 @@ public sealed class P07VirtualEcuTests {
         /// <summary>How many times line <paramref name="bit"/> of <paramref name="output"/> has changed.</summary>
         public int Edges(string output, int bit) => int.Parse(Outputs()[output + "_edges"].Split(',')[bit], CultureInfo.InvariantCulture);
 
-        /// <summary>The switch byte with <paramref name="switchName"/> on, and with it off again.</summary>
-        public (byte On, byte Off) Toggle(string switchName) {
-            Set($"{Idle} {switchName}");
+        /// <summary>The switch byte with <paramref name="switchName"/> on for <paramref name="hold"/> ms, and with it off again.</summary>
+        public (byte On, byte Off) Toggle(string switchName, int hold = 1500) {
+            Set($"{Idle} {switchName}", hold);
             var on = Ram(SwitchByte)[0];
             Set(Idle);
             return (on, Ram(SwitchByte)[0]);
@@ -193,7 +193,10 @@ public sealed class P07VirtualEcuTests {
     private static Seen Run(Bench bench) {
         var atIdle = bench.Faults();
         var starter = bench.Toggle("starter");
-        var vtec = bench.Toggle("vtec_pressure");
+        // Pressure at idle is stored as code 22 after 1.15 s of the ECU's time, but the hold is on this
+        // computer's clock: an ECU that stands still as the switch goes off sees less of it. Held for
+        // little more than that, the code would be stored on one board and not on the other.
+        var vtec = bench.Toggle("vtec_pressure", 3000);
         var ac = bench.Toggle("ac");
         var brake = bench.Toggle("brake");
         byte[] load = [bench.Load(1.0), bench.Load(4.0)];
