@@ -170,6 +170,25 @@ public sealed partial class ImportDetailsTests : IDisposable {
     }
 
     [Fact]
+    public void AFileLongerThanTheRomIsNotSaidToComeBackByteForByte() {
+        var rom = FakeTuneBuilds.ProgramRom();
+        // The ROM written twice, as to fill a chip twice its size.
+        var twice = Notices(Page(new RomImage([.. rom.Bytes, .. rom.Bytes])))[1];
+        Assert.Equal((Severity.Good, "The tune builds this very ROM"), (twice.Severity, twice.Heading));
+        Assert.Equal("Built for the Board A, the tune gives back the ROM that mine.bin starts with: its 32,768 bytes are the same in both. The rest of the file, 32,768 bytes, is that ROM again; the tune builds it once.", twice.Body);
+
+        // Bytes after the ROM that are not the ROM again.
+        var more = Notices(Page(new RomImage([.. rom.Bytes, 1, 2, 3, 4])))[1];
+        Assert.Equal("Built for the Board A, the tune gives back the ROM that mine.bin starts with: its 32,768 bytes are the same in both. The file has 4 bytes more after it, which the tune does not hold.", more.Body);
+
+        // The ROM twice, with the checksum of the first not correct.
+        var wrong = rom.With(FakeTuneBuilds.TblFuel, 0x77);
+        var checksum = Notices(Page(new RomImage([.. wrong.Bytes, .. wrong.Bytes])))[1];
+        Assert.Equal("Built for the Board A, the tune gives back the ROM that mine.bin starts with, with one difference: the checksum, which is not correct in the ROM as it is here, is corrected. The rest of the file, 32,768 bytes, is that ROM again; the tune builds it once.", checksum.Body);
+        Assert.DoesNotContain("byte for byte", twice.Body + more.Body + checksum.Body);
+    }
+
+    [Fact]
     public void OtherDifferencesAreCountedInWordsAndPlacedInTheTechnicalDetails() {
         var page = Page(Checksum.Fix(FakeTuneBuilds.ProgramRom().With([(0x400, 1), (0x401, 2), (0x500, 3), (FakeTuneBuilds.IdleTrim, 0x12), (FakeTuneBuilds.AddOnByte, 0x01)])));
         var notices = Notices(page);

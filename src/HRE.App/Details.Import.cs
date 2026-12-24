@@ -105,11 +105,14 @@ public static partial class Details {
 
         switch (report.Whole) {
             case WholeCheck.Same:
-                blocks.Add(new PageBlock.Notice(Severity.Good, "The tune builds this very ROM", $"Built for the {ecu}, the tune gives {file} back byte for byte."));
+                blocks.Add(new PageBlock.Notice(Severity.Good, "The tune builds this very ROM", report.Beyond == 0
+                    ? $"Built for the {ecu}, the tune gives {file} back byte for byte."
+                    : $"Built for the {ecu}, the tune gives back the ROM that {file} starts with: its {Bytes(report.Pack.RomSize)} are the same in both. {BeyondWords(report)}"));
                 break;
             case WholeCheck.SameButChecksum:
-                blocks.Add(new PageBlock.Notice(Severity.Good, "The tune builds this very ROM",
-                    $"Built for the {ecu}, the tune gives {file} back with one difference: the checksum, which is not correct in the ROM as it is here, is corrected."));
+                blocks.Add(new PageBlock.Notice(Severity.Good, "The tune builds this very ROM", report.Beyond == 0
+                    ? $"Built for the {ecu}, the tune gives {file} back with one difference: the checksum, which is not correct in the ROM as it is here, is corrected."
+                    : $"Built for the {ecu}, the tune gives back the ROM that {file} starts with, with one difference: the checksum, which is not correct in the ROM as it is here, is corrected. {BeyondWords(report)}"));
                 break;
             case WholeCheck.AnotherKind:
                 blocks.Add(new PageBlock.Notice(Severity.Warning, "This ROM runs another program",
@@ -172,6 +175,11 @@ public static partial class Details {
         blocks.Add(new PageBlock.Section("Technical details", technical, Technical: true));
         return new DetailPage(ImportTitle(file), ImportSubtitle(report.Base), blocks);
     }
+
+    /// <summary>What the file holds after the ROM that was compared, which the tune does not build.</summary>
+    private static string BeyondWords(ImportReport report) => report.BeyondRepeats
+        ? $"The rest of the file, {Bytes(report.Beyond)}, is that ROM again; the tune builds it once."
+        : $"The file has {Bytes(report.Beyond)} more after it, which the tune does not hold.";
 
     /// <summary>"4 of 57 tables and settings carry over".</summary>
     private static string ImportCount(ImportReport report) =>

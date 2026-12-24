@@ -71,6 +71,12 @@ public sealed record ImportReport {
     /// <summary>Where those bytes are, in order.</summary>
     public IReadOnlyList<ByteRange> OtherRanges { get; init; } = [];
 
+    /// <summary>How many bytes the file holds after the ROM, notes aside: none for a file of the ROM's size.</summary>
+    public int Beyond { get; init; }
+
+    /// <summary>Whether the bytes after the ROM are the ROM again, once or more, and nothing else: a ROM written twice to fill a larger chip.</summary>
+    public bool BeyondRepeats { get; init; }
+
     /// <summary>The names of the add-ons that are in place in the ROM.</summary>
     public IReadOnlyList<string> AddOnsOn { get; init; } = [];
 
@@ -144,6 +150,8 @@ public static class RomImports {
                 Overlay = plan.Overlay,
             },
             Whole = WholeCheck.AnotherKind,
+            Beyond = session.Image.Length - rom.Length,
+            BeyondRepeats = Repeats(session.Image, rom.Length),
             AddOnsOn = [.. pack.Patches.Where(p => PatchEngine.Probe(p, rom) == PatchState.Applied).Select(p => p.Name)],
         };
 
@@ -168,6 +176,16 @@ public static class RomImports {
             OtherBytes = other.Count,
             OtherRanges = Ranges(other),
         };
+    }
+
+    /// <summary>Whether the image after its first <paramref name="size"/> bytes is those bytes again, whole, once or more.</summary>
+    private static bool Repeats(RomImage image, int size) {
+        if (image.Length <= size || image.Length % size != 0) return false;
+        var bytes = image.Bytes;
+        for (var at = size; at < bytes.Length; at++) {
+            if (bytes[at] != bytes[at % size]) return false;
+        }
+        return true;
     }
 
     /// <summary>Addresses in rising order as the ranges they make up.</summary>

@@ -201,6 +201,19 @@ public sealed class RomImportTests : IDisposable {
     }
 
     [Fact]
+    public void WhatAFileHoldsAfterTheRomIsToldApart() {
+        var rom = Checksum.Fix(FakeTuneBuilds.ProgramRom());
+        Assert.Equal((0, false), (Report(rom).Beyond, Report(rom).BeyondRepeats));
+        var twice = Report(new RomImage([.. rom.Bytes, .. rom.Bytes]));
+        Assert.Equal((WholeCheck.Same, 0x8000, true), (twice.Whole, twice.Beyond, twice.BeyondRepeats));
+        var more = Report(new RomImage([.. rom.Bytes, 1, 2, 3, 4]));
+        Assert.Equal((WholeCheck.Same, 4, false), (more.Whole, more.Beyond, more.BeyondRepeats));
+        // The ROM again but for one byte is not a copy of it.
+        var almost = Report(new RomImage([.. rom.Bytes, .. rom.With(0x400, 0x42).Bytes]));
+        Assert.Equal((0x8000, false), (almost.Beyond, almost.BeyondRepeats));
+    }
+
+    [Fact]
     public void TheReportIsOfTheRomAsItIsOnScreen() {
         var context = FakeTuneBuilds.ImportContext(NewFolder());
         var target = Target(context);

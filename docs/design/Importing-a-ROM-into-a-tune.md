@@ -24,7 +24,8 @@ able to trust what was taken, and must be told plainly what was not.
   first-time user knows.
 - The ROM file is never changed, and nothing is written to disk until the tuner saves the tune.
 - Where the ROM is the very program the tune is made on, the editor checks and says whether the
-  tune builds that ROM again, byte for byte.
+  tune builds that ROM again, byte for byte. Of a file longer than the ROM it says only what is
+  true: which bytes were compared, and what the file holds after them.
 
 ## Non-goals
 
@@ -212,6 +213,11 @@ answer to "is anything else different":
 - It applies the changed values to the program's build and compares the result with the ROM.
 - Nothing differs: the page says that the tune, built for the ECU the program was written for,
   is this ROM byte for byte (or: with only its checksum put right).
+- A file longer than the ROM (the ROM written twice to fill a larger chip, or bytes after it) is
+  compared only as far as the ROM it starts with. The page then does not say "byte for byte" of
+  the file: it says that the ROM the file starts with is the same, how many bytes that is, and
+  what the rest holds: the same ROM again, which the tune builds once, or so many more bytes,
+  which the tune does not hold.
 - Something differs inside tables the pack knows but the program does not have: the page lists
   those by name, as different in this ROM. The ones that are equal are only counted.
 - Something differs elsewhere: the page gives the number of bytes, and says that they are not
