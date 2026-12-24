@@ -27,6 +27,19 @@ public class ShippedBaseTests {
         Assert.All(p28.Manifest.Ecus.Skip(1), e => Assert.NotEmpty(e.Open));
     }
 
+    /// <summary>
+    /// The emulator has no P30 or P72 board of its own: its boxes for them are a P28 board, with a
+    /// knock board added for the P30. What was seen on it is said of a P28 board, never of the board
+    /// the build is for.
+    /// </summary>
+    [Fact]
+    public void WhatTheEmulatorShowedIsSaidOfTheBoardItModels() {
+        var (bases, _) = RomBases.LoadDirectory(Bases);
+        var (ecus, _) = Ecus.LoadDirectory(Path.Combine(Workspace.RepositoryRoot, "ecus"));
+        var said = bases.SelectMany(b => b.Manifest.Ecus.SelectMany(e => e.Open)).Concat(ecus.SelectMany(e => e.Notices.Concat(e.Differs).Append(e.Doc)));
+        Assert.All(said.Where(line => line.Contains("emulator", StringComparison.OrdinalIgnoreCase)), line => Assert.Contains("emulator of a P28 board", line));
+    }
+
     [Fact]
     public void EveryEcuAShippedBaseListsHasAFile() {
         var (bases, errors) = RomBases.LoadDirectory(Bases);
