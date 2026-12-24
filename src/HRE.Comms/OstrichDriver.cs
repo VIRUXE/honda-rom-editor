@@ -74,6 +74,11 @@ public sealed record OstrichOpening(OstrichDriver? Driver, string? Problem);
 /// have had the last choice of a bank, or may have restarted and forgotten it. Nothing else is
 /// sent again by itself. The driver holds its link and closes it when disposed.
 /// </para>
+/// <para>
+/// A device can also restart between two commands without any answer going wrong. So before each
+/// block that is read or written it is asked which bank that will go to, and when it is another
+/// than it should be the bank is selected again first.
+/// </para>
 /// </summary>
 public sealed class OstrichDriver : IDisposable {
     /// <summary>The speed everything is done at when the device allows it.</summary>
@@ -142,8 +147,9 @@ public sealed class OstrichDriver : IDisposable {
 
     /// <summary>
     /// The bank the ECU runs from, 0 to 7, or 8 when the device presents all of them as one, as
-    /// the device last said. Null when the device has no banks, and when a change of it was not
-    /// answered: the device is asked before the next command.
+    /// the device last said. It is asked at the start of every reading and writing. Null when the
+    /// device has no banks, and when a change of it was not answered: the device is asked before
+    /// the next command.
     /// </summary>
     public int? RunningBank { get; private set; }
 
@@ -245,7 +251,8 @@ public sealed class OstrichDriver : IDisposable {
             cancel.ThrowIfCancellationRequested();
             var block = Block(address + done, buffer.Length - done, 'R', out var length);
             var reply = new byte[length + 1];
-            var outcome = Ask(Summed(block), reply);
+            var outcome = KeepBank(start: done == 0);
+            if (outcome == EmulatorOutcome.Good) outcome = Ask(Summed(block), reply);
             if (outcome == EmulatorOutcome.Good && DatalogLayout.Sum(reply.AsSpan(..^1)) != reply[^1]) outcome = Lost(EmulatorOutcome.Damaged);
             if (outcome != EmulatorOutcome.Good) return new(outcome, done, ReadProblem(outcome));
             reply.AsSpan(..^1).CopyTo(buffer[done..]);
@@ -273,7 +280,8 @@ public sealed class OstrichDriver : IDisposable {
         while (done < data.Length) {
             cancel.ThrowIfCancellationRequested();
             var block = Block(address + done, data.Length - done, 'W', out var length);
-            var outcome = Command([.. block, .. data.Slice(done, length)]);
+            var outcome = KeepBank(start: done == 0);
+            if (outcome == EmulatorOutcome.Good) outcome = Command([.. block, .. data.Slice(done, length)]);
             if (outcome != EmulatorOutcome.Good) {
                 return new(outcome, done, $"{What(outcome, "what was sent")} What it holds may now be part old and part new, so send it again.");
             }
@@ -357,20 +365,44 @@ public sealed class OstrichDriver : IDisposable {
     }
 
     /// <summary>
+    /// Makes sure that the block sent next goes to the bank it should. A device that restarted
+    /// with its port open reads and writes bank 0 again, and nothing it answered shows it. At the
+    /// <paramref name="start"/> of a transfer it is asked for the running bank too: a restart can
+    /// have moved that, and does not show in the other when bank 0 is the one selected. A question
+    /// that goes wrong changes nothing, so the device is found again and its bank selected, and
+    /// the transfer goes on. A device with no banks is asked nothing.
+    /// </summary>
+    private EmulatorOutcome KeepBank(bool start) {
+        if (!inStep || SelectedBank is null) return FindAgain();
+        if (AskBank('R', out var selected) != EmulatorOutcome.Good) return FindAgain();
+        if (selected != SelectedBank) return SettleBanks();
+        if (!start) return EmulatorOutcome.Good;
+        if (AskBank('E', out var running) != EmulatorOutcome.Good) return FindAgain();
+        RunningBank = running;
+        return EmulatorOutcome.Good;
+    }
+
+    /// <summary>Asks for a bank: the one that is read and written (<c>R</c>) or the one the ECU runs from (<c>E</c>).</summary>
+    private EmulatorOutcome AskBank(char which, out int bank) {
+        var reply = new byte[1];
+        var outcome = Exchange(Summed([(byte)'B', (byte)which, (byte)'R']), reply);
+        bank = reply[0];
+        return outcome == EmulatorOutcome.Good && bank > AllBanks ? Lost(EmulatorOutcome.Damaged) : outcome;
+    }
+
+    /// <summary>
     /// Learns the bank the ECU runs from and has reads and writes go to the one they should: the
     /// bank the ECU was just told to run from, if it does; else the one they went to before; and
     /// at the start the one the ECU runs from.
     /// </summary>
     private EmulatorOutcome SettleBanks() {
-        var reply = new byte[1];
-        var outcome = Exchange(Summed("BER"u8), reply);
+        var outcome = AskBank('E', out var running);
         if (outcome != EmulatorOutcome.Good) return outcome;
-        if (reply[0] > AllBanks) return Lost(EmulatorOutcome.Damaged);
-        RunningBank = reply[0];
+        RunningBank = running;
         if (awaitedBank == RunningBank) SelectedBank = awaitedBank;
         awaitedBank = null;
         // With all banks as one, the address lines a 28-pin socket lacks are taken to be low: the first bank.
-        SelectedBank ??= reply[0] % AllBanks;
+        SelectedBank ??= running % AllBanks;
         return Command([(byte)'B', (byte)'R', (byte)SelectedBank], findFirst: false);
     }
 

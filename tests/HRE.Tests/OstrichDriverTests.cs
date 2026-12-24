@@ -6,6 +6,16 @@ using Xunit.Abstractions;
 
 namespace HRE.Tests;
 
+/// <summary>What the Ostrich driver asks before it reads or writes, as steps of a script.</summary>
+internal static class OstrichScript {
+    /// <summary>The start of every reading and writing: which bank that goes to, and which one the ECU runs from.</summary>
+    public static ScriptedLink AsksBanks(this ScriptedLink link, byte selected = 0, byte running = 0) =>
+        link.AsksBank(selected).Expect([0x42, 0x45, 0x52, 0xD9], [running]);
+
+    /// <summary>Before each further block: only which bank it goes to.</summary>
+    public static ScriptedLink AsksBank(this ScriptedLink link, byte selected = 0) => link.Expect([0x42, 0x52, 0x52, 0xE6], [selected]);
+}
+
 /// <summary>The Ostrich driver against scripts: the bytes of every command, and each way an answer goes wrong.</summary>
 public class OstrichDriverTests {
     private static readonly byte[] AskVersion = [0x56, 0x56];
@@ -329,7 +339,7 @@ public class OstrichDriverTests {
     [Fact]
     public void AfterARestartWritesStillGoToTheBankWorkedIn() {
         using var link = Found().Expect(Run2, Yes).Expect(AskRunning, [0x02]).Expect(Select2, Yes)
-            .Expect(WriteOne, []).Expect(AskVersion, Version2).Expect(AskRunning, [0x00]).Expect(Select2, Yes).Expect(WriteOne, Yes);
+            .AsksBanks(2, 2).Expect(WriteOne, []).Expect(AskVersion, Version2).Expect(AskRunning, [0x00]).Expect(Select2, Yes).Expect(WriteOne, Yes);
         using var driver = Driver(link);
         Assert.Null(driver.RunBank(2).Problem);
         Assert.Equal(EmulatorOutcome.NoReply, driver.Write(0x7051, [0xA7]).Outcome);
@@ -339,12 +349,84 @@ public class OstrichDriverTests {
         Assert.True(link.Finished);
     }
 
+    /// <summary>
+    /// The device restarts between two commands with the port open, and no answer goes wrong: the
+    /// bank it reads and writes is 0 again, and the ECU runs from its start bank. The next write
+    /// must not go to bank 0 and be called good.
+    /// </summary>
+    [Fact]
+    public void ARestartNobodyNoticedIsFoundBeforeTheNextWrite() {
+        using var link = Found().Expect(Run2, Yes).Expect(AskRunning, [0x02]).Expect(Select2, Yes)
+            .AsksBanks(2, 2).Expect(WriteOne, Yes)
+            .AsksBank(0).Expect(AskRunning, [0x01]).Expect(Select2, Yes).Expect(WriteOne, Yes);
+        using var driver = Driver(link);
+        Assert.Null(driver.RunBank(2).Problem);
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        // The write is where it was meant to go, and the driver says that the ECU does not run from there any more.
+        Assert.Equal((1, 2), (driver.RunningBank, driver.SelectedBank));
+        Assert.True(link.Finished);
+    }
+
+    /// <summary>In bank 0 a restart does not move reads and writes, but it can move the ECU: that is said too.</summary>
+    [Fact]
+    public void ARestartWhileInBank0ShowsInTheRunningBank() {
+        using var link = Found().AsksBanks(0, 1).Expect(WriteOne, Yes);
+        using var driver = Driver(link);
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        Assert.Equal((1, 0), (driver.RunningBank, driver.SelectedBank));
+        Assert.True(link.Finished);
+    }
+
+    /// <summary>A comparison with the wrong bank would call a good write bad, or a bad one good.</summary>
+    [Fact]
+    public void ARestartNobodyNoticedIsFoundBeforeAComparison() {
+        using var link = Found().Expect(Select2, Yes)
+            .AsksBank(0).Expect(AskRunning, [0x00]).Expect(Select2, Yes).Expect([0x52, 0x01, 0xF0, 0x51, 0x94], [0xA7, 0xA7]);
+        using var driver = Driver(link);
+        Assert.Null(driver.SelectBank(2).Problem);
+        Assert.True(driver.Verify(0x7051, [0xA7]).Same);
+        Assert.True(link.Finished);
+    }
+
+    /// <summary>A restart between two blocks of one long write or read costs no block.</summary>
+    [Fact]
+    public void ARestartInTheMiddleOfAWriteOrAReadIsFoundBeforeTheNextBlock() {
+        var bytes = Pattern(8192);
+        byte[] first = Summed([0x5A, 0x57, 0x10, 0x00, 0x80, .. bytes[..4096]]), second = Summed([0x5A, 0x57, 0x10, 0x00, 0x90, .. bytes[4096..]]);
+        using var link = Found().Expect(Select2, Yes)
+            .AsksBanks(2).Expect(first, Yes)
+            .AsksBank(0).Expect(AskRunning, [0x00]).Expect(Select2, Yes).Expect(second, Yes)
+            .AsksBanks(2).Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0x80), Summed(bytes[..4096]))
+            .AsksBank(0).Expect(AskRunning, [0x00]).Expect(Select2, Yes).Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0x90), Summed(bytes[4096..]));
+        using var driver = Driver(link);
+        Assert.Null(driver.SelectBank(2).Problem);
+        Assert.Equal(new EmulatorResult(EmulatorOutcome.Good, 8192, null), driver.Write(0, bytes));
+        Assert.True(driver.Verify(0, bytes).Same);
+        Assert.True(link.Finished);
+    }
+
+    /// <summary>The question itself goes wrong, or the device does not know it: it is found again, its bank selected, and the write made all the same.</summary>
+    [Theory]
+    [InlineData(new byte[] { })]
+    [InlineData(new byte[] { 0x3F })]
+    [InlineData(new byte[] { 0x20 })]
+    public void AWriteWhoseQuestionAboutTheBankGoesWrongIsMadeAllTheSame(byte[] reply) {
+        byte[] askSelected = [0x42, 0x52, 0x52, 0xE6];
+        using var link = FoundAgain(Found().Expect(askSelected, reply)).Expect(WriteOne, Yes);
+        FoundAgain(link.AsksBank().Expect(AskRunning, reply)).Expect(WriteOne, Yes);
+        using var driver = Driver(link);
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        Assert.True(link.Finished);
+    }
+
     [Theory]
     [InlineData(new byte[] { 0x3F }, new byte[] { }, EmulatorOutcome.Refused)]
     [InlineData(new byte[] { 0x20 }, new byte[] { }, EmulatorOutcome.Damaged)]
     [InlineData(new byte[] { 0x00 }, new byte[] { 0x3F }, EmulatorOutcome.Refused)]
     public void NothingIsWrittenUntilTheBankIsKnownAndSelected(byte[] running, byte[] selected, EmulatorOutcome outcome) {
-        using var link = Found().Expect(WriteOne, []).Expect(AskVersion, Version2).Expect(AskRunning, running);
+        using var link = Found().AsksBanks().Expect(WriteOne, []).Expect(AskVersion, Version2).Expect(AskRunning, running);
         if (selected.Length > 0) link.Expect(SelectBank0, selected);
         FoundAgain(link).Expect(WriteOne, Yes);
         using var driver = Driver(link);
@@ -385,6 +467,13 @@ public class OstrichDriverTests {
             Assert.Equal("This emulator holds one ROM only, so there is no other bank to choose.", result.Problem);
         }
         Assert.Equal(written, link.Written.Count);
+
+        // Nor is it asked about them before a write: the first one only finds it again after its last refusal.
+        link.Expect(AskVersion, Version1).Expect(WriteOne, Yes).Expect(WriteOne, Yes).Expect([0x52, 0x01, 0xF0, 0x51, 0x94], [0xA7, 0xA7]);
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        Assert.True(driver.Verify(0x7051, [0xA7]).Same);
+        Assert.True(link.Finished);
     }
 
     [Fact]
@@ -401,6 +490,7 @@ public class OstrichDriverTests {
         var rom = Pattern(OstrichDriver.RomLength);
         var link = Found();
         for (var block = 0; block < 8; block++) {
+            if (block == 0) link.AsksBanks(); else link.AsksBank();
             link.Expect(Summed(0x5A, 0x52, 0x10, 0x00, (byte)(0x80 + block * 0x10)), Summed(rom[(block * 4096)..((block + 1) * 4096)]));
         }
         using var driver = Driver(link);
@@ -418,6 +508,7 @@ public class OstrichDriverTests {
         var rom = Pattern(OstrichDriver.RomLength);
         var link = Found();
         for (var block = 0; block < 8; block++) {
+            if (block == 0) link.AsksBanks(); else link.AsksBank();
             link.Expect(Summed([0x5A, 0x57, 0x10, 0x00, (byte)(0x80 + block * 0x10), .. rom[(block * 4096)..((block + 1) * 4096)]]), Yes);
         }
         using var driver = Driver(link);
@@ -430,7 +521,7 @@ public class OstrichDriverTests {
     [Fact]
     public void OneByteIsWrittenLiveInOneSmallCommand() {
         // ROM address 7051 is F051 in the bank.
-        using var link = Found().Expect([0x57, 0x01, 0xF0, 0x51, 0xA7, 0x40], Yes);
+        using var link = Found().AsksBanks().Expect([0x57, 0x01, 0xF0, 0x51, 0xA7, 0x40], Yes);
         using var driver = Driver(link);
         Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
         Assert.True(link.Finished);
@@ -439,7 +530,7 @@ public class OstrichDriverTests {
     [Fact]
     public void AChangeShorterThanAPageIsOneCommandEvenAcrossPages() {
         var bytes = Pattern(10);
-        using var link = Found().Expect(Summed([0x57, 0x0A, 0x80, 0xFA, .. bytes]), Yes).Expect([0x52, 0x0A, 0x80, 0xFA, 0xD6], Summed(bytes));
+        using var link = Found().AsksBanks().Expect(Summed([0x57, 0x0A, 0x80, 0xFA, .. bytes]), Yes).AsksBanks().Expect([0x52, 0x0A, 0x80, 0xFA, 0xD6], Summed(bytes));
         using var driver = Driver(link);
         Assert.Null(driver.Write(0xFA, bytes).Problem);
         var read = new byte[10];
@@ -453,10 +544,10 @@ public class OstrichDriverTests {
         // F0 to 1310: 16 bytes to the page's end, 4096 and 512 in whole pages, 16 left.
         var bytes = Pattern(0x1310 - 0xF0);
         using var link = Found()
-            .Expect(Summed([0x57, 0x10, 0x80, 0xF0, .. bytes[..0x10]]), Yes)
-            .Expect(Summed([0x5A, 0x57, 0x10, 0x00, 0x81, .. bytes[0x10..0x1010]]), Yes)
-            .Expect(Summed([0x5A, 0x57, 0x02, 0x00, 0x91, .. bytes[0x1010..0x1210]]), Yes)
-            .Expect(Summed([0x57, 0x10, 0x93, 0x00, .. bytes[0x1210..]]), Yes);
+            .AsksBanks().Expect(Summed([0x57, 0x10, 0x80, 0xF0, .. bytes[..0x10]]), Yes)
+            .AsksBank().Expect(Summed([0x5A, 0x57, 0x10, 0x00, 0x81, .. bytes[0x10..0x1010]]), Yes)
+            .AsksBank().Expect(Summed([0x5A, 0x57, 0x02, 0x00, 0x91, .. bytes[0x1010..0x1210]]), Yes)
+            .AsksBank().Expect(Summed([0x57, 0x10, 0x93, 0x00, .. bytes[0x1210..]]), Yes);
         using var driver = Driver(link);
         Assert.Equal(bytes.Length, driver.Write(0xF0, bytes).Done);
         Assert.True(link.Finished);
@@ -485,7 +576,7 @@ public class OstrichDriverTests {
     [MemberData(nameof(BadReplies))]
     public void ABadAnswerIsSaidAndTheEmulatorFoundAgainBeforeTheNext(byte[] reply, EmulatorOutcome outcome, string problem) {
         byte[] ask = [0x52, 0x02, 0x80, 0x10, 0xE4];
-        using var link = FoundAgain(Found().Expect(ask, reply)).Expect(ask, [0x11, 0x22, 0x33]);
+        using var link = FoundAgain(Found().AsksBanks().Expect(ask, reply)).Expect(ask, [0x11, 0x22, 0x33]);
         using var driver = Driver(link);
         var read = new byte[2];
         var result = driver.Read(0x10, read);
@@ -501,7 +592,7 @@ public class OstrichDriverTests {
     [Fact]
     public void WhatStillComesAfterABadAnswerIsLetPass() {
         byte[] ask = [0x52, 0x01, 0x80, 0x10, 0xE3];
-        using var link = FoundAgain(Found().Expect(ask, [0x11, 0x12, 0x99, 0x98])).Expect(ask, [0x11, 0x11]);
+        using var link = FoundAgain(Found().AsksBanks().Expect(ask, [0x11, 0x12, 0x99, 0x98])).Expect(ask, [0x11, 0x11]);
         using var driver = Driver(link);
         var read = new byte[1];
         Assert.Equal(EmulatorOutcome.Damaged, driver.Read(0x10, read).Outcome);
@@ -539,7 +630,7 @@ public class OstrichDriverTests {
 
     [Fact]
     public void ARefusedReadIsKnownAtOnce() {
-        using var script = Found().Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0x80), No);
+        using var script = Found().AsksBanks().Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0x80), No);
         using var link = new Halting(script, TimeSpan.Zero);
         using var driver = Driver(link);
         var before = link.Waited;
@@ -551,7 +642,8 @@ public class OstrichDriverTests {
     [Fact]
     public void ABlockThatStartsWithTheByteOfARefusalIsRead() {
         byte[] bytes = [0x3F, .. Pattern(4095)];
-        using var script = Found().Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0x80), Summed(bytes)).Expect([0x52, 0x01, 0x80, 0x00, 0xD3], [0x3F, 0x3F]);
+        using var script = Found().AsksBanks().Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0x80), Summed(bytes))
+            .AsksBanks().Expect([0x52, 0x01, 0x80, 0x00, 0xD3], [0x3F, 0x3F]);
         using var driver = Driver(new Halting(script, TimeSpan.FromMilliseconds(50)));
         var read = new byte[4096];
         Assert.Null(driver.Read(0, read).Problem);
@@ -564,7 +656,7 @@ public class OstrichDriverTests {
     [Fact]
     public void AnEmulatorThatIsGoneIsNotSentTheNextCommand() {
         byte[] ask = [0x52, 0x01, 0x80, 0x10, 0xE3];
-        using var link = Found().Expect(ask, []).Expect(AskVersion, []).Expect(AskVersion, []);
+        using var link = Found().AsksBanks().Expect(ask, []).Expect(AskVersion, []).Expect(AskVersion, []);
         using var driver = Driver(link);
         Assert.Equal(EmulatorOutcome.NoReply, driver.Read(0x10, new byte[1]).Outcome);
         Assert.Equal(EmulatorOutcome.NoReply, driver.Read(0x10, new byte[1]).Outcome);
@@ -575,8 +667,8 @@ public class OstrichDriverTests {
     public void AWriteThatStopsPartWaySaysHowFarItCame() {
         var bytes = Pattern(8192);
         using var link = Found()
-            .Expect(Summed([0x5A, 0x57, 0x10, 0x00, 0x80, .. bytes[..4096]]), Yes)
-            .Expect(Summed([0x5A, 0x57, 0x10, 0x00, 0x90, .. bytes[4096..]]), No);
+            .AsksBanks().Expect(Summed([0x5A, 0x57, 0x10, 0x00, 0x80, .. bytes[..4096]]), Yes)
+            .AsksBank().Expect(Summed([0x5A, 0x57, 0x10, 0x00, 0x90, .. bytes[4096..]]), No);
         using var driver = Driver(link);
         var result = driver.Write(0, bytes);
         Assert.Equal((EmulatorOutcome.Refused, 4096), (result.Outcome, result.Done));
@@ -592,8 +684,8 @@ public class OstrichDriverTests {
         held[0x124] ^= 0x01;
         held[0x1080] ^= 0x80;
         using var link = Found()
-            .Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0xE0), Summed(held[..4096])).Expect(Summed(0x5A, 0x52, 0x01, 0x00, 0xF0), Summed(held[4096..]))
-            .Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0xE0), Summed(expected[..4096])).Expect(Summed(0x5A, 0x52, 0x01, 0x00, 0xF0), Summed(expected[4096..]));
+            .AsksBanks().Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0xE0), Summed(held[..4096])).AsksBank().Expect(Summed(0x5A, 0x52, 0x01, 0x00, 0xF0), Summed(held[4096..]))
+            .AsksBanks().Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0xE0), Summed(expected[..4096])).AsksBank().Expect(Summed(0x5A, 0x52, 0x01, 0x00, 0xF0), Summed(expected[4096..]));
         using var driver = Driver(link);
         var found = driver.Verify(0x6000, expected);
         Assert.Null(found.Result.Problem);
@@ -606,7 +698,7 @@ public class OstrichDriverTests {
 
     [Fact]
     public void AVerifyThatCouldNotReadIsNotTheSame() {
-        using var link = Found().Expect(Summed(0x52, 0x01, 0x80, 0x00), []);
+        using var link = Found().AsksBanks().Expect(Summed(0x52, 0x01, 0x80, 0x00), []);
         using var driver = Driver(link);
         var found = driver.Verify(0, [0x00]);
         Assert.Equal(EmulatorOutcome.NoReply, found.Result.Outcome);
@@ -616,7 +708,7 @@ public class OstrichDriverTests {
     [Fact]
     public void AWriteIsStoppedBetweenBlocksAndTheNextCommandNeedsNoRecovery() {
         var rom = Pattern(OstrichDriver.RomLength);
-        using var link = Found().Expect(Summed([0x5A, 0x57, 0x10, 0x00, 0x80, .. rom[..4096]]), Yes).Expect([0x57, 0x01, 0x80, 0x00, 0x01, 0xD9], Yes);
+        using var link = Found().AsksBanks().Expect(Summed([0x5A, 0x57, 0x10, 0x00, 0x80, .. rom[..4096]]), Yes).AsksBanks().Expect([0x57, 0x01, 0x80, 0x00, 0x01, 0xD9], Yes);
         using var driver = Driver(link);
         using var stop = new CancellationTokenSource();
         Assert.Throws<OperationCanceledException>(() => driver.Write(0, rom, new Told(_ => stop.Cancel()), stop.Token));
@@ -795,9 +887,10 @@ public class OstrichVirtualEcuTests(ITestOutputHelper output) {
         byte[] begun = [0x57, 0x10, 0x80, 0x00];
         link.Write(begun);
         using var driver = Opened(OstrichDriver.Open(link));
+        // In the middle of a session it swallows the question before the read, which changes
+        // nothing: the emulator is found again and the read made all the same.
         link.Write(begun);
         var read = new byte[4];
-        Assert.Equal(EmulatorOutcome.NoReply, driver.Read(0, read).Outcome);
         Assert.Null(driver.Read(0, read).Problem);
         Assert.Equal(File.ReadAllBytes(Workspace.P28Stock)[..4], read);
     }
@@ -872,6 +965,38 @@ public class OstrichVirtualEcuTests(ITestOutputHelper output) {
         Assert.Null(driver.Read(0x7051, held).Problem);
         Assert.Equal(change, held);
         Assert.Equal((2, 2), (driver.RunningBank, driver.SelectedBank));
+    }
+
+    /// <summary>
+    /// The emulator's banks are set back as a restart does it, by commands the driver does not see:
+    /// the virtual ECU has no restart of its own. The next write is called good, so it must be in
+    /// the bank that was chosen, and the comparison after another such restart must be of that bank.
+    /// </summary>
+    [VirtualEcuFact(Stock)]
+    public void AWriteAfterARestartNobodyNoticedReachesTheBankWorkedIn() {
+        var rom = File.ReadAllBytes(Workspace.P28Stock)[..OstrichDriver.RomLength];
+        using var ecu = new VirtualEcu(Workspace.P28Stock, oneWire: true, seconds: 60, ostrich: true);
+        using var link = TcpLink.Connect("127.0.0.1", ecu.OstrichPort, TimeSpan.FromSeconds(5));
+        using var driver = Opened(OstrichDriver.Open(link));
+        void Restart() {
+            var answers = new byte[2];
+            link.Write([0x42, 0x52, 0x00, 0x94, 0x42, 0x45, 0x00, 0x87]);
+            Assert.Equal(2, link.ReadExact(answers, TimeSpan.FromSeconds(5)));
+            Assert.Equal("OO"u8, answers);
+        }
+
+        Assert.Null(driver.SelectBank(2).Problem);
+        Assert.Null(driver.Write(0, rom).Problem);
+        Assert.Null(driver.RunBank(2).Problem);
+        Restart();
+        byte[] change = [(byte)~rom[0x7051]];
+        Assert.Null(driver.Write(0x7051, change).Problem);
+        Assert.Equal((0, 2), (driver.RunningBank, driver.SelectedBank));
+        Restart();
+        Assert.True(driver.Verify(0x7051, change).Same);
+
+        Assert.Null(driver.SelectBank(0).Problem);
+        Assert.True(driver.Verify(0, rom).Same);
     }
 
     /// <summary>The question about the bank reaches the emulator damaged while it is opened, and is refused: the emulator is still known to have banks.</summary>
