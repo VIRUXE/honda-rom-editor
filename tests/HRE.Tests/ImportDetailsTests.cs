@@ -293,6 +293,7 @@ public sealed partial class ImportDetailsTests : IDisposable {
         { new ImportRefusal.Curve(), "Curves are not carried over yet." },
         { new ImportRefusal.AnotherSteps("MAP kPa"), "Its steps (MAP kPa) are counted in another way in this ROM than in the program, and are not converted." },
         { new ImportRefusal.StepsNotKept("RPM"), "Its steps (RPM) are not kept where they can be compared with the program's." },
+        { new ImportRefusal.MultipliersNotKept(), "The multipliers of its columns differ from the program's, and a tune on this program cannot change them." },
         { new ImportRefusal.SharedWith("Ignition Map (Low Cam)"), "In the program it shares its steps with Ignition Map (Low Cam), and the two do not carry over together with the same steps." },
         { new ImportRefusal.OutOfRange(12000f, 3000f, 11000f, "rpm"), "This ROM has 12000 rpm; the program allows 3000 to 11000 rpm." },
         { new ImportRefusal.OutOfRange(1.5f, 2f, 9.25f, ""), "This ROM has 1.5; the program allows 2 to 9.3." },

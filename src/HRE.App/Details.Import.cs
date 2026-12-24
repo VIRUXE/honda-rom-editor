@@ -212,6 +212,7 @@ public static partial class Details {
         ImportRefusal.Curve => "Curves are not carried over yet.",
         ImportRefusal.AnotherSteps s => $"Its steps ({s.Label}) are counted in another way in this ROM than in the program, and are not converted.",
         ImportRefusal.StepsNotKept s => $"Its steps ({s.Label}) are not kept where they can be compared with the program's.",
+        ImportRefusal.MultipliersNotKept => "The multipliers of its columns differ from the program's, and a tune on this program cannot change them.",
         ImportRefusal.SharedWith s => $"In the program it shares its steps with {s.Other}, and the two do not carry over together with the same steps.",
         ImportRefusal.OutOfRange r => $"This ROM has {Plain(r.Value)}{UnitSuffix(r.Unit)}; the program allows {Plain(r.Least)} to {Plain(r.Most)}{UnitSuffix(r.Unit)}.",
         ImportRefusal.Fixed => "The program does not let this value be changed, and this ROM has another.",

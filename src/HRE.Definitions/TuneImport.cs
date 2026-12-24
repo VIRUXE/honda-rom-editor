@@ -25,6 +25,9 @@ public abstract record ImportRefusal {
     /// <summary>The steps are not in the ROM on one side, or the program gives its own no symbol, so they cannot be compared or changed.</summary>
     public sealed record StepsNotKept(string Label) : ImportRefusal;
 
+    /// <summary>The program gives the multipliers of the table's columns no symbol, so a tune cannot change them, and the ROM's differ.</summary>
+    public sealed record MultipliersNotKept : ImportRefusal;
+
     /// <summary>
     /// In the program it shares bytes (its steps, as a rule) with <paramref name="Other"/>, which is
     /// not carried over or holds other values there in the ROM.
@@ -70,8 +73,9 @@ public static class TuneImports {
     /// <item>Two tables are carried over when neither is a curve and they have the same rows and
     /// columns, the same cell width, scale, bias, conversion, unit and cam, multipliers of the same
     /// kind or none, and steps that are stored on both sides in the same encoding with the same
-    /// label, scale, bias and conversion (or are the same fixed list on both). Steps the program
-    /// gives no symbol must hold the same bytes.</item>
+    /// label, scale, bias and conversion (or are the same fixed list on both). Steps and
+    /// multipliers the program gives no symbol must hold the same bytes: a tune changes a place
+    /// only by its symbol.</item>
     /// <item>Two single values are carried over when they have the same width, byte order, scale,
     /// bias, conversion and unit, and the ROM's stored value is inside what the program allows.
     /// A switch takes only the bits of its mask.</item>
@@ -158,10 +162,11 @@ public static class TuneImports {
             if (Steps(rom, theirs.RowAxis, program, mine.RowAxis, table.Rows, found) is { } rows) return rows;
             if (Steps(rom, theirs.ColAxis, program, mine.ColAxis, table.Cols, found) is { } cols) return cols;
             if (mine.Multiplier is { } multiplier) {
-                // Multipliers without a symbol of their own are named from the table's, which must then lie before them.
-                var named = multiplier.Symbol is null ? mine.Offset : multiplier.Offset;
-                if (named > multiplier.Offset) throw new ArgumentException($"the multipliers of {mine.Name} lie before its cells and have no symbol", nameof(mine));
-                found.Add(new Part(multiplier.Symbol ?? mine.Symbol, named, multiplier.Offset, theirs.Multiplier!.Offset, table.Cols));
+                // Multipliers without a symbol of their own cannot be changed by a tune: the build tracks no change of them.
+                if (multiplier.Symbol is null && !rom.Bytes.Slice(theirs.Multiplier!.Offset, table.Cols).SequenceEqual(program.Bytes.Slice(multiplier.Offset, table.Cols))) {
+                    return new ImportRefusal.MultipliersNotKept();
+                }
+                found.Add(new Part(multiplier.Symbol, multiplier.Offset, multiplier.Offset, theirs.Multiplier!.Offset, table.Cols));
             }
             parts.AddRange(found);
             return null;

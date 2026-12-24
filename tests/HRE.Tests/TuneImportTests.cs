@@ -91,9 +91,22 @@ public class TuneImportTests {
         // The third column of both rows now stands for another amount of fuel.
         Assert.Equal(new ImportItem("Fuel", "Fuel", null, 6, 2, 0), Item(plan, "Fuel"));
 
-        // A program that gives its multipliers no name of their own keeps them under the table's, behind its cells.
+    }
+
+    [Fact]
+    public void MultipliersTheProgramGivesNoNameAreNotChanged() {
+        // A tune changes a place only by its name: multipliers without one cannot be changed, as the build tracks no change of them.
         var unnamed = Fuel with { Multiplier = new ColumnMultiplier(0x206, MultiplierKind.Linear) };
-        Assert.Equal([new OverlayEdit("fuel", 8, 16)], Plan(Rom.With(0x108, 16), null, [unnamed, Ign, Limit, Trim, Knock]).Overlay.Edits);
+        var defs = new[] { unnamed, Ign, Limit, Trim, Knock };
+        var changed = Plan(Rom.With([(0x101, 21), (0x108, 16)]), null, defs);
+        Assert.Equal(new ImportRefusal.MultipliersNotKept(), Refusal(changed, "Fuel"));
+        Assert.Empty(changed.Overlay.Edits);
+        Assert.True(Item(changed, "Ignition").Carried);
+
+        // The same multipliers as the program's: the cells are carried over, and nothing is written for the multipliers.
+        var same = Plan(Rom.With(0x101, 21), null, defs);
+        Assert.Equal(new ImportItem("Fuel", "Fuel", null, 6, 1, 0), Item(same, "Fuel"));
+        Assert.Equal([new OverlayEdit("fuel", 1, 21)], same.Overlay.Edits);
     }
 
     [Fact]

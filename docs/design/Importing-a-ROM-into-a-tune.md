@@ -147,7 +147,8 @@ For a table:
 - the same rows and columns;
 - cells of the same width, shown with the same scale, bias, conversion and unit, and for the
   same cam;
-- column multipliers on both sides, of the same kind, or on neither;
+- column multipliers on both sides, of the same kind, or on neither; where the program gives
+  its multipliers no symbol, a tune cannot change them, so they must hold the same bytes;
 - rows and columns whose steps are kept in the ROM on both sides, in the same encoding with the
   same scale and bias;
 - no curve on either side.
@@ -195,6 +196,7 @@ Each of these is said on the page:
 | A table of another size | Stretching it would change the numbers |
 | A table or value kept in another form (width, scale, unit, multipliers) | It would need converting |
 | A table whose steps are counted in another way, or are not kept where they can be compared | The cells would stand for other engine speeds or loads |
+| A table whose column multipliers differ, where the program gives them no symbol | A tune changes a place only by its symbol |
 | A table that shares its steps, in the program, with one that is not carried over or has other steps | Changing the steps would change the other table |
 | A value outside what the program allows, or one the program does not let be changed | The program would not take it |
 | A name that occurs twice | Which one is meant would be a guess |
