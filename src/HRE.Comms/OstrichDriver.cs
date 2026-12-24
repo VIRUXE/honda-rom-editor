@@ -100,6 +100,9 @@ public sealed class OstrichDriver : IDisposable {
     private const byte No = (byte)'?';
     private const int VersionTries = 2;
 
+    /// <summary>How often a plain read is tried on a device set to a vendor: once more than one damaged answer can spoil.</summary>
+    private const int VendorTries = 2;
+
     /// <summary>How long the version may take. It is what tells whether anything is there, so it is short.</summary>
     private static readonly TimeSpan VersionTimeout = TimeSpan.FromMilliseconds(400);
 
@@ -218,9 +221,7 @@ public sealed class OstrichDriver : IDisposable {
         if (problem is null) {
             var (vendor, serial) = driver.ReadSerial();
             driver.Identity = new OstrichIdentity(driver.version[0], driver.version[1], vendor, serial);
-            problem = vendor is null or 0 ? driver.FindBank()
-                : string.Create(CultureInfo.InvariantCulture, $"This Ostrich is set to vendor {vendor}, and may then take encrypted commands only, which this program cannot send. ")
-                    + "Set it back to vendor 0 with the program that set it, then try again.";
+            problem = (vendor is null or 0 ? null : driver.TryVendor(vendor.Value)) ?? driver.FindBank();
         }
         return problem is null ? new(driver, null) : new(null, problem);
     }
@@ -392,6 +393,29 @@ public sealed class OstrichDriver : IDisposable {
             return (null, null);
         }
         return (reply[0], string.Join(' ', reply[1..^1].Select(b => b.ToString("X2", CultureInfo.InvariantCulture))));
+    }
+
+    /// <summary>
+    /// Whether an Ostrich set to a vendor answers plain commands. By the maker's sheet another
+    /// vendor than 0 can mean encrypted commands, and it does not say so of the Ostrich, so it is
+    /// tried: one page is read, which changes nothing in the device, and with the command the
+    /// sheet does not say disturbs a running ECU. Returns the problem when no whole and right
+    /// answer comes, or null.
+    /// </summary>
+    private string? TryVendor(byte vendor) {
+        var outcome = EmulatorOutcome.NoReply;
+        for (var attempt = 0; attempt < VendorTries; attempt++) {
+            outcome = Read(0, new byte[PageLength]).Outcome;
+            if (outcome == EmulatorOutcome.Good) return null;
+        }
+        var what = outcome switch {
+            EmulatorOutcome.NoReply => "was not answered",
+            EmulatorOutcome.CutShort => "was answered in part only",
+            EmulatorOutcome.Damaged => "was answered with bytes that do not add up",
+            _ => "was refused",
+        };
+        return string.Create(CultureInfo.InvariantCulture, $"This Ostrich is set to vendor {vendor}, and a small test read without encryption, tried twice, {what}. ")
+            + "It may take encrypted commands only, which this program cannot send. Set it back to vendor 0 with the program that set it, then try again.";
     }
 
     /// <summary>

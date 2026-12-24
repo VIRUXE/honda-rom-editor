@@ -86,28 +86,68 @@ public class OstrichDriverTests {
         Assert.True(link.Finished);
     }
 
+    private static readonly byte[] Vendor1 = [0x01, 0x45, 0x4D, 0x55, 0x4C, 0x41, 0x54, 0x45, 0x44, 0x52];
+
+    /// <summary>The read that is tried on an Ostrich with a vendor: the first page of the ROM, in the plain form.</summary>
+    private static readonly byte[] ReadPage = [0x5A, 0x52, 0x01, 0x00, 0x80, 0x2D];
+
+    /// <summary>What a vendor means is not known, so it is tried: an Ostrich that answers a plain read is used as any other.</summary>
     [Fact]
-    public void AnOstrichSetToAVendorIsNotUsedAndTheReasonIsSaid() {
-        const string problem = "This Ostrich is set to vendor 1, and may then take encrypted commands only, which this program cannot send. "
-            + "Set it back to vendor 0 with the program that set it, then try again.";
-        byte[] serial = [0x01, 0x45, 0x4D, 0x55, 0x4C, 0x41, 0x54, 0x45, 0x44, 0x52];
-        using var link = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, serial);
+    public void AnOstrichWithAVendorThatAnswersAPlainReadIsUsed() {
+        using var link = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, Vendor1).Expect(ReadPage, Summed(Pattern(256)))
+            .Expect(AskRunning, [0x00]).Expect(SelectBank0, Yes);
+        using var driver = Driver(link);
+        Assert.Equal((byte)1, driver.Identity.Vendor);
+        Assert.Equal((0, 0), (driver.RunningBank, driver.SelectedBank));
+        Assert.True(link.Finished);
+    }
+
+    [Fact]
+    public void AnOstrichWithAVendorIsNotGivenUpForOneDamagedAnswer() {
+        using var link = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, Vendor1).Expect(ReadPage, No)
+            .Expect(AskVersion, Version2).Expect(ReadPage, Summed(Pattern(256))).Expect(AskRunning, [0x00]).Expect(SelectBank0, Yes);
+        using var driver = Driver(link);
+        Assert.Equal((byte)1, driver.Identity.Vendor);
+        Assert.True(link.Finished);
+    }
+
+    private static string VendorProblem(string what) =>
+        $"This Ostrich is set to vendor 1, and a small test read without encryption, tried twice, {what}. "
+        + "It may take encrypted commands only, which this program cannot send. "
+        + "Set it back to vendor 0 with the program that set it, then try again.";
+
+    public static TheoryData<byte[], string> NoPlainRead() => new() {
+        { [], "was not answered" },
+        { [0x3F], "was refused" },
+        { [0x11, 0x22], "was answered in part only" },
+        { [.. Summed(Pattern(256))[..^1], 0x00], "was answered with bytes that do not add up" },
+    };
+
+    [Theory]
+    [MemberData(nameof(NoPlainRead))]
+    public void AnOstrichWithAVendorThatDoesNotAnswerAPlainReadIsNotUsedAndTheReasonIsSaid(byte[] reply, string what) {
+        using var link = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, Vendor1).Expect(ReadPage, reply)
+            .Expect(AskVersion, Version2).Expect(ReadPage, reply);
         var opening = OstrichDriver.Open(link);
         Assert.Null(opening.Driver);
-        Assert.Equal(problem, opening.Problem);
+        Assert.Equal(VendorProblem(what), opening.Problem);
         Assert.True(link.Finished);
+    }
 
-        // On a serial port it is not looked for again at the other speed: it has been found.
-        using var fast = new ScriptedLink().Expect(AskVersion, Version2).Expect(AskSerial, serial);
+    [Fact]
+    public void AnOstrichThatIsNotUsedForItsVendorIsNotLookedForAtAnotherSpeed() {
+        static ScriptedLink Refusing(byte[] version) => new ScriptedLink().Expect(AskVersion, version).Expect(AskSerial, Vendor1).Expect(ReadPage, No)
+            .Expect(AskVersion, version).Expect(ReadPage, No);
+        using var fast = Refusing(Version2);
         var (open, speeds) = Port(fast);
-        Assert.Equal(problem, OstrichDriver.Open(open).Problem);
+        Assert.Equal(VendorProblem("was refused"), OstrichDriver.Open(open).Problem);
         Assert.Equal([921600], speeds);
 
         // Nor after its speed was raised.
         using var slow = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSpeed, Yes);
-        using var raised = new ScriptedLink().Expect(AskVersion, Version1).Expect(AskSerial, serial);
+        using var raised = Refusing(Version1);
         (open, speeds) = Port(Silent(), slow, raised);
-        Assert.Equal(problem, OstrichDriver.Open(open).Problem);
+        Assert.Equal(VendorProblem("was refused"), OstrichDriver.Open(open).Problem);
         Assert.Equal([921600, 115200, 921600], speeds);
     }
 
@@ -730,6 +770,25 @@ public class OstrichVirtualEcuTests(ITestOutputHelper output) {
         Assert.Equal(EmulatorOutcome.NoReply, driver.Read(0, read).Outcome);
         Assert.Null(driver.Read(0, read).Problem);
         Assert.Equal(File.ReadAllBytes(Workspace.P28Stock)[..4], read);
+    }
+
+    /// <summary>The virtual ECU's Ostrich takes a vendor and goes on answering plain commands. Whether a real one does is not known.</summary>
+    [VirtualEcuFact(Stock)]
+    public void AnOstrichWithAVendorThatAnswersPlainCommandsIsUsed() {
+        using var ecu = new VirtualEcu(Workspace.P28Stock, oneWire: true, seconds: 60, ostrich: true);
+        using var link = TcpLink.Connect("127.0.0.1", ecu.OstrichPort, TimeSpan.FromSeconds(5));
+        // Vendor 1, by the serial number the device has.
+        link.Write([0x4E, 0x01, 0x45, 0x4D, 0x55, 0x4C, 0x41, 0x54, 0x45, 0x44, 0xA0]);
+        var answer = new byte[1];
+        Assert.Equal(1, link.ReadExact(answer, TimeSpan.FromSeconds(5)));
+        Assert.Equal((byte)'O', answer[0]);
+
+        using var driver = Opened(OstrichDriver.Open(link));
+        Assert.Equal((byte)1, driver.Identity.Vendor);
+        Assert.Null(driver.Write(0x7051, [0xA7]).Problem);
+        var held = new byte[1];
+        Assert.Null(driver.Read(0x7051, held).Problem);
+        Assert.Equal(0xA7, held[0]);
     }
 
     /// <summary>A line on which one command is changed on its way, or lost when nothing is left of it.</summary>
