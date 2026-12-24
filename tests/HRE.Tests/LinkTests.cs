@@ -306,6 +306,10 @@ internal sealed partial class VirtualEcu : IDisposable {
             if (ControlIsOn().Match(line) is { Success: true } onControl) ControlPort = Port(onControl);
             if (OstrichIsOn().Match(line) is { Success: true } onOstrich) OstrichPort = Port(onOstrich);
             if (LinePort != 0 && (ControlPort != 0 || !control) && (OstrichPort != 0 || !ostrich)) {
+                // A real ECU, or emulator, has a processor of its own, and no other program on this
+                // computer slows it down. With every core taken this one would stand still for longer
+                // than the time a driver waits, and a test would fail for what no device does.
+                process.PriorityClass = ProcessPriorityClass.AboveNormal;
                 // Nothing reads what it prints from here on; keep the pipe from filling.
                 _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
                 return;
