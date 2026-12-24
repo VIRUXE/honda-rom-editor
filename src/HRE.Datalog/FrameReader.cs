@@ -75,7 +75,8 @@ public readonly record struct FrameReading {
 public sealed class FrameReader {
     /// <summary>
     /// The values that tell which cam's table is in use, and the bit of each. The last one of a
-    /// row has in bit 5 that the program can take the high-cam table with the first one clear.
+    /// row has in bit 5 that the program can take the high-cam table with the first one clear, so
+    /// without it a flag that is clear says nothing.
     /// </summary>
     private static readonly (string Id, int Bit, string Other)[] CamFlags = [
         ("ram_3B1", 3, "ram_11C"),    // eCtune
@@ -117,7 +118,7 @@ public sealed class FrameReader {
             if (camFlag is null && layout.Has(flag.Id)) camFlag = flag;
         }
         if (camFlag is null && layout.Has(ValvePort) && image.Bytes.IndexOf(BothOn) >= 0 && image.Bytes.IndexOf(BothOff) >= 0) camFlag = (ValvePort, 0, "ram_114");
-        TellsTable = tables is not null && (tables.High is null || camFlag is not null) && (tables.SecondLow is null || layout.Has(SetFlag));
+        TellsTable = tables is not null && (tables.High is null || camFlag is { } told && layout.Has(told.Other)) && (tables.SecondLow is null || layout.Has(SetFlag));
         var ofAll = !layout.Has("rpm_period") ? "the ROM does not log the engine speed"
             : !layout.Has("map") ? "the ROM does not log the manifold pressure"
             : !layout.Has("tps") ? "the ROM does not log the throttle"
@@ -154,7 +155,10 @@ public sealed class FrameReader {
         throw new ArgumentException("the table is not one of this ROM's", nameof(table));
     }
 
-    /// <summary>Whether the frames say which of the fuel tables is in use. Where they do not, nothing is placed unless <see cref="WhenNotTold"/> says one.</summary>
+    /// <summary>
+    /// Whether the frames say which of the fuel tables is in use. Where they do not, nothing is
+    /// placed unless <see cref="WhenNotTold"/> says one; a flag that is there and set is believed all the same.
+    /// </summary>
     public bool TellsTable { get; }
 
     /// <summary>
@@ -217,15 +221,17 @@ public sealed class FrameReader {
 
     /// <summary>The fuel table the frame says is in use; null when it does not tell.</summary>
     private ParamDef? InUse(ReadOnlySpan<byte> frame) {
-        if (Tables is not { } tables || !TellsTable) return null;
-        var (low, high) = Bit(frame, SetFlag, 5) ? (tables.SecondLow, tables.SecondHigh) : (tables.Low, tables.High);
-        if (camFlag is not { } flag) return low;
-        if (Bit(frame, flag.Id, flag.Bit)) return high;
-        return Bit(frame, flag.Other, 5) ? null : low;
+        if (Tables is not { } tables) return null;
+        var second = Bit(frame, SetFlag, 5);
+        if (second is null && tables.SecondLow is not null) return null;
+        var (low, high) = second == true ? (tables.SecondLow, tables.SecondHigh) : (tables.Low, tables.High);
+        if (camFlag is { } flag && Bit(frame, flag.Id, flag.Bit) == true) return high;
+        var other = camFlag is { } clear ? Bit(frame, clear.Other, 5) : null;
+        return other == false || other is null && tables.High is null ? low : null;
     }
 
-    /// <summary>Whether a bit of a value is set; false when the frame has no such value.</summary>
-    private bool Bit(ReadOnlySpan<byte> frame, string id, int bit) => ((Value(frame, id) ?? 0) >> bit & 1) != 0;
+    /// <summary>Whether a bit of a value is set; null when the frame has no such value.</summary>
+    private bool? Bit(ReadOnlySpan<byte> frame, string id, int bit) => Value(frame, id) is { } value ? (value >> bit & 1) != 0 : null;
 
     /// <summary>
     /// Whether the ECU kept the injectors shut. An injector time of zero is a cut in every ROM

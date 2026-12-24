@@ -159,6 +159,28 @@ public class FrameReaderTests {
         Assert.Same(SmallRom.Low, reader.Read(Frame(Common, ("ram_114", 0xDF))).Table);
     }
 
+    [Theory]
+    [InlineData("ram_11F", 0x02)]
+    [InlineData("ram_21F", 0x02)]
+    [InlineData("ram_3B1", 0x08)]
+    public void AListWithoutTheOtherRoadDoesNotTellTheLowCam(string flag, int set) {
+        // The byte whose bit 5 says that the high-cam table can be in use all the same is not in it.
+        var layout = new DatalogLayout([("rpm_period", 2), ("map", 1), ("tps", 1), ("ect", 1), (flag, 1)]);
+        var reader = new FrameReader(layout, SmallRom.Image, TwoCams);
+        Assert.False(reader.TellsTable);
+        var clear = reader.Read(Frame(layout));
+        Assert.Equal((FramePlace.TableNotKnown, null), (clear.Place, clear.Table));
+        // The flag that is set does tell, whatever the user says; the one that is clear leaves it to them.
+        Assert.Same(SmallRom.High, reader.Read(Frame(layout, (flag, set))).Table);
+        var said = new FrameReader(layout, SmallRom.Image, TwoCams) { WhenNotTold = SmallRom.Low };
+        Assert.Same(SmallRom.Low, said.Read(Frame(layout)).Table);
+        Assert.Same(SmallRom.High, said.Read(Frame(layout, (flag, set))).Table);
+        // With one table for both cams there is nothing to tell.
+        var one = new FrameReader(layout, SmallRom.Image, OneCam);
+        Assert.True(one.TellsTable);
+        Assert.Same(SmallRom.Low, one.Read(Frame(layout)).Table);
+    }
+
     [Fact]
     public void TheFullFrameOfEctuneTellsTheCamAndTheSetOfMaps() {
         var layout = EctuneDriver.FullFrame;
@@ -182,7 +204,7 @@ public class FrameReaderTests {
 
     [Fact]
     public void TheValveIsTheTableOnlyInAProgramThatSwitchesBothTogether() {
-        var layout = new DatalogLayout([("rpm_period", 2), ("map", 1), ("tps", 1), ("ect", 1), ("ram_022", 1)]);
+        var layout = new DatalogLayout([("rpm_period", 2), ("map", 1), ("tps", 1), ("ect", 1), ("ram_022", 1), ("ram_114", 1)]);
         // The factory program opens the valve first and takes the other table when the oil pressure has come.
         Assert.Equal(FramePlace.TableNotKnown, new FrameReader(layout, SmallRom.Image, TwoCams).Read(Frame(layout, ("ram_022", 0x47))).Place);
 
@@ -193,6 +215,8 @@ public class FrameReaderTests {
         var gold = new FrameReader(layout, rom.With(clear.Select((b, i) => (0x320 + i, b))), TwoCams);
         Assert.Same(SmallRom.High, gold.Read(Frame(layout, ("ram_022", 0x47))).Table);
         Assert.Same(SmallRom.Low, gold.Read(Frame(layout, ("ram_022", 0x46))).Table);
+        // The Gold program has the other road to the high-cam table too.
+        Assert.Null(gold.Read(Frame(layout, ("ram_022", 0x46), ("ram_114", 0x20))).Table);
     }
 
     [Fact]
