@@ -95,12 +95,32 @@ One pipeline goes through the tables of all cams, with an accumulator for each, 
 
 As [the page of the pipeline](Sample-pipeline.md#which-clock) prescribes, and `DatalogFeed` does:
 
-- **HRE stream**: `HreStreamDriver.EcuTime`. When `TimesFound` has gone up since the last frame, `RestartClock()` is called. The driver finds the ECU again by itself inside `Read`, so the feed cannot see it any other way. Where more than 0.1 s more went by on the PC's clock than on the ECU's, `ForgetPlaces()` is called. A program that did not call `Read` for a while, so that frames waited in the adapter, looks the same: one delay of readings is lost and none is wrong.
+- **HRE stream**: `HreStreamDriver.EcuTime`. When `TimesFound` has gone up since the last frame, `RestartClock()` is called. The driver finds the ECU again by itself inside `Read`, so the feed cannot see it any other way. The ECU's clock comes round every 0.21 s, so by itself it cannot say how long a hole was. Two things are held against it, and where either makes the hole more than 0.1 s longer than the ECU's clock does, `ForgetPlaces()` is called:
+  - **The PC's clock.** A program that did not call `Read` for a while, so that frames waited in the adapter, looks like a hole too. One delay of readings is lost for it and none is wrong.
+  - **The frames that were lost.** When the program stalls until the adapter's buffer is full, the frames that waited come first and those that were lost come after them. By then all is read at once: the PC's clock says 0 s, and a hole of 5 s looks like one of 0.09 s. The sequence numbers say that 249 frames were lost. Lost frames and one, times how far apart the ECU sends them, is how long the hole was (`HreStreamDriver.Missed` and `FrameSeconds`).
 - **The others**: the time that has gone by on a PC clock that only counts on (`TimeProvider.GetTimestamp`), taken when the frame has come. `RestartClock()` is never called for them: finding the ECU again does not start the PC's clock again, and the fuel cut before it is still so many seconds ago. A hole of more than 0.25 s forgets the places, as ever.
+
+**What the 0.1 s means for lost frames** (arithmetic, in `DatalogFeedTests`). A hole shorter than a round of the clock is bridged and a longer one is not. One lost frame of the slowest stream is 0.197 s and is bridged; two are 0.295 s, which the clock says is 0.085, and are not. At 50 frames a second nine lost are bridged and ten are not.
+
+**How far apart the frames are** is not known to the millisecond: they start when the main loop comes by. It only has to be right within a third. With s the real distance and f the one reckoned with, a hole of a round or more is found while s is below 1.35 f, and one of less than a round is not mistaken for one while s is above 0.68 f. `FrameSeconds` is n x 6.55 ms for a stream at `C0` + n, and 8.5 ms at the least for frames of 25 bytes. Seen on the emulator (`stream_rate.py`, two seconds and more at each), the mean distance in ms:
+
+| Request | Reckoned with | 850 rpm | 3000 rpm | 6200 rpm | 7500 rpm |
+|---|---|---|---|---|---|
+| `C0` | 8.5 | 7.2 to 7.5 | 10.0 | 9.7 | 8.3 to 8.6 |
+| `C1` | 8.5 | 7.1 to 7.5 | 10.0 | 9.7 | 8.3 to 8.6 |
+| `C2` | 13.1 | 13.4 | 15.2 | 14.8 | 16.0 |
+| `C3` | 19.7 | 19.9 to 20.1 | 20.0 | 20.4 | 21.3 |
+| `C6` | 39.3 | 39.6 | 40.0 | 40.5 | 40.1 |
+| `CF` | 98.3 | 98.8 | 100.0 | 99.7 | 99.1 |
+
+The farthest are 1.22 and 0.84 times what is reckoned with.
+
+**What stays open.** The sequence number is one byte. When 256 frames or a few more are lost behind frames that waited, it has come round and looks as if none or a few were: after about 2 s at `C0`, 5 s at `C3`, 25 s at `CF`, and again after each further 256. The hole is then missed when the frames left over are no more than about 0.3 s of them: at `C3` at most 15 of every 256 lengths it can have. The readings of one delay after it are then paired with places from before it. After that delay all places are newer than the hole, and nothing more is wrong. A program that reads without stalling does not get there, because there the PC's clock sees the hole.
 
 ## How to see it again
 
 ```
+python tools/research/stream_rate.py p28-stream.bin hondaecu-cli "rpm=3000 map=60 tps=20 speed=60 in_gear"    # how far apart the frames are
 dotnet test --filter "FullyQualifiedName~DatalogFeedEcuTests" --logger "console;verbosity=detailed"    # prints both places at each point
 hondaecu-cli record P30USDMCivicD16Y8203.BIN cams.csv --drive cams.txt --ram 11F,22,0A3,1D3,1D6,1D7,1D8,1DA,1DB --table-reads cams.tr --table-range 6000-7FFF
 ```

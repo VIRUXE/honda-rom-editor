@@ -18,8 +18,9 @@ public readonly record struct FeedResult(ReadOutcome Read, double Time, FrameRea
 /// </summary>
 public sealed class DatalogFeed {
     /// <summary>
-    /// How much longer than the ECU's clock the PC's may say a hole was, in seconds. The ECU's
-    /// comes round every 0.21 s; more than half of that is a round that was missed.
+    /// How much longer than the ECU's clock says a hole may be by the PC's clock, or by the frames
+    /// that were lost in it, in seconds. The ECU's clock comes round every 0.21 s; more than half
+    /// of that is a round that was missed.
     /// </summary>
     private const double MostLate = 0.1;
 
@@ -36,8 +37,8 @@ public sealed class DatalogFeed {
     /// <summary>The table the last sample with a place was in.</summary>
     private ParamDef? table;
 
-    /// <summary>The last good frame of an HRE stream by both clocks, and which finding of the ECU it was of.</summary>
-    private (double Pc, double Ecu, int Found)? last;
+    /// <summary>The last good frame of an HRE stream by both clocks, which finding of the ECU it was of, and how many frames had been lost by then.</summary>
+    private (double Pc, double Ecu, int Found, int Missed)? last;
 
     /// <summary>
     /// A feed of the frames of <paramref name="driver"/>, read by <paramref name="reader"/>.
@@ -97,14 +98,20 @@ public sealed class DatalogFeed {
     /// <summary>
     /// The time of the frame that has just come, by the clock its protocol has. On the HRE stream
     /// the pipeline is told when the ECU's clock started again, and when it says less than went by.
+    /// The PC's clock does not see every such hole: where the caller stalled until the adapter's
+    /// buffer was full, the frames lost come after those that waited, and all are read at once.
+    /// The sequence numbers see it.
     /// </summary>
     private double Time() {
         var pc = clock.GetElapsedTime(start, clock.GetTimestamp()).TotalSeconds;
         if (driver is not HreStreamDriver stream) return pc;
-        var now = (Pc: pc, Ecu: stream.EcuTime.TotalSeconds, Found: stream.TimesFound);
+        var now = (Pc: pc, Ecu: stream.EcuTime.TotalSeconds, Found: stream.TimesFound, stream.Missed);
         if (last is { } before) {
             if (now.Found != before.Found) pipeline?.RestartClock();
-            else if (now.Pc - before.Pc - (now.Ecu - before.Ecu) > MostLate) pipeline?.ForgetPlaces();
+            else {
+                var hole = Math.Max(now.Pc - before.Pc, (now.Missed - before.Missed + 1) * stream.FrameSeconds);
+                if (hole - (now.Ecu - before.Ecu) > MostLate) pipeline?.ForgetPlaces();
+            }
         }
         last = now;
         return now.Ecu;

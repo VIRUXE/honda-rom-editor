@@ -51,7 +51,7 @@ The scripts in [`tools/research`](../../tools/research) read the corpus (see `wo
 | `serial_probe.py <image> <hondaecu-cli> <step>...` | What a ROM answers on its serial line on the hondaecu-cli emulator: each step is bytes to send, or engine settings |
 | `serial_routines.py` | The corpus images grouped by the serial receive routine they hold |
 | `serial_values.py <image> <hondaecu-cli> <ectune\|qd2\|qd3\|hre>` | Which logged value follows which engine input: the list is read from the image, one input is changed at a time on the emulator |
-| `stream_rate.py <image> <hondaecu-cli>` | How fast a ROM with the HRE stream routine sends frames on the emulator: one by one and streaming, the spacing on the ECU's clock, frames lost |
+| `stream_rate.py <image> <hondaecu-cli> [engine]` | How fast a ROM with the HRE stream routine sends frames on the emulator: one by one and streaming, the spacing on the ECU's clock, frames lost |
 | `board_io.py <listing> [<listing>]` | The instructions of a listing that touch the hardware (ports, the 82C55, the switch buffer, the A/D converter, timers, PWM, serial, interrupts), or what two listings have more or less of; with `--bits`, the reads and writes of each port bit |
 | `fuel_cut.py <image> <hondaecu-cli> <address>` | Whether the injector time a ROM logs goes to zero while the injectors stand still, with the throttle closed and at the rev limiter, on the emulator |
 | `ram_gaps.py <listing> [<image> <list address> <entries>]` | The RAM no instruction of a listing names, with the nearest named address on either side |

@@ -25,7 +25,11 @@ public class DatalogFeedTests {
 
         public bool Connect() => true;
 
+        /// <summary>What goes on while a frame is on its way.</summary>
+        public Action? During { get; set; }
+
         public ReadOutcome Read(Span<byte> frame) {
+            During?.Invoke();
             if (!Frames.TryDequeue(out var next)) throw new LinkException("the adapter was unplugged");
             if (next is null) return ReadOutcome.NoReply;
             next.CopyTo(frame);
@@ -82,6 +86,17 @@ public class DatalogFeedTests {
         Assert.Equal(0, feed.Cells(SmallRom.High).Samples);
         Assert.Equal((2, 0, 2, 1), (feed.Count(ReadOutcome.Good), feed.Count(ReadOutcome.NoReply), feed.Count(FramePlace.InTable), feed.Count(SampleOutcome.Counted)));
         Assert.Equal(Ectune(Column2, 90), feed.Frame.ToArray());
+    }
+
+    [Fact]
+    public void TheTimeIsWhenTheFrameHasComeAndNotWhenItWasAskedFor() {
+        var (feed, clock, driver) = Feed(Tables);
+        driver.During = () => clock.Pass(80);
+        driver.Frames.Enqueue(Ectune(Column1, 100));
+        driver.Frames.Enqueue(Ectune(Column1, 100));
+        Assert.Equal(0.08, feed.Read().Time, 9);
+        clock.Pass(20);
+        Assert.Equal(0.18, feed.Read().Time, 9);
     }
 
     [Fact]
@@ -173,18 +188,26 @@ public class DatalogFeedTests {
         Assert.Throws<ArgumentException>(() => new DatalogFeed(new QueueDriver(), new FrameReader(EctuneDriver.ShortFrame, SmallRom.Image, Tables), Plain));
 
     /// <summary>The HRE stream driver, whose ID frame came at tick 0, one tick being 3.2 microseconds and 31250 of them 0.1 s.</summary>
-    private static (DatalogFeed Feed, HandClock Clock, HreStreamDriver Driver) StreamFeed(ScriptedLink link) {
+    private static (DatalogFeed Feed, HandClock Clock, HreStreamDriver Driver) StreamFeed(ScriptedLink link, SampleSettings? settings = null) {
         var image = HreStreamTests.Image(HreStreamTests.About);
         var plan = HreLogging.Plan(image)!;
         var (clock, driver) = (new HandClock(), new HreStreamDriver(link, plan));
         // Its frames do not tell the cam, so the ROM is taken to have one table.
         var reader = new FrameReader(plan.Layout, SmallRom.Image, new FuelTables(SmallRom.Low)) { Lambda = Wideband };
-        return (new DatalogFeed(driver, reader, Plain, clock), clock, driver);
+        return (new DatalogFeed(driver, reader, settings ?? Plain, clock), clock, driver);
     }
 
     private static readonly byte[] Found = HreStreamTests.Frame(1, 1, 0, 1, 2, 12, 0xCA, 0x8E);
 
-    private static byte[] Values(byte sequence, int tick) => HreStreamTests.Frame(2, sequence, (ushort)tick, HreStreamTests.First[7..^2]);
+    /// <summary>A frame of values; the sequence number and the clock come round as the ECU's do.</summary>
+    private static byte[] Values(int sequence, int tick, bool cut = false) {
+        var values = HreStreamTests.First[7..^2];
+        // The injector time is the second of the two-byte values.
+        if (cut) values[2] = values[3] = 0;
+        return HreStreamTests.Frame(2, (byte)sequence, (ushort)tick, values);
+    }
+
+    private static SampleOutcome Outcome(DatalogFeed feed) => feed.Read().Sample!.Value.Outcome;
 
     [Fact]
     public void TheStreamIsTimedByTheClockOfTheEcu() {
@@ -247,5 +270,75 @@ public class DatalogFeedTests {
         var after = feed.Read();
         Assert.Equal(3 * Every * 3.2e-6, after.Time, 6);
         Assert.Equal(SampleOutcome.Counted, after.Sample!.Value.Outcome);
+    }
+
+    [Fact]
+    public void AHoleBehindFramesThatWaitedIsFoundByTheSequenceNumbers() {
+        // 50 frames a second, 6144 ticks or 19.7 ms apart. The caller stalls after the first; the next
+        // seven wait in the adapter, whose buffer is then full, and the 249 after them are lost.
+        const int Every = 3 * 2048;
+        var numbers = Enumerable.Range(1, 8).Concat(Enumerable.Range(258, 4));
+        using var link = new ScriptedLink().Expect([0xE0], Found).Expect([0xC3], [.. numbers.SelectMany(n => Values(1 + n, n * Every))]);
+        var (feed, clock, driver) = StreamFeed(link);
+        driver.Stream(3);
+        const SampleOutcome None = SampleOutcome.NoOperatingPoint, Counted = SampleOutcome.Counted;
+        Assert.Equal(None, Outcome(feed));
+        clock.Pass(8000);
+        // All that follow are read at once. The delay of 50 ms is 2.5 frames, so the fourth has a place.
+        Assert.Equal([None, None, None, Counted, Counted, Counted, Counted], Enumerable.Range(0, 7).Select(_ => Outcome(feed)));
+        Assert.Equal(0, driver.Missed);
+        // 250 frames are 4.92 s, 23 rounds and 28672 ticks: the ECU's clock says 0.09 s, the PC's nothing.
+        Assert.Equal([None, None, None, Counted], Enumerable.Range(0, 4).Select(_ => Outcome(feed)));
+        Assert.Equal(249, driver.Missed);
+    }
+
+    [Theory]
+    [InlineData(15, 15 * 2048, 1, true)]     // the slowest stream, one lost: 0.197 s, within a round of 0.21
+    [InlineData(15, 15 * 2048, 2, false)]    // two lost: 0.295 s, which the clock says is 0.085
+    [InlineData(3, 3 * 2048, 9, true)]       // ten times 19.7 ms: 0.197 s
+    [InlineData(3, 3 * 2048, 10, false)]     // eleven: 0.216 s, which the clock says is 0.007
+    [InlineData(0, 3125, 19, true)]          // back to back at 10 ms, the slowest seen: 0.2 s
+    [InlineData(0, 3125, 21, false)]         // 0.22 s
+    [InlineData(0, 2219, 28, true)]          // at 7.1 ms, the fastest: 0.206 s
+    [InlineData(0, 2219, 29, false)]         // 0.213 s
+    public void AHoleIsBridgedWhileTheClockOfTheEcuCanTellIt(int every, int apart, int lost, bool counted) {
+        const int First = 31250, Second = 62500;
+        using var link = new ScriptedLink().Expect([0xE0], Found)
+            .Expect([(byte)(0xC0 | every)], [.. Values(2, First), .. Values(3, Second), .. Values(4 + lost, Second + (lost + 1) * apart)]);
+        var (feed, _, driver) = StreamFeed(link);
+        driver.Stream(every);
+        feed.Read();
+        Assert.Equal(SampleOutcome.Counted, Outcome(feed));
+        Assert.Equal(counted ? SampleOutcome.Counted : SampleOutcome.NoOperatingPoint, Outcome(feed));
+        Assert.Equal(lost, driver.Missed);
+    }
+
+    [Fact]
+    public void AFuelCutBeforeTheEcuWasFoundAgainIsOfAnotherClock() {
+        using var link = new ScriptedLink()
+            .Expect([0xE0], Found).Expect([0xD0], Values(2, 31250, cut: true))
+            .Expect([0xE0], Found).Expect([0xD0], Values(2, 62500)).Expect([0xD0], Values(3, 93750));
+        var (feed, clock, driver) = StreamFeed(link, Plain with { AfterFuelCut = 0.5 });
+        Assert.True(feed.Read().Reading!.Value.FuelCut);
+        Assert.True(driver.Connect());
+        clock.Pass(100);
+        Assert.Equal(SampleOutcome.NoOperatingPoint, Outcome(feed));
+        clock.Pass(100);
+        // By the numbers, 0.1 s before the reconnect and 0.25 s after it, the cut would be 0.15 s ago.
+        Assert.Equal(SampleOutcome.Counted, Outcome(feed));
+    }
+
+    [Theory]
+    [InlineData(310, 3)]    // the PC's clock says that the hole was a round longer
+    [InlineData(100, 53)]   // the sequence numbers do: 51 frames
+    public void AFuelCutBeforeALongHoleIsHeldAgainstTheReadingsAfterIt(int passed, int sequence) {
+        using var link = new ScriptedLink().Expect([0xE0], Found)
+            .Expect([0xD0], Values(2, 31250, cut: true)).Expect([0xD0], Values(sequence, 62500)).Expect([0xD0], Values(sequence + 1, 93750));
+        var (feed, clock, _) = StreamFeed(link, Plain with { AfterFuelCut = 0.5 });
+        feed.Read();
+        clock.Pass(passed);
+        Assert.Equal(SampleOutcome.NoOperatingPoint, Outcome(feed));
+        clock.Pass(100);
+        Assert.Equal(SampleOutcome.FuelCut, Outcome(feed));
     }
 }

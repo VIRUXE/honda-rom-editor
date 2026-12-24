@@ -123,6 +123,15 @@ public sealed class HreStreamDriver(IEcuLink link, HreStreamPlan plan) : IDatalo
     /// <summary>What a frame has around its payload: the two bytes of the start, type, length, sequence, two of the clock, two of the check.</summary>
     private const int Around = 9;
 
+    /// <summary>The time of one byte on the line, ten bits at the ECU's 39062 baud.</summary>
+    private const double ByteSeconds = 10 / 39062.0;
+
+    /// <summary>
+    /// What lies between two frames that are sent as fast as they go, beside the time on the line.
+    /// With frames of 25 bytes they came 7.1 to 10.0 ms apart on average, by engine speed: 8.5 is the middle.
+    /// </summary>
+    private const double BetweenFrames = 0.0021;
+
     private readonly byte[] heard = new byte[1024];
     private int count;
     private bool connected;
@@ -155,6 +164,12 @@ public sealed class HreStreamDriver(IEcuLink link, HreStreamPlan plan) : IDatalo
 
     /// <summary>How many frames the sequence numbers say were lost since the ECU was found.</summary>
     public int Missed { get; private set; }
+
+    /// <summary>
+    /// About how far apart the frames are that the ECU sends now, in seconds: what was asked for,
+    /// or how fast they go when that is slower. With <see cref="Missed"/> it says how long a hole was.
+    /// </summary>
+    public double FrameSeconds => Math.Max((streamEvery ?? 0) * 2048 * TickSeconds, (Around + Layout.Length) * ByteSeconds + BetweenFrames);
 
     /// <summary>How many times the ECU was found. <see cref="EcuTime"/> starts from zero each time, also where <see cref="Read"/> finds it again by itself.</summary>
     public int TimesFound { get; private set; }
