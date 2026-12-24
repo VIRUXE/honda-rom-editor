@@ -348,6 +348,40 @@ public class SamplePipelineTests(ITestOutputHelper output) {
     }
 
     [Fact]
+    public void AFuelCutIsKnownThoughTheSensorGaveNoReadingInIt() {
+        var cells = new CellAccumulator(4, 6);
+        var pipeline = new SamplePipeline(cells, Plain with { AfterFuelCut = 0.5 });
+        // Fuel is cut from 0.6 to 1.0 s; the sensor is out of its range in air, from 0.8 to 1.2 s.
+        var results = Run(pipeline, 0, 2000, t => At(t) with {
+            FuelCut = t is > 0.599 and < 1.001,
+            Lambda = t is > 0.799 and < 1.201 ? double.PositiveInfinity : 1,
+        });
+        for (var ms = 600; ms <= 1680; ms += 20) Assert.Equal(ms is >= 800 and <= 1200 ? SampleOutcome.NoReading : SampleOutcome.FuelCut, results[ms].Outcome);
+        Assert.Null(results[1000].Pair);
+        Assert.Equal(SampleOutcome.Counted, results[1720].Outcome);
+        Assert.Equal(21, pipeline.Count(SampleOutcome.NoReading));
+        Assert.Equal(1, Assert.NotNull(cells.Cell(1, 1)).Lambda, 12);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void AFrameWithoutAReadingStillSaysWhereTheEngineWas(double? lambda) {
+        var pipeline = Pipeline(Plain with { MaxThrottleRate = 20 });
+        Run(pipeline, 0, 380, At);
+        Assert.Equal(new SampleResult(SampleOutcome.NoReading, null), pipeline.Add(At(0.4) with { Col = 3, Lambda = lambda }));
+        var after = Run(pipeline, 420, 620, At);
+        Assert.InRange(Assert.NotNull(after[600].Pair).Col, 2.999, 3);
+
+        // And how the throttle stood.
+        Run(pipeline, 640, 980, At);
+        pipeline.Add(At(1) with { Throttle = 30, Lambda = lambda });
+        Assert.Equal(SampleOutcome.ThrottleMoving, Run(pipeline, 1020, 1200, At)[1200].Outcome);
+    }
+
+    [Fact]
     public void AFuelCutNobodyKnowsOfDoesNotStopTheReadings() {
         var pipeline = Pipeline(Plain with { AfterFuelCut = 0.3 });
         Assert.Equal(SampleOutcome.Counted, Run(pipeline, 0, 400, t => At(t) with { FuelCut = null })[400].Outcome);
@@ -396,7 +430,7 @@ public class SamplePipelineTests(ITestOutputHelper output) {
         });
         foreach (var outcome in Enum.GetValues<SampleOutcome>()) {
             Assert.Equal(results.Values.Count(r => r.Outcome == outcome), pipeline.Count(outcome));
-            Assert.Equal(outcome != SampleOutcome.NoOperatingPoint, pipeline.Count(outcome) > 0);
+            Assert.Equal(outcome is not (SampleOutcome.NoOperatingPoint or SampleOutcome.NoReading), pipeline.Count(outcome) > 0);
         }
         Assert.Equal(25, pipeline.Count(SampleOutcome.ColdEngine));
         Assert.Equal(cells.Samples, pipeline.Count(SampleOutcome.Counted));

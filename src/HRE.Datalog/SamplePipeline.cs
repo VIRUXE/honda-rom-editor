@@ -5,6 +5,9 @@ public enum SampleOutcome {
     /// <summary>The reading was counted on the cells the engine was at when the mixture was made.</summary>
     Counted,
 
+    /// <summary>The frame has no lambda reading. What else it says is kept for the readings after it.</summary>
+    NoReading,
+
     /// <summary>The engine was below the temperature it is tuned at.</summary>
     ColdEngine,
 
@@ -130,7 +133,7 @@ public sealed class SamplePipeline {
         if (!(sample.Row >= 0 && sample.Row <= cells.Rows - 1)) throw new ArgumentOutOfRangeException(nameof(sample), sample.Row, $"the table has rows 0 to {cells.Rows - 1}");
         if (!(sample.Col >= 0 && sample.Col <= cells.Cols - 1)) throw new ArgumentOutOfRangeException(nameof(sample), sample.Col, $"the table has columns 0 to {cells.Cols - 1}");
         if (!double.IsFinite(sample.Rpm) || sample.Rpm < 0) throw new ArgumentOutOfRangeException(nameof(sample), sample.Rpm, "engine speed is a number from zero up");
-        if (!double.IsFinite(sample.Lambda) || sample.Lambda <= 0) throw new ArgumentOutOfRangeException(nameof(sample), sample.Lambda, "lambda is a number above zero");
+        if (sample.Lambda is { } lambda && double.IsFinite(lambda) && lambda <= 0) throw new ArgumentOutOfRangeException(nameof(sample), sample.Lambda, "lambda is a number above zero, or null when there is no reading");
         if (!double.IsFinite(sample.Throttle)) throw new ArgumentOutOfRangeException(nameof(sample), sample.Throttle, "the throttle is a number of percent");
         if (sample.Coolant is { } coolant && !double.IsFinite(coolant)) throw new ArgumentOutOfRangeException(nameof(sample), coolant, "the coolant temperature is a number, or null when it is not known");
     }
@@ -167,6 +170,7 @@ public sealed class SamplePipeline {
     }
 
     private SampleResult Judge(Sample sample) {
+        if (sample.Lambda is not { } lambda || !double.IsFinite(lambda)) return new(SampleOutcome.NoReading, null);
         if (sample.Coolant < settings.MinCoolant) return new(SampleOutcome.ColdEngine, null);
 
         // The two samples around the moment the mixture was made.
@@ -191,7 +195,7 @@ public sealed class SamplePipeline {
         }
 
         var share = after.Time > before.Time ? (made - before.Time) / (after.Time - before.Time) : 0;
-        return new(SampleOutcome.Counted, new PairedReading(Between(before.Row, after.Row, share), Between(before.Col, after.Col, share), sample.Lambda));
+        return new(SampleOutcome.Counted, new PairedReading(Between(before.Row, after.Row, share), Between(before.Col, after.Col, share), lambda));
     }
 
     /// <summary>A share of the way from one number to another, never beyond either: rounding must not take the engine off the table.</summary>

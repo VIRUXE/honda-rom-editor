@@ -22,8 +22,11 @@ public readonly record struct Sample {
     /// <summary>Engine speed. It says how long the exhaust takes to reach the sensor.</summary>
     public required double Rpm { get; init; }
 
-    /// <summary>What the oxygen sensor read, as lambda.</summary>
-    public required double Lambda { get; init; }
+    /// <summary>
+    /// What the oxygen sensor read, as lambda, or null when there is no reading. Infinity and
+    /// what is not a number are taken for no reading too.
+    /// </summary>
+    public required double? Lambda { get; init; }
 
     /// <summary>How far the throttle is open, in percent.</summary>
     public required double Throttle { get; init; }
