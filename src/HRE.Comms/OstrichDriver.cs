@@ -103,6 +103,9 @@ public sealed class OstrichDriver : IDisposable {
     /// <summary>How long any other answer may take. 4 KB is on the line for 45 ms at full speed and 360 ms at the start speed; a device that saves to flash can be a second late.</summary>
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
 
+    /// <summary>How long after a first byte that can be a refusal the rest of a block may take to follow. A USB adapter hands bytes over in lumps some 16 ms apart.</summary>
+    private static readonly TimeSpan RefusalWait = TimeSpan.FromMilliseconds(200);
+
     /// <summary>How long the line must be silent for the device to have dropped a command it did not get all of.</summary>
     private static readonly TimeSpan GivenUp = TimeSpan.FromMilliseconds(600);
 
@@ -347,9 +350,13 @@ public sealed class OstrichDriver : IDisposable {
             if (!IsOstrich) return Lost(EmulatorOutcome.Damaged);
         }
         link.Write(request);
-        var got = link.ReadExact(reply, Timeout);
-        // A refusal is one byte in place of the answer.
+        var clock = Stopwatch.StartNew();
+        var got = link.ReadExact(reply[..1], Timeout);
+        // A refusal is one byte in place of the answer. The same byte can be the first of a block:
+        // then the rest is right behind it.
+        if (got == 1 && reply[0] == No) got += link.Read(reply[1..], RefusalWait);
         if (got == 1 && reply[0] == No) return Lost(EmulatorOutcome.Refused);
+        if (got > 0) got += link.ReadExact(reply[got..], Timeout - clock.Elapsed);
         if (got < reply.Length) return Lost(got == 0 ? EmulatorOutcome.NoReply : EmulatorOutcome.CutShort);
         return EmulatorOutcome.Good;
     }

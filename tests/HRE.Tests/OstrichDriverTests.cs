@@ -23,7 +23,7 @@ public class OstrichDriverTests {
     private static ScriptedLink Found(byte[]? version = null) => new ScriptedLink()
         .Expect(AskVersion, version ?? Version2).Expect(AskSerial, Serial).Expect(AskRunning, [0x00]).Expect(SelectBank0, Yes);
 
-    private static OstrichDriver Driver(ScriptedLink link) {
+    private static OstrichDriver Driver(IEcuLink link) {
         var opening = OstrichDriver.Open(link);
         Assert.Null(opening.Problem);
         return opening.Driver!;
@@ -300,6 +300,58 @@ public class OstrichDriverTests {
         Assert.True(link.Finished);
     }
 
+    /// <summary>
+    /// A line on which the first byte of an answer arrives by itself and the rest after
+    /// <paramref name="gap"/>. No time passes: what a read would have waited in vain is added up.
+    /// </summary>
+    private sealed class Halting(ScriptedLink link, TimeSpan gap) : IEcuLink {
+        private bool started;
+
+        public TimeSpan Waited { get; private set; }
+
+        public string Name => link.Name;
+
+        public void Write(ReadOnlySpan<byte> data) {
+            started = false;
+            link.Write(data);
+        }
+
+        public int Read(Span<byte> buffer, TimeSpan timeout) {
+            var read = !started ? link.Read(buffer[..1], timeout) : timeout < gap ? 0 : link.Read(buffer, timeout);
+            started |= read > 0;
+            if (read == 0) Waited += timeout;
+            return read;
+        }
+
+        public void DiscardInput() => link.DiscardInput();
+
+        public void Dispose() => link.Dispose();
+    }
+
+    [Fact]
+    public void ARefusedReadIsKnownAtOnce() {
+        using var script = Found().Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0x80), No);
+        using var link = new Halting(script, TimeSpan.Zero);
+        using var driver = Driver(link);
+        var before = link.Waited;
+        Assert.Equal(EmulatorOutcome.Refused, driver.Read(0, new byte[4096]).Outcome);
+        Assert.InRange(link.Waited - before, TimeSpan.Zero, TimeSpan.FromMilliseconds(500));
+    }
+
+    /// <summary>The byte of a refusal is also a byte like any other, and a USB adapter can hand on the start of a block before the rest.</summary>
+    [Fact]
+    public void ABlockThatStartsWithTheByteOfARefusalIsRead() {
+        byte[] bytes = [0x3F, .. Pattern(4095)];
+        using var script = Found().Expect(Summed(0x5A, 0x52, 0x10, 0x00, 0x80), Summed(bytes)).Expect([0x52, 0x01, 0x80, 0x00, 0xD3], [0x3F, 0x3F]);
+        using var driver = Driver(new Halting(script, TimeSpan.FromMilliseconds(50)));
+        var read = new byte[4096];
+        Assert.Null(driver.Read(0, read).Problem);
+        Assert.Equal(bytes, read);
+        Assert.Null(driver.Read(0, read.AsSpan(..1)).Problem);
+        Assert.Equal(0x3F, read[0]);
+        Assert.True(script.Finished);
+    }
+
     [Fact]
     public void AnEmulatorThatIsGoneIsNotSentTheNextCommand() {
         byte[] ask = [0x52, 0x01, 0x80, 0x10, 0xE3];
@@ -490,6 +542,45 @@ public class OstrichVirtualEcuTests(ITestOutputHelper output) {
         Assert.Equal(EmulatorOutcome.NoReply, driver.Read(0, read).Outcome);
         Assert.Null(driver.Read(0, read).Problem);
         Assert.Equal(File.ReadAllBytes(Workspace.P28Stock)[..4], read);
+    }
+
+    /// <summary>A line on which one command is changed on its way, or lost when nothing is left of it.</summary>
+    private sealed class Meddled(IEcuLink link) : IEcuLink {
+        public byte[]? Command { get; set; }
+
+        public byte[] Instead { get; set; } = [];
+
+        public string Name => link.Name;
+
+        public void Write(ReadOnlySpan<byte> data) {
+            if (Command is null || !data.SequenceEqual(Command)) {
+                link.Write(data);
+                return;
+            }
+            Command = null;
+            link.Write(Instead);
+        }
+
+        public int Read(Span<byte> buffer, TimeSpan timeout) => link.Read(buffer, timeout);
+
+        public void DiscardInput() => link.DiscardInput();
+
+        public void Dispose() => link.Dispose();
+    }
+
+    /// <summary>A read whose sum is damaged on the way is refused with one byte, and that is not waited for as for a block.</summary>
+    [VirtualEcuFact(Stock)]
+    public void ARefusedReadTakesNoLongTime() {
+        using var ecu = new VirtualEcu(Workspace.P28Stock, oneWire: true, seconds: 60, ostrich: true);
+        using var link = new Meddled(TcpLink.Connect("127.0.0.1", ecu.OstrichPort, TimeSpan.FromSeconds(5)));
+        using var driver = Opened(OstrichDriver.Open(link));
+        link.Command = [0x5A, 0x52, 0x10, 0x00, 0x80, 0x3C];
+        link.Instead = [0x5A, 0x52, 0x10, 0x00, 0x80, 0x3D];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(EmulatorOutcome.Refused, driver.Read(0, new byte[4096]).Outcome);
+        output.WriteLine($"refused after {clock.Elapsed.TotalMilliseconds:F0} ms");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1.5), $"it took {clock.Elapsed.TotalSeconds:F1} s");
+        Assert.Null(driver.Read(0, new byte[4096]).Problem);
     }
 
     /// <summary>
