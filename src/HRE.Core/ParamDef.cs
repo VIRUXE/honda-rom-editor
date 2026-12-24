@@ -84,6 +84,17 @@ public abstract record ParamKind {
 }
 
 /// <summary>
+/// How the ECU makes the step a column axis is searched with from the reading of the manifold
+/// pressure sensor, the one byte a datalog sends: reading x <see cref="Scale"/> +
+/// <see cref="Bias"/>, in the units the breakpoints are stored in. The ECU takes readings from
+/// <see cref="Min"/> to <see cref="Max"/> only.
+/// </summary>
+public sealed record MapStep(float Scale, float Bias, int Min = 0, int Max = byte.MaxValue) {
+    /// <summary>The step of a reading, held to one byte; null for a reading the ECU does not take, as it then goes on with the step it had.</summary>
+    public float? Of(int reading) => reading < Min || reading > Max ? null : Math.Clamp(reading * Scale + Bias, 0f, byte.MaxValue);
+}
+
+/// <summary>
 /// A table axis: breakpoints stored in the ROM at <see cref="Offset"/> in the given
 /// <see cref="Encoding"/>, or a fixed list of breakpoints for ROMs that do not store them.
 /// What the breakpoints show never falls from one to the next.
@@ -107,6 +118,9 @@ public sealed record Axis(string Label, string? Symbol, int Offset, IReadOnlyLis
     /// for a packed axis.
     /// </summary>
     public int Stride { get; init; }
+
+    /// <summary>For a column axis: how the reading of the manifold pressure sensor becomes a step on it. Null when the definitions do not say, or the ROM does it another way.</summary>
+    public MapStep? FromMap { get; init; }
 
     public static Axis At(string label, int offset, string? symbol = null, AxisEncoding encoding = AxisEncoding.Words) =>
         new(label, symbol, offset, null, encoding);

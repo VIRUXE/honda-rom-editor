@@ -261,6 +261,22 @@ An axis stored as `bytes` at an address may give `ends` instead of knowing its s
 col_axis = { label = "MAP kPa", address = { at = 0x0A2C }, encoding = "bytes", ends = { at = { at = 0x0A2C, bias = -4 }, bias = -32768 }, scale = 0.1 }
 ```
 
+A stored column axis may say with `from_map` which step of it the ECU looks up for a reading of the manifold pressure sensor. A datalog sends that reading, one byte, and not the step; with `from_map` the program finds the column the engine is at. The step is reading x `scale` + `bias`, in the units the breakpoints are stored in, held to 0 to 255.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `scale`, `bias` | `1`, `0` | The straight line from the reading to the step |
+| `min`, `max` | `0`, `255` | The readings the program takes. For one beyond them it goes on with the step it had, so the column is not known. Each is a number, or `{ at = ... }` |
+| `when` | | A list of `{ address, value, mask }`, as in a fingerprint: the line holds only for a ROM with these bytes |
+
+```toml
+from_map = { scale = 2, bias = -48, min = 0x0B, max = 0xA1 }                       # the factory programs
+from_map = {}                                                                      # the step is the reading
+from_map = { when = [{ address = 0x5FAE, value = [0x00], mask = [0x03] }] }        # unless the ROM is set to take its columns from something else
+```
+
+Without `from_map`, or where `when` does not hold, the table is shown and edited as ever, but no datalog is placed on it. An axis whose scale is right for the pressure is not enough: the scale says what a step stands for, not how the program gets it. What the shipped packs state was checked on the virtual ECU, against the column the firmware itself had worked out: [`docs/research/Datalog-feed.md`](https://github.com/VIRUXE/honda-rom-editor/blob/main/docs/research/Datalog-feed.md).
+
 Breakpoints always increase. Editing one breakpoint of a delta-encoded axis leaves the others where they are: the step that follows is adjusted to match, and the new value is limited so that both steps still fit one byte. A single-byte breakpoint stays below 256, which only the last one can hold.
 
 Where an operating point falls between two breakpoints is measured in stored units, because that is how the ECU interpolates. On a `log-bytes` axis this differs from interpolating the displayed values whenever two neighbouring breakpoints lie in different octaves.

@@ -13,6 +13,9 @@ public abstract record AxisSpec(string Label) {
 
     public float Bias { get; init; }
 
+    /// <summary>For a column axis: how the reading of the manifold pressure sensor becomes a step on it (<c>from_map</c>).</summary>
+    public MapStepSpec? FromMap { get; init; }
+
     public sealed record AtSymbol(string Label, string Symbol, AxisEncoding Encoding = AxisEncoding.Words) : AxisSpec(Label);
 
     public sealed record AtAddress(string Label, RomValue Address, AxisEncoding Encoding = AxisEncoding.Words) : AxisSpec(Label) {
@@ -25,6 +28,19 @@ public abstract record AxisSpec(string Label) {
     }
 
     public sealed record Fixed(string Label, IReadOnlyList<ushort> Values) : AxisSpec(Label);
+}
+
+/// <summary>
+/// How a reading of the manifold pressure sensor becomes a step of a column axis, as written in a
+/// definitions file. The limits may be read from the ROM. It holds only for an image with the
+/// bytes of <see cref="When"/>.
+/// </summary>
+public sealed record MapStepSpec(float Scale, float Bias, RomValue Min, RomValue Max, IReadOnlyList<ByteMatch> When) {
+    /// <summary>The line for an image; null when the image does it another way, or what the line needs of it cannot be read.</summary>
+    internal MapStep? For(RomImage? image) =>
+        When.All(match => image is not null && match.Holds(image)) && Min.Read(image) is { } min && Max.Read(image) is { } max
+            ? new MapStep(Scale, Bias, (int)min, (int)max)
+            : null;
 }
 
 /// <summary>
@@ -212,8 +228,9 @@ public static class ParamDefinitions {
     /// with an optional <c>encoding</c> (<c>words</c>, <c>delta-bytes</c>, <c>bytes</c>,
     /// <c>log-bytes</c>, or <c>values</c> for a fixed list). A stored axis may give a
     /// <c>scale</c> and a <c>bias</c>; one stored as <c>bytes</c> at an address may give
-    /// <c>ends</c>, where the ROM keeps what stored 0 and stored 255 stand for. Two locations, an
-    /// encoding that contradicts the location, or any other key, is an error.
+    /// <c>ends</c>, where the ROM keeps what stored 0 and stored 255 stand for. A stored column
+    /// axis may give <c>from_map</c>. Two locations, an encoding that contradicts the location, or
+    /// any other key, is an error.
     /// </summary>
     private static AxisSpec? ParseAxis(TomlTable param, string key) {
         if (!param.TryGetValue(key, out var value)) return null;
@@ -235,8 +252,9 @@ public static class ParamDefinitions {
         // A zero scale would show every breakpoint as the same value.
         if (scale == 0f) throw new HreFormatException($"`{key}.scale` must not be 0");
         var bias = TomlReader.Number(axis, "bias", 0f);
-        keys.RemoveAll(k => k is "scale" or "bias");
-        if (stored is { } e && keys is ["symbol"]) return new AxisSpec.AtSymbol(label, TomlReader.String(axis, "symbol"), e) { Scale = scale, Bias = bias };
+        var fromMap = ParseMapStep(axis, key);
+        keys.RemoveAll(k => k is "scale" or "bias" or "from_map");
+        if (stored is { } e && keys is ["symbol"]) return new AxisSpec.AtSymbol(label, TomlReader.String(axis, "symbol"), e) { Scale = scale, Bias = bias, FromMap = fromMap };
         RomValue.At? ends = null;
         if (axis.TryGetValue("ends", out var range)) {
             // The two ends are what stored 0 and stored 255 stand for, so they need plain bytes.
@@ -246,9 +264,28 @@ public static class ParamDefinitions {
             keys.Remove("ends");
         }
         if (stored is { } f && keys is ["address"]) {
-            return new AxisSpec.AtAddress(label, RomValue.Parse(axis["address"], $"{key}.address", CellFormat.U16LittleEndian, 0, int.MaxValue), f) { Scale = scale, Bias = bias, Ends = ends };
+            return new AxisSpec.AtAddress(label, RomValue.Parse(axis["address"], $"{key}.address", CellFormat.U16LittleEndian, 0, int.MaxValue), f) { Scale = scale, Bias = bias, FromMap = fromMap, Ends = ends };
         }
         throw new HreFormatException($"`{key}` must be {{ label, symbol }}, {{ label, address }} or {{ label, values }}, with encoding words, delta-bytes, bytes, log-bytes or values to match; only a stored axis has a scale and a bias, and only one at an address has ends");
+    }
+
+    /// <summary>
+    /// <c>from_map = { scale, bias, min, max, when }</c>: the step is the reading x <c>scale</c> +
+    /// <c>bias</c> (1 and 0 when left out), for readings from <c>min</c> to <c>max</c> (all of
+    /// them). With <c>when</c>, bytes as a fingerprint has them, it holds only for a ROM that has those bytes.
+    /// </summary>
+    private static MapStepSpec? ParseMapStep(TomlTable axis, string axisKey) {
+        if (!axis.TryGetValue("from_map", out var value)) return null;
+        var key = $"{axisKey}.from_map";
+        if (axisKey != "col_axis") throw new HreFormatException("only `col_axis` has `from_map`");
+        if (value is not TomlTable t) throw new HreFormatException($"`{key}` must be a table");
+        if (t.Keys.FirstOrDefault(k => k is not ("scale" or "bias" or "min" or "max" or "when")) is { } unknown) {
+            throw new HreFormatException($"`{key}` has no key `{unknown}`; it takes scale, bias, min, max and when");
+        }
+        var scale = TomlReader.Number(t, "scale", 1f);
+        if (scale == 0f) throw new HreFormatException($"`{key}.scale` must not be 0");
+        RomValue Limit(string name, int without) => t.TryGetValue(name, out var limit) ? RomValue.Parse(limit, $"{key}.{name}", CellFormat.U8, 0, byte.MaxValue) : without;
+        return new MapStepSpec(scale, TomlReader.Number(t, "bias", 0f), Limit("min", 0), Limit("max", byte.MaxValue), DefinitionPacks.ParseBytes(t, "when"));
     }
 
     /// <summary>
@@ -347,7 +384,7 @@ public static class ParamDefinitions {
         Axis? ResolveAxis(AxisSpec spec, int n, string which) {
             switch (spec) {
                 case AxisSpec.AtSymbol s:
-                    return Locate(s.Symbol, null, which) is { } offset ? Axis.At(s.Label, offset, s.Symbol, s.Encoding) with { Scale = s.Scale, Bias = s.Bias } : null;
+                    return Locate(s.Symbol, null, which) is { } offset ? Axis.At(s.Label, offset, s.Symbol, s.Encoding) with { Scale = s.Scale, Bias = s.Bias, FromMap = s.FromMap?.For(image) } : null;
                 case AxisSpec.AtAddress a:
                     if (Locate(null, a.Address, which) is not { } at) return null;
                     var (scale, bias) = (a.Scale, a.Bias);
@@ -360,7 +397,7 @@ public static class ParamDefinitions {
                         // Stored 0 stands for the low end and stored 255 for the high one.
                         (scale, bias) = ((high - low) / 255f * a.Scale, low * a.Scale + a.Bias);
                     }
-                    return Axis.At(a.Label, at, null, a.Encoding) with { Scale = scale, Bias = bias };
+                    return Axis.At(a.Label, at, null, a.Encoding) with { Scale = scale, Bias = bias, FromMap = a.FromMap?.For(image) };
                 case AxisSpec.Fixed f when f.Values.Count != n:
                     problems.Add($"{p.Id}: {which} has {f.Values.Count} values, the table has {n}");
                     return null;

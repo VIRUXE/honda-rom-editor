@@ -60,6 +60,8 @@ kind = "none"
 # is shown as a quarter of that, the figure CROME and eCtune show.
 # RPM rows: the low-cam axis doubles every 64 steps from 500 rpm; the high-cam axis is linear.
 # MAP columns: kPa for the factory sensor, on the wider MAP code of these ROMs.
+# from_map: the column a reading of the MAP sensor belongs to is reading - 24, for readings from
+# the limit the program compares it with.
 
 [[param]]
 category = "Fuel"
@@ -72,7 +74,7 @@ cols = 15
 scale = 0.25
 vtec = false
 row_axis = { label = "RPM", address = 0x7C68, encoding = "log-bytes", scale = 500 }
-col_axis = { label = "MAP kPa", address = 0x7C4A, encoding = "bytes", scale = 0.7221, bias = 11.43 }
+col_axis = { label = "MAP kPa", address = 0x7C4A, encoding = "bytes", scale = 0.7221, bias = 11.43, from_map = { scale = 1, bias = -24, min = 0x0B } }
 multiplier = { kind = "linear" }
 
 [[param]]
@@ -86,7 +88,7 @@ cols = 15
 scale = 0.25
 vtec = true
 row_axis = { label = "RPM", address = 0x7C7C, encoding = "bytes", scale = 35.2126 }
-col_axis = { label = "MAP kPa", address = 0x7C4A, encoding = "bytes", scale = 0.7221, bias = 11.43 }
+col_axis = { label = "MAP kPa", address = 0x7C4A, encoding = "bytes", scale = 0.7221, bias = 11.43, from_map = { scale = 1, bias = -24, min = 0x0B } }
 multiplier = { kind = "linear" }
 
 [[param]]

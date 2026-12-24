@@ -21,7 +21,7 @@ cols = 10
 scale = 0.25
 vtec = false
 row_axis = { label = "RPM", symbol = "rpm_steps_low_cam", encoding = "log-bytes", scale = 500 }
-col_axis = { label = "MAP kPa", symbol = "load_steps", encoding = "bytes", scale = 0.36105, bias = 11.43 }
+col_axis = { label = "MAP kPa", symbol = "load_steps", encoding = "bytes", scale = 0.36105, bias = 11.43, from_map = { scale = 2, bias = -48, min = 0x0B, max = 0xA1 } }
 multiplier = { symbol = "fuel_low_cam_multipliers", kind = "linear" }
 
 [[param]]
@@ -35,7 +35,7 @@ cols = 10
 scale = 0.25
 vtec = true
 row_axis = { label = "RPM", symbol = "rpm_steps_high_cam", encoding = "bytes", scale = 35.2126 }
-col_axis = { label = "MAP kPa", symbol = "load_steps", encoding = "bytes", scale = 0.36105, bias = 11.43 }
+col_axis = { label = "MAP kPa", symbol = "load_steps", encoding = "bytes", scale = 0.36105, bias = 11.43, from_map = { scale = 2, bias = -48, min = 0x0B, max = 0xA1 } }
 multiplier = { symbol = "fuel_high_cam_multipliers", kind = "linear" }
 
 [[param]]

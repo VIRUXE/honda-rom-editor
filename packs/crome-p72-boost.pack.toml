@@ -61,6 +61,7 @@ location = 0x7FFF
 # RPM rows: the low-cam axis doubles every 64 steps from 500 rpm; the high-cam axis is linear.
 # MAP columns: the maps are indexed by the raw reading of the MAP sensor. The range of the
 # sensor, in mbar, is written in the four bytes before the axis; columns are shown in kPa.
+# from_map: the fuel columns are indexed by the reading of the MAP sensor as it is.
 
 [[param]]
 category = "Fuel"
@@ -73,7 +74,7 @@ cols = { at = 0x1267 }
 scale = 0.25
 vtec = false
 row_axis = { label = "RPM", address = { at = 0x0A50 }, encoding = "log-bytes", scale = 500 }
-col_axis = { label = "MAP kPa", address = { at = 0x0AB8 }, encoding = "bytes", ends = { at = { at = 0x0AB8, bias = -4 }, bias = -32768 }, scale = 0.1 }
+col_axis = { label = "MAP kPa", address = { at = 0x0AB8 }, encoding = "bytes", ends = { at = { at = 0x0AB8, bias = -4 }, bias = -32768 }, scale = 0.1, from_map = {} }
 multiplier = { kind = "linear" }
 
 [[param]]
@@ -87,7 +88,7 @@ cols = { at = 0x1267 }
 scale = 0.25
 vtec = true
 row_axis = { label = "RPM", address = { at = 0x0A68 }, encoding = "bytes", scale = 35.2126 }
-col_axis = { label = "MAP kPa", address = { at = 0x0AB8 }, encoding = "bytes", ends = { at = { at = 0x0AB8, bias = -4 }, bias = -32768 }, scale = 0.1 }
+col_axis = { label = "MAP kPa", address = { at = 0x0AB8 }, encoding = "bytes", ends = { at = { at = 0x0AB8, bias = -4 }, bias = -32768 }, scale = 0.1, from_map = {} }
 multiplier = { kind = "linear" }
 
 [[param]]

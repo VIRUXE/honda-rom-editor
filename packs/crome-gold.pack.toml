@@ -37,6 +37,8 @@ location = 0x003B
 # RPM rows: the low-cam axis doubles every 64 steps from 500 rpm; the high-cam axis is linear.
 # MAP columns are shown as the stored code: the pressure a code stands for depends on the MAP
 # sensor set in the ROM.
+# from_map: the columns are indexed by the reading of the MAP sensor as it is, unless the ROM
+# has its load come from the throttle as well: the byte at 0x796A is then not 0.
 
 [[param]]
 category = "Fuel"
@@ -49,7 +51,7 @@ cols = 24
 scale = 0.25
 vtec = false
 row_axis = { label = "RPM", address = 0x6E72, encoding = "log-bytes", scale = 500 }
-col_axis = { label = "MAP code", address = 0x6E5A, encoding = "bytes" }
+col_axis = { label = "MAP code", address = 0x6E5A, encoding = "bytes", from_map = { when = [{ address = 0x7969, value = [0x77, 0x00] }] } }
 multiplier = { kind = "linear" }
 
 [[param]]
@@ -63,7 +65,7 @@ cols = 24
 scale = 0.25
 vtec = true
 row_axis = { label = "RPM", address = 0x6E86, encoding = "bytes", scale = 43.0836 }
-col_axis = { label = "MAP code", address = 0x6E5A, encoding = "bytes" }
+col_axis = { label = "MAP code", address = 0x6E5A, encoding = "bytes", from_map = { when = [{ address = 0x7969, value = [0x77, 0x00] }] } }
 multiplier = { kind = "linear" }
 
 [[param]]

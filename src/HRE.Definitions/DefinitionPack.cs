@@ -7,7 +7,19 @@ namespace HRE.Definitions;
 /// Bytes expected at an address. With a <see cref="Mask"/> only the bits set in it are compared;
 /// without one every bit is.
 /// </summary>
-public sealed record ByteMatch(int Address, IReadOnlyList<byte> Value, IReadOnlyList<byte>? Mask);
+public sealed record ByteMatch(int Address, IReadOnlyList<byte> Value, IReadOnlyList<byte>? Mask) {
+    /// <summary>The bits of byte <paramref name="i"/> that are compared.</summary>
+    internal byte MaskAt(int i) => Mask is { } masks ? masks[i] : (byte)0xFF;
+
+    /// <summary>Whether the image has these bytes.</summary>
+    internal bool Holds(RomImage image) {
+        if (Address + Value.Count > image.Length) return false;
+        for (var i = 0; i < Value.Count; i++) {
+            if (((image[Address + i] ^ Value[i]) & MaskAt(i)) != 0) return false;
+        }
+        return true;
+    }
+}
 
 /// <summary>
 /// One way to recognise a ROM: every condition given must hold. <see cref="Size"/> is the image
@@ -93,12 +105,8 @@ public static class Fingerprints {
         if (fingerprint.Size is { } size && size != image.Length) return null;
         var bits = 0;
         foreach (var m in fingerprint.Bytes) {
-            if (m.Address + m.Value.Count > image.Length) return null;
-            for (var i = 0; i < m.Value.Count; i++) {
-                var mask = m.Mask is { } masks ? masks[i] : (byte)0xFF;
-                if (((image[m.Address + i] ^ m.Value[i]) & mask) != 0) return null;
-                bits += byte.PopCount(mask);
-            }
+            if (!m.Holds(image)) return null;
+            for (var i = 0; i < m.Value.Count; i++) bits += byte.PopCount(m.MaskAt(i));
         }
         if (fingerprint.Sha256 is { } hash && hash != image.Sha256()) return null;
         return new FingerprintMatch(fingerprint.Sha256 is not null, bits);
@@ -210,17 +218,23 @@ public static class DefinitionPacks {
         var size = (int?)TomlReader.OptionalInteger(t, "size", 1, int.MaxValue);
         var sha256 = TomlReader.OptionalString(t, "sha256")?.ToLowerInvariant();
         if (sha256 is not null && (sha256.Length != 64 || !sha256.All(Uri.IsHexDigit))) throw new HreFormatException("`sha256` must be 64 hex digits");
+        var bytes = ParseBytes(t, "bytes");
+        // A size alone would claim every image of that length.
+        if (sha256 is null && bytes.Count == 0) throw new HreFormatException("a fingerprint needs a `sha256` or `bytes`");
+        return new Fingerprint(size, sha256, bytes);
+    }
+
+    /// <summary>A list of <c>{ address, value, mask }</c>; empty when the key is not there.</summary>
+    internal static List<ByteMatch> ParseBytes(TomlTable t, string key) {
         var bytes = new List<ByteMatch>();
-        foreach (var b in TomlReader.Tables(t, "bytes")) {
+        foreach (var b in TomlReader.Tables(t, key)) {
             var value = TomlReader.OptionalBytes(b, "value") ?? throw new HreFormatException("missing `value`");
             var mask = TomlReader.OptionalBytes(b, "mask");
             if (value.Length == 0) throw new HreFormatException("`value` must not be empty");
             if (mask is not null && mask.Length != value.Length) throw new HreFormatException($"`mask` has {mask.Length} bytes, `value` has {value.Length}");
             bytes.Add(new ByteMatch((int)TomlReader.Integer(b, "address", 0, int.MaxValue - value.Length), value, mask));
         }
-        // A size alone would claim every image of that length.
-        if (sha256 is null && bytes.Count == 0) throw new HreFormatException("a fingerprint needs a `sha256` or `bytes`");
-        return new Fingerprint(size, sha256, bytes);
+        return bytes;
     }
 
     /// <summary>

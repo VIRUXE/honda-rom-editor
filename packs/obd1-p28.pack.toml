@@ -58,6 +58,8 @@ location = 0x7FFF
 # is shown as a quarter of that, the figure CROME and eCtune show.
 # RPM rows: the low-cam axis doubles every 64 steps from 500 rpm; the high-cam axis is linear.
 # MAP columns: kPa for the factory sensor.
+# from_map: the column a reading of the MAP sensor belongs to is 2 x (reading - 24), for readings
+# between the two limits the program compares it with.
 
 [[param]]
 category = "Fuel"
@@ -70,7 +72,7 @@ cols = 10
 scale = 0.25
 vtec = false
 row_axis = { label = "RPM", address = 0x7014, encoding = "log-bytes", scale = 500 }
-col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
+col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43, from_map = { scale = 2, bias = -48, min = { at = 0x0857 }, max = { at = 0x0853 }, when = [{ address = 0x0852, value = [0xC6, 0x00, 0xC8, 0x04, 0xC6, 0x00, 0xCD, 0x07], mask = [0xFF, 0x00, 0xFF, 0xFF, 0xFF, 0x00, 0xFF, 0xFF] }] } }
 multiplier = { kind = "linear" }
 injector_time = { ms_per_unit = 0.004, dead_time = "Injector Dead Time" }
 
@@ -85,7 +87,7 @@ cols = 10
 scale = 0.25
 vtec = true
 row_axis = { label = "RPM", address = 0x7028, encoding = "bytes", scale = 35.2126 }
-col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43 }
+col_axis = { label = "MAP kPa", address = 0x7000, encoding = "bytes", scale = 0.36105, bias = 11.43, from_map = { scale = 2, bias = -48, min = { at = 0x0857 }, max = { at = 0x0853 }, when = [{ address = 0x0852, value = [0xC6, 0x00, 0xC8, 0x04, 0xC6, 0x00, 0xCD, 0x07], mask = [0xFF, 0x00, 0xFF, 0xFF, 0xFF, 0x00, 0xFF, 0xFF] }] } }
 multiplier = { kind = "linear" }
 injector_time = { ms_per_unit = 0.004, dead_time = "Injector Dead Time" }
 
