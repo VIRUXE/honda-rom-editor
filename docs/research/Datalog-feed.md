@@ -5,7 +5,7 @@ What stands between a datalog driver and the [sample pipeline](Sample-pipeline.m
 Four kinds of statement are kept apart here:
 
 - **Arithmetic**, checked by `FrameReaderTests`, `DatalogFeedTests`, `MapStepTests` and `SamplePlaceTests` against figures worked out by hand.
-- **Seen on the emulator**: a ROM ran on the virtual ECU, and what the frame or the ECU's RAM said was compared. `DatalogFeedEcuTests` does it again for seven images.
+- **Seen on the emulator**: a ROM ran on the virtual ECU, and what the frame or the ECU's RAM said was compared. `DatalogFeedEcuTests` does it again for twelve images: seven through the driver, and five, one for each pack that has none among the seven, with the engine speed and the pressure taken from the ECU's RAM.
 - **Read in the listing**: the instructions say so, and nobody has seen it happen.
 - **Judgement**: a choice.
 
@@ -19,12 +19,12 @@ Four kinds of statement are kept apart here:
 | Which cam's table | **no** | yes | **no** | yes | Only on the CROME Gold base | yes |
 | Which of two sets of maps | One set | yes | **no** | One set | One set | One set |
 | Throttle | yes | yes | yes | yes | yes | yes |
-| Coolant | yes | yes | yes | Not in 8 of 37 images | yes | yes |
+| Coolant | yes | yes | yes | Not in 8 of 36 images | yes | yes |
 | Fuel cut | At zero injector time | yes | At zero injector time | At zero injector time, or both halves of it | At zero injector time | At zero injector time |
 | Lambda | **no** | **no** | **no** | **no** | **no** | **no** |
 | Closed loop | **no** | **no** | **no** | **no** | **no** | **no** |
 
-The older lists are those with `ram_11F` or `ram_21F`: 37 images of the P30 type and 2 of the P72 type. The lists of 23 values are in 4 images of the P30 type and 2 of the P72 type. What is not told is null in `FrameReading`, and nothing is put in its place.
+The older lists are those with `ram_11F` or `ram_21F`: 36 images of the P30 type and 2 of the P72 type. The lists of 23 values are in 4 images of the P30 type and 2 of the P72 type. What is not told is null in `FrameReading`, and nothing is put in its place.
 
 ## Lambda
 
@@ -46,14 +46,14 @@ A frame has the reading of the manifold pressure sensor, the upper eight bits of
 
 Where the condition does not hold, the frames of that table have no place, `NotPossible`, and `FrameReading.Problem` says that the definitions do not tell the column. It is asked for each table by itself: an eCtune ROM can have one set of maps whose columns go by the sensor and one whose do not.
 
-All 139 images of the corpus that one of these packs describes have a `from_map` that holds.
+All 136 images of the corpus that one of these packs describes have a `from_map` that holds (`PackCorpusTests`).
 
 **Seen on the emulator.** On twelve images, one or two for each pack and the eCtune ROM with either set of maps, the engine was held at six steady points between 850 and 6200 rpm and 35 and 130 kPa. The place worked out from the reading and the engine speed was compared with the one the firmware had worked out and kept in its RAM:
 
 - **Column**: within 0.06 of a cell. The factory programs use the ninth bit of the reading, which the frame does not have, so theirs is up to one step further on.
-- **Row**, on the axis of the cam in use: within 0.1 of a cell. The programs keep the engine speed in a coarser code than the frame has it. On the axis of the cam that is not in use the ECU's row was up to 0.23 away on eCtune, at 2200 rpm. The high cam was not reached on the `uberdata` and `boost-rev` images.
+- **Row**, on the axis of the cam in use: within 0.1 of a cell. The programs keep the engine speed in a coarser code than the frame has it. On the axis of the cam that is not in use the ECU's row was up to 0.23 away on eCtune, at 2200 rpm. The high cam was not reached on the `uberdata` and `boost-rev` images. The high-cam rows of `boost-rev` agree all the same, on the low cam. Those of `uberdata` could not be compared: in all seven of its images the engine speeds of the high-cam rows are zero.
 - **A reading beyond the limits.** At 200 kPa the sensor reads `BB`. The factory programs do not take it and go on with the column they had: 8.00, where the straight line gives 8.94. Such a frame has no place, `PressureNotTaken`.
-- **The conditions.** With 1 or 2 written at `5FAE` in a copy of the eCtune ROM, or 1 at `796A` in one of the Gold ROM, the column of the ECU was not the one of the reading: 7 and 18 cells away at 4100 rpm and 95 kPa with the 1.
+- **The conditions.** With 1 or 2 written at `5FAE` in a copy of the eCtune ROM, or 1 at `796A` in one of the Gold ROM, the column of the ECU was not the one of the reading: 7 and 18 cells away at 4100 rpm and 95 kPa with the 1. With the second set in use, 1 at `5FAE` leaves its columns to the sensor and 4 does not: 11.55 where the sensor says 4.38. That bit 3 does the same as bit 2 was read in the listing.
 
 **Read in the listing.** While the load rises, the factory programs look the fuel table up a little further to the right than the pressure says, for a moment. The place given here is the one of the pressure alone. The throttle filter leaves out most of those moments; what it lets through is counted slightly too far to the left. The factory programs also have a small fuel table of 11 rows for engines with exhaust gas recirculation (`EGR Fuel Map (Low Cam)` of `obd1-p30`). No frame says that it is in use, and on an engine that uses it the readings go to the low-cam map meanwhile.
 
@@ -74,7 +74,7 @@ A ROM with VTEC has a fuel table for each cam, and a reading on the wrong one is
 - **The flag and the table agree** on the eCtune, Gold, P30-type and P72-type images.
 - **eCtune's copy comes 10 to 30 ms after the flag.** No reading goes to the wrong table for it. A frame in that time is taken for one of the table before; its reading was made one delay earlier, more than 0.1 s with the delay the program starts with, when that was true, and once the frames say the other table, the places before are forgotten.
 - **The valve is not the table in the factory programs.** `ram_022` goes up 0.1 s before the table changes, because the program waits for the oil pressure. In the Gold program both are switched by two instructions side by side. `FrameReader` takes the valve for the table only in an image that has those instructions, both to switch on and to switch off: of the corpus, the two Gold images and no other.
-- **eCtune's flag of the second set blinks.** The firmware clears it and sets it again each time round its main loop, and one to two frames in three hundred are sent in between. Such a frame looks as if it were of the first set. No reading is counted wrongly for it, because nothing is paired across a change of table, but the pairing starts again, which costs one delay of readings each time. It happens only on a tune that uses the second set.
+- **eCtune's flag of the second set blinks.** The firmware clears it and sets it again each time round its main loop, and one to two frames in three hundred are sent in between. Such a frame looks as if it were of the first set. With a delay longer than the blink, one frame in what was seen, no reading is counted wrongly for it: the frame has no place before it in the first set, and nothing is paired across a change of table. That is so with the delay the program starts with, which is always more than 0.1 s. With a delay of zero the reading of that frame is counted at once, on the first set's table. Either way the pairing starts again, which costs one delay of readings each time. It happens only on a tune that uses the second set.
 
 **Read in the listing.** Each of these programs can also take the high-cam table with the flag clear: when bit 5 of `114` (P30 type) or `11C` (P72 type, eCtune) is set and the engine turns fast enough. The Gold program has that road too. The lists of the corpus have that byte. With its bit 5 set and the flag clear the table is not known, nor is it with the flag clear in a list that has not got the byte.
 

@@ -70,23 +70,28 @@ public class MapStepTests {
         Assert.Contains("only `col_axis` has `from_map`", e.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>The fuel tables of every pack and of the shipped base say how the reading becomes a column.</summary>
+    /// <summary>
+    /// The whole of what every pack says of its fuel tables, by hand. The limits of the factory
+    /// programs are in the two instructions the condition is about, the upper one first: CMPB A, #max;
+    /// JGT; CMPB A, #min; JGE. A byte with a mask is written value/mask.
+    /// </summary>
     [Theory]
-    [InlineData("obd1-p30", 2, -48)]
-    [InlineData("obd1-p72", 2, -48)]
-    [InlineData("obd1-p28", 2, -48)]
-    [InlineData("uberdata-p72", 1, -24)]
-    [InlineData("crome-gold", 1, 0)]
-    [InlineData("ectune-273", 1, 0)]
-    [InlineData("crome-p30-boost", 1, 0)]
-    [InlineData("crome-p30-boost1", 1, 0)]
-    [InlineData("crome-p30-boost-rev", 1, 0)]
-    [InlineData("crome-p72-boost", 1, 0)]
-    public void TheFuelTablesOfThePacksSayIt(string id, float scale, float bias) {
+    [InlineData("obd1-p30", "Fuel Map", "2 x reading + -48, from [0833] to [082F], when 082E is C6 .. C8 04 C6 .. CD 07")]
+    [InlineData("obd1-p72", "Fuel Map", "2 x reading + -48, from [084B] to [0847], when 0846 is C6 .. C8 04 C6 .. CD 07")]
+    [InlineData("obd1-p28", "Fuel Map", "2 x reading + -48, from [0857] to [0853], when 0852 is C6 .. C8 04 C6 .. CD 07")]
+    [InlineData("uberdata-p72", "Fuel Map", "1 x reading + -24, from 0B to FF")]
+    [InlineData("crome-gold", "Fuel Map", "1 x reading + 0, from 00 to FF, when 7969 is 77 00")]
+    [InlineData("ectune-273", "Fuel Map (", "1 x reading + 0, from 00 to FF, when 5FAE is 00/03")]
+    [InlineData("ectune-273", "Fuel Map 2 (", "1 x reading + 0, from 00 to FF, when 5FAE is 00/0C")]
+    [InlineData("crome-p30-boost", "Fuel Map", "1 x reading + 0, from 00 to FF")]
+    [InlineData("crome-p30-boost1", "Fuel Map", "1 x reading + 0, from 00 to FF")]
+    [InlineData("crome-p30-boost-rev", "Fuel Map", "1 x reading + 0, from 00 to FF")]
+    [InlineData("crome-p72-boost", "Fuel Map", "1 x reading + 0, from 00 to FF")]
+    public void TheFuelTablesOfThePacksSayIt(string id, string tables, string expected) {
         var pack = DefinitionPacks.Load(Path.Combine(Workspace.RepositoryRoot, "packs", id + DefinitionPacks.FileSuffix));
-        var fuel = pack.Params.Where(p => p.Name.StartsWith("Fuel Map", StringComparison.Ordinal)).ToList();
-        Assert.True(fuel.Count >= 2);
-        Assert.All(fuel, p => Assert.Equal((scale, bias), (p.ColAxis!.FromMap!.Scale, p.ColAxis.FromMap.Bias)));
+        var fuel = pack.Params.Where(p => p.Name.StartsWith(tables, StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, fuel.Count);
+        Assert.All(fuel, p => Assert.Equal(expected, Said(p.ColAxis!.FromMap!)));
     }
 
     [Fact]
@@ -94,6 +99,22 @@ public class MapStepTests {
         var file = ParamDefinitions.Parse(File.ReadAllText(Path.Combine(Workspace.P28Base, "definitions.toml")));
         var fuel = file.Params.Where(p => p.Name.StartsWith("Fuel Map", StringComparison.Ordinal)).ToList();
         Assert.Equal(2, fuel.Count);
-        Assert.All(fuel, p => Assert.Equal((2f, -48f), (p.ColAxis!.FromMap!.Scale, p.ColAxis.FromMap.Bias)));
+        Assert.All(fuel, p => Assert.Equal("2 x reading + -48, from 0B to A1", Said(p.ColAxis!.FromMap!)));
+    }
+
+    /// <summary>A line in words. A limit that is read from one byte of the ROM is given by its address, in brackets.</summary>
+    private static string Said(MapStepSpec line) {
+        static string Limit(RomValue value) => value switch {
+            RomValue.Constant constant => $"{constant.Value:X2}",
+            RomValue.At { Address: RomValue.Constant at, Cell: CellFormat.U8, Bias: 0 } => $"[{at.Value:X4}]",
+            _ => value.ToString(),
+        };
+        static string Byte(ByteMatch match, int i) => (match.Mask?[i] ?? 0xFF) switch {
+            0xFF => $"{match.Value[i]:X2}",
+            0 => "..",
+            var mask => $"{match.Value[i]:X2}/{mask:X2}",
+        };
+        var when = line.When.Select(m => $", when {m.Address:X4} is {string.Join(' ', m.Value.Select((_, i) => Byte(m, i)))}");
+        return $"{line.Scale} x reading + {line.Bias}, from {Limit(line.Min)} to {Limit(line.Max)}{string.Concat(when)}";
     }
 }

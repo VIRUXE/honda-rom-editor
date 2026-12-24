@@ -83,6 +83,16 @@ public class SamplePlaceTests {
     }
 
     [Fact]
+    public void TheThrottleOfASampleWithoutAPlaceIsKnownAllTheSame() {
+        var pipeline = new SamplePipeline(new CellAccumulator(4, 6), Plain with { MaxThrottleRate = 20 });
+        Run(pipeline, 0, 4);
+        // Open to 60 % for one sample and back at 20 % in the next: 40 % in an eighth of a second, 320 a second.
+        pipeline.Add(At(5) with { Row = null, Col = null, Throttle = 60 });
+        // The 8th is read of a mixture made at the 6th, where the throttle had just come back; the 9th of one made at the 7th.
+        Assert.Equal([SampleOutcome.NoOperatingPoint, SampleOutcome.NoOperatingPoint, SampleOutcome.ThrottleMoving, SampleOutcome.Counted], Run(pipeline, 6, 9));
+    }
+
+    [Fact]
     public void TwoSamplesOfOneTimeOfWhichOnlyTheLaterHasAPlace() {
         var pipeline = new SamplePipeline(new CellAccumulator(4, 6), Plain);
         pipeline.Add(At(0) with { Row = null, Col = null });

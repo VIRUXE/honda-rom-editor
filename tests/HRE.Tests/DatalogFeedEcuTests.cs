@@ -21,30 +21,59 @@ public class DatalogFeedEcuTests(ITestOutputHelper output) {
     private const string P72 = Corpus + "hondabase/ecu-roms/p2p_p75-rom.bin";
     private const string GoldFramed = Corpus + "hondabase/ecu-roms/crome gold.bin";
     private const string GoldBase = Corpus + "editors/crome/CROME GOLD BASE v0.94.NEW";
+    private const string LaterFactory = Corpus + "hondabase/ecu-roms/304stock.bin";
+    private const string Uberdata = Corpus + "hondabase/_from-archives/uberdata/Uberdata1.66-blake/Blake1.bin";
+    private const string Boost = Corpus + "hondabase/xenocron/crome/d/jeffsciv23.bin";
+    private const string Boost1 = Corpus + "hondabase/xenocron/crome/d/11psi-FooK.bin";
+    private const string BoostRev = Corpus + "hondabase/xenocron/crome/b/New turbo civic map.bin";
     private const string FlaggedP72 = Corpus + "hondabase/xenocron/crome/d/2.5tune9final.bin";
 
     /// <summary>
     /// Where a program keeps the place it looks the fuel table up at: the whole part and the
-    /// share, two bytes, of the column and of the row on each cam's axis.
+    /// share, two bytes, of the column and of the row on each cam's axis; and where it keeps the
+    /// time between two ignition pulses and the pressure, which the frames have.
     /// </summary>
-    private sealed record Kept(string Col, string LowRow, string HighRow) {
-        public static Kept P30 { get; } = new("1d3,1d6,1d7", "1d8,1da,1db", "1d9,1dc,1dd");
-        public static Kept P72 { get; } = new("1df,1e2,1e3", "1e7,1ea,1eb", "1e8,1ec,1ed");
+    private sealed record Kept(string Col, string LowRow, string HighRow, string Period, string Map) {
+        public static Kept P30 { get; } = new("1d3,1d6,1d7", "1d8,1da,1db", "1d9,1dc,1dd", "0ac,0ad", "0a3");
+        public static Kept P72 { get; } = new("1df,1e2,1e3", "1e7,1ea,1eb", "1e8,1ec,1ed", "0c4,0c5", "0bb");
+        public static Kept P28 { get; } = new("1bc,1c0,1c1", "1c6,1c2,1c3", "1c7,1c4,1c5", "0c4,0c5", "0bb");
+    }
+
+    /// <summary>The place of three bytes: the whole part, and the share in 65536ths.</summary>
+    private static double Place(ReadOnlySpan<byte> kept) => kept[0] + (kept[1] | kept[2] << 8) / 65536.0;
+
+    /// <summary>The control channel of a virtual ECU: it sets the engine and reads the ECU's RAM.</summary>
+    private sealed class Control(VirtualEcu ecu) : IDisposable {
+        private readonly TcpClient client = new("127.0.0.1", ecu.ControlPort);
+        private StreamReader? answers;
+
+        public string Ask(string line) {
+            client.GetStream().Write(System.Text.Encoding.ASCII.GetBytes(line + "\n"));
+            var answer = (answers ??= new StreamReader(client.GetStream())).ReadLine()!;
+            Assert.StartsWith("ok", answer, StringComparison.Ordinal);
+            return answer;
+        }
+
+        public byte[] Ram(string addresses) =>
+            [.. Ask("ram " + addresses).Split(' ', StringSplitOptions.RemoveEmptyEntries)[1..].Select(b => byte.Parse(b, NumberStyles.HexNumber, CultureInfo.InvariantCulture))];
+
+        public void Dispose() {
+            answers?.Dispose();
+            client.Dispose();
+        }
     }
 
     /// <summary>A feed on a ROM that runs on the virtual ECU, whose engine the test sets.</summary>
     private sealed class Bench : IDisposable {
         private readonly VirtualEcu ecu;
         private readonly TcpLink link;
-        private readonly TcpClient control;
-        private readonly StreamReader answers;
+        private readonly Control control;
 
         public Bench(string path, IReadOnlyList<ParamDef> defs, bool told = true, string? declared = null) {
             Image = RomImage.Load(path);
             ecu = new VirtualEcu(path, oneWire: false, seconds: 90, control: true);
             link = TcpLink.Connect("127.0.0.1", ecu.LinePort, TimeSpan.FromSeconds(5));
-            control = new TcpClient("127.0.0.1", ecu.ControlPort);
-            answers = new StreamReader(control.GetStream());
+            control = new Control(ecu);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             DatalogOpening opening;
             do {
@@ -63,12 +92,7 @@ public class DatalogFeedEcuTests(ITestOutputHelper output) {
         public FrameReader Reader { get; }
         public DatalogFeed Feed { get; }
 
-        public string Ask(string line) {
-            control.GetStream().Write(System.Text.Encoding.ASCII.GetBytes(line + "\n"));
-            var answer = answers.ReadLine()!;
-            Assert.StartsWith("ok", answer, StringComparison.Ordinal);
-            return answer;
-        }
+        public string Ask(string line) => control.Ask(line);
 
         /// <summary>Sets the engine and reads on while the ECU settles on it.</summary>
         public void Engine(string settings) {
@@ -81,11 +105,8 @@ public class DatalogFeedEcuTests(ITestOutputHelper output) {
             while (clock.Elapsed.TotalSeconds < seconds) Feed.Read();
         }
 
-        /// <summary>A place the ECU has worked out: the whole part, and the share in 65536ths.</summary>
-        public double Kept(string addresses) {
-            var bytes = Ask("ram " + addresses).Split(' ', StringSplitOptions.RemoveEmptyEntries)[1..].Select(b => int.Parse(b, NumberStyles.HexNumber, CultureInfo.InvariantCulture)).ToArray();
-            return bytes[0] + (bytes[1] | bytes[2] << 8) / 65536.0;
-        }
+        /// <summary>A place the ECU has worked out.</summary>
+        public double Kept(string addresses) => Place(control.Ram(addresses));
 
         /// <summary>The next good frame.</summary>
         public FeedResult Next() {
@@ -96,7 +117,6 @@ public class DatalogFeedEcuTests(ITestOutputHelper output) {
         }
 
         public void Dispose() {
-            answers.Dispose();
             control.Dispose();
             link.Dispose();
             ecu.Dispose();
@@ -228,6 +248,89 @@ public class DatalogFeedEcuTests(ITestOutputHelper output) {
             File.Delete(path);
         }
     }
+
+    /// <summary>
+    /// Of the byte at 5FAE bits 0 and 1 are about the columns of the first set of maps and bits 2
+    /// and 3 about those of the second, which is in use here.
+    /// </summary>
+    [VirtualEcuFact(Ectune)]
+    public void TheSecondSetOfEctuneHasAConditionOfItsOwn() {
+        foreach (var (options, bySensor) in new[] { ((byte)0x01, true), ((byte)0x04, false) }) {
+            var path = Path.Combine(Path.GetTempPath(), $"hre_second_set_{options}_{Environment.ProcessId}.bin");
+            RomImage.Load(InWorkspace(Ectune)).With([(0x61A8, (byte)1), (0x5FAE, options)]).Save(path);
+            try {
+                var (defs, protocol) = Described(path);
+                using var bench = new Bench(path, defs, declared: protocol);
+                Assert.Null(bench.Reader.Problem);
+                bench.Engine("rpm=4100 map=95 tps=70 ect=88 speed=60 in_gear");
+                var reading = bench.Next().Reading!.Value;
+                // A frame in the blink of the flag is of the first set.
+                while (reading.Table == bench.Tables.Low) reading = bench.Next().Reading!.Value;
+                var ecu = bench.Kept(Kept.P72.Col);
+                output.WriteLine($"5FAE = {options:X2}: {reading.Place}, column {reading.Col:F2} (ECU {ecu:F2}) {reading.Problem}");
+                Assert.Same(bench.Tables.SecondLow, reading.Table);
+                if (bySensor) {
+                    Assert.InRange(reading.Col!.Value - ecu, -0.1, 0.1);
+                    Assert.Contains("which column", bench.Reader.ProblemOf(bench.Tables.Low), StringComparison.Ordinal);
+                } else {
+                    Assert.Equal(FramePlace.NotPossible, reading.Place);
+                    Assert.Contains("which column of Fuel Map 2 (Low Cam)", reading.Problem, StringComparison.Ordinal);
+                    // The reading of the sensor belongs to column 4.4 of these: the ECU is elsewhere.
+                    Assert.False(ecu is > 3.9 and < 4.9, $"the ECU is at {ecu:F2}");
+                }
+            } finally {
+                File.Delete(path);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The place against the ECU's own on programs of which no other test here runs one. Not all of
+    /// them have a datalog routine, so the two values it is worked out from come from the RAM.
+    /// </summary>
+    private void PlacesAreTheEcus(string rom, Kept kept, string pack, bool highRows = true) {
+        var path = InWorkspace(rom);
+        var image = RomImage.Load(path);
+        var found = DefinitionPacks.Identify(DefinitionPacks.LoadDirectory(Path.Combine(Workspace.RepositoryRoot, "packs")).Packs, image)[0].Pack;
+        Assert.Equal(pack, found.Id);
+        var tables = FuelTables.Of(found.Resolve(image).Defs)!;
+        var layout = new DatalogLayout([("rpm_period", 2), ("map", 1), ("tps", 1)]);
+        var reader = new FrameReader(layout, image, tables);
+        using var ecu = new VirtualEcu(path, oneWire: false, seconds: 30, control: true);
+        using var control = new Control(ecu);
+        control.Ask("rpm=3000 map=60 tps=20 ect=88 speed=60 in_gear");
+        Thread.Sleep(2500);
+        foreach (var settings in new[] { "rpm=3000 map=60 tps=20 ect=88 speed=60 in_gear", "rpm=4100 map=95 tps=70 ect=88 speed=60 in_gear" }) {
+            control.Ask(settings);
+            Thread.Sleep(1000);
+            var ram = control.Ram(string.Join(',', kept.Period, kept.Map, kept.Col, kept.LowRow, kept.HighRow));
+            byte[] frame = [.. ram[..3], 0];
+            var (col, low, high) = (Place(ram.AsSpan(3)), Place(ram.AsSpan(6)), Place(ram.AsSpan(9)));
+            var (onLow, onHigh) = (reader.PlaceIn(tables.Low, frame)!.Value, reader.PlaceIn(tables.High!, frame)!.Value);
+            output.WriteLine($"{settings}: column {onLow.Col:F2} (ECU {col:F2}), low-cam row {onLow.Row:F2} (ECU {low:F2}), high-cam row {onHigh.Row:F2} (ECU {high:F2})");
+            Assert.InRange(col, 1, 8);
+            Assert.InRange(onLow.Col - col, -0.1, 0.1);
+            Assert.InRange(onHigh.Col - col, -0.1, 0.1);
+            Assert.InRange(onLow.Row - low, -0.1, 0.1);
+            if (highRows) Assert.InRange(onHigh.Row - high, -0.1, 0.1);
+        }
+    }
+
+    [VirtualEcuFact(LaterFactory)]
+    public void ThePlacesOfTheLaterFactoryProgramAreTheEcus() => PlacesAreTheEcus(LaterFactory, Kept.P28, "obd1-p28");
+
+    /// <summary>The seven images of Uberdata are of engines without VTEC: the engine speeds of the high-cam rows are all zero in them.</summary>
+    [VirtualEcuFact(Uberdata)]
+    public void ThePlacesOfUberdataAreTheEcus() => PlacesAreTheEcus(Uberdata, Kept.P72, "uberdata-p72", highRows: false);
+
+    [VirtualEcuFact(Boost)]
+    public void ThePlacesOfTheBoostToolsAreTheEcus() => PlacesAreTheEcus(Boost, Kept.P30, "crome-p30-boost");
+
+    [VirtualEcuFact(Boost1)]
+    public void ThePlacesOfTheOlderBoostToolsAreTheEcus() => PlacesAreTheEcus(Boost1, Kept.P30, "crome-p30-boost1");
+
+    [VirtualEcuFact(BoostRev)]
+    public void ThePlacesOfTheBoostToolsWithRevToolsAreTheEcus() => PlacesAreTheEcus(BoostRev, Kept.P30, "crome-p30-boost-rev");
 
     /// <summary>The P28-230 project built with the stream routine, its frames timed by the ECU's clock.</summary>
     [StreamRomFact]

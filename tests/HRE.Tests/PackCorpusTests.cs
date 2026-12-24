@@ -62,6 +62,28 @@ public class PackCorpusTests {
     }
 
     /// <summary>
+    /// On every image a pack describes the fuel tables have a line from the pressure sensor to
+    /// their columns, so its condition holds, and the limits read from the ROM are those of the factory.
+    /// </summary>
+    [WorkspaceFact(Manifest, Editors)]
+    public void TheFuelTablesOfEveryImageSayWhichColumnAReadingBelongsTo() {
+        MapStep factory = new(2, -48, 0x0B, 0xA1), plain = new(1, 0), uberdata = new(1, -24, 0x0B);
+        var seen = 0;
+        foreach (var (path, pack, _, defs) in Described()) {
+            seen++;
+            var expected = pack.Id switch {
+                "obd1-p28" or "obd1-p30" or "obd1-p72" => factory,
+                "uberdata-p72" => uberdata,
+                _ => plain,
+            };
+            var fuel = defs.Where(d => d.Name.StartsWith("Fuel Map", StringComparison.Ordinal)).ToList();
+            Assert.Equal(pack.Id == "ectune-273" ? 4 : 2, fuel.Count);
+            Assert.All(fuel, d => Assert.True(d.ColAxis.FromMap == expected, $"{path}: {d.Name} has {d.ColAxis.FromMap}"));
+        }
+        Assert.Equal(136, seen);
+    }
+
+    /// <summary>
     /// The rev limits and the option switches of the two factory types are where the packs say on
     /// every image: each limit is a speed an engine can turn at, fuel comes back at or below the
     /// speed it was cut at, and every switch byte is 0 or FF.
