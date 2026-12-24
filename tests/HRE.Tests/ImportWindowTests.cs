@@ -355,6 +355,45 @@ public sealed class ImportWindowTests : IDisposable {
     });
 
     [Fact]
+    public void TheCommandUsedTwiceWhileTheProgramIsBuiltTellsWhatItFoundOnce() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context);
+        var told = new List<string>();
+        form.Announced += told.Add;
+        form.OpenFile(RomIn(folder));
+
+        gate.Hold();
+        form.MakeTuneFromRom();
+        form.MakeTuneFromRom();
+        told.Clear();
+        gate.Release();
+        PumpUntil(() => Buttons(form).Any(b => b.Command == PageCommand.StartTune));
+        for (var i = 0; i < 20; i++) {
+            DoEvents();
+            Thread.Sleep(10);
+        }
+        Assert.Equal(["2 of 3 tables and settings carry over. Nothing is made until you press Start the tune."], told);
+    });
+
+    [Fact]
+    public void AfterTheWindowClosesTheBuildOfTheProgramEndsAndItsFolderGoes() => AppShellTests.OnUiThread(() => {
+        var (folder, gate, context) = Setup();
+        using var form = Window(context);
+        _ = form.Handle;
+        form.OpenFile(RomIn(folder));
+
+        gate.Hold();
+        form.MakeTuneFromRom();
+        PumpUntil(() => gate.Started == 1);
+        form.Close();
+        // As the program does once its window has closed: no message is handled while it waits.
+        Assert.True(form.WhenTunesClosed().Wait(TimeSpan.FromSeconds(5)), "the build of the program did not end");
+        Assert.Equal(1, gate.Cancelled);
+        Assert.True(!Directory.Exists(context.BuildRoot) || Directory.GetDirectories(context.BuildRoot).Length == 0, "a build folder was left");
+        gate.Release();
+    });
+
+    [Fact]
     public void ARomOfAnotherKindTheProgramNamesIsReportedAsAnotherProgram() => AppShellTests.OnUiThread(() => {
         var (folder, _, context) = Setup();
         using var form = Window(context);

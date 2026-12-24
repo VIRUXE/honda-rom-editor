@@ -226,6 +226,15 @@ public sealed partial class MainForm : ThemedForm {
     /// <summary>The build of the program that the report of the open ROM waits for or was made with; null before the command was used.</summary>
     internal Task? ImportReady { get; private set; }
 
+    /// <summary>The ROM the report was last asked for; what a build of the program gave is told only while it is still open.</summary>
+    private RomSession? importFor;
+
+    /// <summary>The builds of the programs whose end is already waited for, each once however often the command is used meanwhile.</summary>
+    private readonly HashSet<Task> importWatched = [];
+
+    /// <summary>Stops the builds of the programs when the window closes.</summary>
+    private readonly CancellationTokenSource importCancel = new();
+
     /// <summary>
     /// Shows what of the open ROM carries over to a tune: adds the entry of the report to the list
     /// and selects it. Nothing is made and the ROM is not changed. Does nothing when no ROM is
@@ -234,9 +243,10 @@ public sealed partial class MainForm : ThemedForm {
     public void MakeTuneFromRom() {
         if (Session is not { } session || RomImports.Bar(session, tunes) is not null || RomImports.ProgramFor(session.Pack, tunes) is not { } romBase) return;
         if (!importTargets.TryGetValue(romBase.Id, out var target) || target.IsFaulted || target.IsCanceled) {
-            importTargets[romBase.Id] = target = RomImports.BuildProgramAsync(romBase, tunes, CancellationToken.None);
+            importTargets[romBase.Id] = target = RomImports.BuildProgramAsync(romBase, tunes, importCancel.Token);
         }
         ImportReady = target;
+        importFor = session;
 
         var node = tree.Nodes.Cast<TreeNode>().FirstOrDefault(n => n.Tag is ListPage.Import);
         if (node is null) {
@@ -253,17 +263,35 @@ public sealed partial class MainForm : ThemedForm {
         }
         if (!page.FocusFirst()) tree.Select();
         Announce($"Looking at what carries over. Building the {romBase.Manifest.Name} program to compare with.");
+        if (!importWatched.Add(target)) return;
         // The build ends on another thread; what it gave is shown on the window's own.
         var context = SynchronizationContext.Current;
-        void Ready() {
-            if (IsDisposed || !ReferenceEquals(Session, session)) return;
-            if (tree.SelectedNode?.Tag is ListPage.Import) ShowPage();
-            TellImport(session, romBase, target);
-        }
         target.ContinueWith(_ => {
-            if (context is not null) context.Post(_ => Ready(), null);
-            else if (IsHandleCreated && !IsDisposed) BeginInvoke(Ready);
+            if (context is not null) context.Post(_ => ImportBuilt(target), null);
+            else if (IsHandleCreated && !IsDisposed) BeginInvoke(() => ImportBuilt(target));
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    /// <summary>A build of a program ended: when it is the one the report of the open ROM waits for, the report is shown and told.</summary>
+    private void ImportBuilt(Task<ImportTarget> target) {
+        importWatched.Remove(target);
+        if (IsDisposed || Session is not { } session || !ReferenceEquals(session, importFor) || !ReferenceEquals(ImportReady, target)) return;
+        if (RomImports.ProgramFor(session.Pack, tunes) is not { } romBase) return;
+        if (tree.SelectedNode?.Tag is ListPage.Import) ShowPage();
+        TellImport(session, romBase, target);
+    }
+
+    /// <summary>
+    /// Stops the builds of the programs still running, and lets the program wait for them as it
+    /// waits for the tunes let go of, so that their build folders go before it ends.
+    /// </summary>
+    private void StopImportBuilds() {
+        if (importCancel.IsCancellationRequested) return;
+        importCancel.Cancel();
+        foreach (var target in importTargets.Values.Where(t => !t.IsCompleted)) {
+            // Waited for, never thrown: a build that was stopped, or did not build, has still ended.
+            closing.Add(target.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default));
+        }
     }
 
     /// <summary>Puts the keyboard on the first button of the report, when the report is on screen, and tells a screen reader what it found.</summary>
@@ -547,6 +575,7 @@ public sealed partial class MainForm : ThemedForm {
         }
         // While the window still has its handle: the build stops, and nothing of it comes back to a window that is gone.
         DropTune();
+        StopImportBuilds();
         var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
         settings.Window = new WindowPlace(bounds.X, bounds.Y, bounds.Width, bounds.Height, WindowState == FormWindowState.Maximized);
         if (!split.Panel1Collapsed) settings.ListWidth = (int)(split.SplitterDistance * 96 / DeviceDpi / settings.TextZoom);
@@ -556,6 +585,8 @@ public sealed partial class MainForm : ThemedForm {
         if (disposing) {
             // A window disposed without being closed still stops the build first.
             DropTune();
+            StopImportBuilds();
+            importCancel.Dispose();
             components?.Dispose();
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             bodyFont?.Dispose();
@@ -1077,7 +1108,8 @@ public sealed partial class MainForm : ThemedForm {
     }
 
     /// <summary>
-    /// Completes when every tune the window let go of is closed: its build stopped and returned, its
+    /// Completes when every tune the window let go of is closed, and every build of a program to
+    /// compare a ROM with that the closing stopped has ended: its build stopped and returned, its
     /// build folder gone. The program waits a moment for it once the window has closed, so that the
     /// end of the process does not cut that short.
     /// </summary>
