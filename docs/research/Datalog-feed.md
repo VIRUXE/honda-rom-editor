@@ -44,6 +44,8 @@ A frame has the reading of the manifold pressure sensor, the upper eight bits of
 | `crome-gold` | The reading | The byte at `796A` is 0. With another the load comes from the throttle as well |
 | `ectune-273` | The reading | Bits 0 and 1 of the byte at `5FAE` are clear for the first set of maps, bits 2 and 3 for the second. With others the columns are of something else |
 
+Where the condition does not hold, the frames of that table have no place, `NotPossible`, and `FrameReading.Problem` says that the definitions do not tell the column. It is asked for each table by itself: an eCtune ROM can have one set of maps whose columns go by the sensor and one whose do not.
+
 All 139 images of the corpus that one of these packs describes have a `from_map` that holds.
 
 **Seen on the emulator.** On twelve images, one or two for each pack and the eCtune ROM with either set of maps, the engine was held at six steady points between 850 and 6200 rpm and 35 and 130 kPa. The place worked out from the reading and the engine speed was compared with the one the firmware had worked out and kept in its RAM:

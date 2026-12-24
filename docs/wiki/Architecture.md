@@ -72,7 +72,7 @@ The drivers share one interface, `IDatalogDriver`: the layout of a frame, `Conne
 | `DatalogFeed` | Owns the driver, the pipeline and an accumulator for each fuel table. Each call of `Read` asks for one frame and returns what became of it; it counts the outcomes |
 
 - **The feed has no thread and no timer.** Its `Read` waits as long as the driver's does. Whoever calls it from a thread reads its counts and cells from the same thread.
-- **What is known of the ROM comes from its definitions.** Which column belongs to a reading of the pressure sensor is `from_map` in the pack (see [[Definition packs]]). `FrameReader.Problem` says in words why no frame of a ROM can be placed, and `FrameReader.TellsTable` whether its frames tell the cam.
+- **What is known of the ROM comes from its definitions.** Which column belongs to a reading of the pressure sensor is `from_map` in the pack (see [[Definition packs]]). Where no frame can be placed in a table, `FrameReader.ProblemOf` says why in words, and so does each frame that is of that table (`FrameReading.Problem`). `FrameReader.Problem` is the reason when it is so for every fuel table of the ROM; without one, the table in use can still be one that cannot be placed. `FrameReader.TellsTable` says whether the frames tell the cam.
 - **Two things only the user can say**: what the voltage at the oxygen sensor input means in lambda (`FrameReader.Lambda`), and which table is in use where the frames do not tell (`FrameReader.WhenNotTold`). Without the first no reading is counted.
 - **The PC's clock is given to the feed** as a `TimeProvider`, so a test moves it by hand.
 

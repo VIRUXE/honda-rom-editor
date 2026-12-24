@@ -227,20 +227,45 @@ public class FrameReaderTests {
         void Expect(string why, DatalogLayout layout, FuelTables? tables) {
             var reader = new FrameReader(layout, SmallRom.Image, tables);
             Assert.Contains(why, reader.Problem, StringComparison.Ordinal);
-            Assert.Equal(FramePlace.NotPossible, reader.Read(new byte[layout.Length]).Place);
+            var reading = reader.Read(new byte[layout.Length]);
+            Assert.Equal((FramePlace.NotPossible, reader.Problem), (reading.Place, reading.Problem));
+            Assert.All(tables?.All ?? [], t => Assert.Equal(reader.Problem, reader.ProblemOf(t)));
         }
         Expect("no fuel map", Stream, null);
         Expect("engine speed", new([("map", 1), ("tps", 1)]), OneCam);
         Expect("manifold pressure", new([("rpm_period", 2), ("tps", 1)]), OneCam);
         Expect("throttle", new([("rpm_period", 2), ("map", 1)]), OneCam);
         Expect("column", Stream, new FuelTables(SmallRom.Low with { ColAxis = SmallRom.Low.ColAxis with { FromMap = null } }));
-        Assert.Null(new FrameReader(Stream, SmallRom.Image, TwoCams).Problem);
-        // Of two sets, one may be read from the sensor and the other not.
-        var half = new FuelTables(SmallRom.Low, SmallRom.High, SmallRom.SecondLow with { ColAxis = SmallRom.SecondLow.ColAxis with { FromMap = null } }, SmallRom.SecondHigh);
-        var mixed = new FrameReader(EctuneDriver.FullFrame, SmallRom.Image, half);
-        Assert.Null(mixed.Problem);
-        Assert.Equal(FramePlace.NotPossible, mixed.Read(Frame(EctuneDriver.FullFrame, ("ram_409", 0x20))).Place);
-        Assert.Equal(FramePlace.InTable, mixed.Read(Frame(EctuneDriver.FullFrame)).Place);
+        // A table whose cells or whose rows lie behind the end of the ROM.
+        Expect("outside the ROM", Stream, new FuelTables(SmallRom.Low with { Offset = 0x3F8 }));
+        Expect("outside the ROM", Stream, new FuelTables(SmallRom.Low with { RowAxis = Axis.At("RPM", 0x3FE, null, AxisEncoding.LogBytes) }));
+        var fine = new FrameReader(Stream, SmallRom.Image, TwoCams);
+        Assert.Equal((null, null, null), (fine.Problem, fine.ProblemOf(SmallRom.Low), fine.ProblemOf(SmallRom.High)));
+        Assert.Throws<ArgumentException>(() => fine.ProblemOf(SmallRom.SecondLow));
+    }
+
+    [Fact]
+    public void WhereOnlySomeTablesCanBePlacedEachSaysItsReason() {
+        // An eCtune ROM whose first set goes by something else than the sensor, and whose second high-cam map is not there.
+        static ParamDef Other(ParamDef table) => table with { ColAxis = table.ColAxis with { FromMap = null } };
+        var tables = new FuelTables(Other(SmallRom.Low), Other(SmallRom.High), SmallRom.SecondLow, SmallRom.SecondHigh with { Offset = 0x3F8 });
+        var reader = new FrameReader(EctuneDriver.FullFrame, SmallRom.Image, tables);
+        // There is a table that can be placed, so it is not the ROM as a whole that cannot.
+        Assert.Null(reader.Problem);
+        Assert.Contains("which column of Fuel Map (Low Cam)", reader.ProblemOf(tables.Low), StringComparison.Ordinal);
+        Assert.Null(reader.ProblemOf(tables.SecondLow!));
+
+        FrameReading Read(params (string, int)[] more) => reader.Read(Frame(EctuneDriver.FullFrame, more));
+        var first = Read();
+        Assert.Equal((FramePlace.NotPossible, tables.Low, reader.ProblemOf(tables.Low), null), (first.Place, first.Table, first.Problem, first.Col));
+        Assert.Contains("which column of Fuel Map (High Cam)", Read(("ram_3B1", 0x08)).Problem, StringComparison.Ordinal);
+        var second = Read(("ram_409", 0x20));
+        Assert.Equal((FramePlace.InTable, null), (second.Place, second.Problem));
+        var outside = Read(("ram_409", 0x20), ("ram_3B1", 0x08));
+        Assert.Equal(FramePlace.NotPossible, outside.Place);
+        Assert.Contains("Fuel Map 2 (High Cam) lies outside the ROM", outside.Problem, StringComparison.Ordinal);
+        // A reading the ECU does not take is no fault of the ROM's.
+        Assert.Equal((FramePlace.PressureNotTaken, null), (Read(("ram_409", 0x20), ("map", 0xFF)).Place, Read(("ram_409", 0x20), ("map", 0xFF)).Problem));
     }
 
     [Fact]

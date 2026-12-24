@@ -14,13 +14,16 @@ public enum FramePlace {
     /// <summary>The ECU does not take this reading of the pressure sensor and goes on with the column it had, which the frame does not tell.</summary>
     PressureNotTaken,
 
-    /// <summary>No frame of this ROM can be placed in this table: <see cref="FrameReader.Problem"/>, or the definitions do not say how the ECU gets the column.</summary>
+    /// <summary>No frame of this ROM can be placed in this table; <see cref="FrameReading.Problem"/> says why.</summary>
     NotPossible,
 }
 
 /// <summary>What a frame says of the engine, in the units a person reads. What it does not tell is null.</summary>
 public readonly record struct FrameReading {
     public required FramePlace Place { get; init; }
+
+    /// <summary>Why no frame can be placed in the table in use, in words for the user; null unless <see cref="Place"/> is <see cref="FramePlace.NotPossible"/>.</summary>
+    public required string? Problem { get; init; }
 
     /// <summary>The fuel table in use.</summary>
     public required ParamDef? Table { get; init; }
@@ -99,6 +102,9 @@ public sealed class FrameReader {
     private readonly (string Id, int Bit, string Other)? camFlag;
     private readonly ParamDef? whenNotTold;
 
+    /// <summary>The tables, and why no frame can be placed in each; null for one it can be.</summary>
+    private readonly List<(ParamDef Table, string? Problem)> problems = [];
+
     /// <summary>
     /// A reader of frames of <paramref name="layout"/> from an ECU that runs <paramref name="image"/>,
     /// whose fuel tables are <paramref name="tables"/>. Without tables the sensors are read all the same.
@@ -112,20 +118,41 @@ public sealed class FrameReader {
         }
         if (camFlag is null && layout.Has(ValvePort) && image.Bytes.IndexOf(BothOn) >= 0 && image.Bytes.IndexOf(BothOff) >= 0) camFlag = (ValvePort, 0, "ram_114");
         TellsTable = tables is not null && (tables.High is null || camFlag is not null) && (tables.SecondLow is null || layout.Has(SetFlag));
-        Problem = !layout.Has("rpm_period") ? "the ROM does not log the engine speed"
+        var ofAll = !layout.Has("rpm_period") ? "the ROM does not log the engine speed"
             : !layout.Has("map") ? "the ROM does not log the manifold pressure"
             : !layout.Has("tps") ? "the ROM does not log the throttle"
             : tables is null ? "the definitions of this ROM have no fuel map"
-            : tables.All.All(t => t.ColAxis.FromMap is null) ? "the definitions do not say which column of the fuel map this ROM takes for a manifold pressure"
             : null;
+        foreach (var table in tables?.All ?? []) {
+            problems.Add((table, ofAll
+                ?? (!ParamAccess.Contains(image, table) ? $"{table.Name} lies outside the ROM"
+                : table.ColAxis.FromMap is null ? $"the definitions do not say which column of {table.Name} this ROM takes for a manifold pressure"
+                : null)));
+        }
+        Problem = ofAll ?? (problems.All(p => p.Problem is not null) ? problems[0].Problem : null);
     }
 
     public DatalogLayout Layout { get; }
 
     public FuelTables? Tables { get; }
 
-    /// <summary>Why no frame of this ROM can be placed in a fuel table, in words for the user; null when they can.</summary>
+    /// <summary>
+    /// Why no frame of this ROM can be placed in any of its fuel tables, in words for the user;
+    /// null when there is one it can be. That one need not be the one in use: see <see cref="ProblemOf"/>.
+    /// </summary>
     public string? Problem { get; }
+
+    /// <summary>
+    /// Why no frame can be placed in <paramref name="table"/>, in words for the user; null when
+    /// they can. An eCtune ROM can have a set of maps whose columns do not go by the pressure
+    /// sensor, and another whose do.
+    /// </summary>
+    public string? ProblemOf(ParamDef table) {
+        foreach (var (of, problem) in problems) {
+            if (of == table) return problem;
+        }
+        throw new ArgumentException("the table is not one of this ROM's", nameof(table));
+    }
 
     /// <summary>Whether the frames say which of the fuel tables is in use. Where they do not, nothing is placed unless <see cref="WhenNotTold"/> says one.</summary>
     public bool TellsTable { get; }
@@ -147,13 +174,14 @@ public sealed class FrameReader {
     /// <summary>What <paramref name="frame"/> says.</summary>
     public FrameReading Read(ReadOnlySpan<byte> frame) {
         var table = Problem is null ? InUse(frame) ?? WhenNotTold : null;
-        var place = table is null ? null : PlaceIn(table, frame);
+        var problem = table is null ? Problem : ProblemOf(table);
+        var place = table is null || problem is not null ? null : PlaceIn(table, frame);
         return new FrameReading {
-            Place = Problem is not null ? FramePlace.NotPossible
+            Place = problem is not null ? FramePlace.NotPossible
                 : table is null ? FramePlace.TableNotKnown
-                : table.ColAxis.FromMap is null ? FramePlace.NotPossible
                 : place is null ? FramePlace.PressureNotTaken
                 : FramePlace.InTable,
+            Problem = problem,
             Table = table,
             Row = place?.Row,
             Col = place?.Col,
