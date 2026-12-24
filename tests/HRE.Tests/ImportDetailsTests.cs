@@ -249,8 +249,8 @@ public sealed partial class ImportDetailsTests : IDisposable {
         var page = Details.Import(report, context.Ecus);
         var notice = Notices(page)[0];
         Assert.Equal((Severity.Warning, "Nothing in this ROM carries over"), (notice.Severity, notice.Heading));
-        Assert.Equal("Each table and setting is listed below with the reason. To start from the program as it comes, use File > New tune.", notice.Body);
-        Assert.Equal([new PageAction("Back to the ROM", PageCommand.BackToRom)], Buttons(page.Blocks));
+        Assert.Equal("Each table and setting is listed below with the reason. To start from the program as it comes, start a new tune.", notice.Body);
+        Assert.Equal([new PageAction("Start a new tune", PageCommand.NewTune), new PageAction("Back to the ROM", PageCommand.BackToRom)], Buttons(page.Blocks));
         Assert.DoesNotContain("Carried over", Headings(page));
         Assert.Equal([
             new DetailRow("Fuel Map (Low Cam)", "It has 1 row by 6 columns in this ROM and 2 by 3 in the program. A table is not stretched to another size: its numbers would no longer be the ones in the ROM."),
@@ -343,8 +343,9 @@ public sealed partial class ImportDetailsTests : IDisposable {
         var failed = Details.ImportFailed(session, romBase, new ImportBuildException("the program minibase did not build", result));
         var notice = Assert.Single(Notices(failed));
         Assert.Equal((Severity.Problem, "The minibase program could not be built"), (notice.Severity, notice.Heading));
-        Assert.Equal("So this ROM could not be compared with it, and no tune was made. The ROM was not changed. Choose the command again to try once more; if it happens again, please report it with the technical details.", notice.Body);
-        Assert.Equal(["Report a problem", "Back to the ROM"], Buttons(failed.Blocks).Select(b => b.Label));
+        Assert.Equal("So this ROM could not be compared with it, and no tune was made. The ROM was not changed. Try again to build it once more; if it happens again, please report it with the technical details.", notice.Body);
+        Assert.Equal(["Try again", "Report a problem", "Back to the ROM"], Buttons(failed.Blocks).Select(b => b.Label));
+        Assert.Equal(PageCommand.MakeTune, Buttons(failed.Blocks)[0].Command);
         var went = Section(failed, "What went wrong");
         Assert.True(went.Technical);
         Assert.Equal(2, went.Rows.Count);

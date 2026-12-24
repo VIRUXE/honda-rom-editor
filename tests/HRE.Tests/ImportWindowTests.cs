@@ -342,14 +342,15 @@ public sealed class ImportWindowTests : IDisposable {
         form.MakeTuneFromRom();
         PumpUntil(() => FirstNotice(form).Severity == Severity.Problem);
         Assert.Equal("The minibase program could not be built", FirstNotice(form).Heading);
-        Assert.Equal(["Report a problem", "Back to the ROM"], Buttons(form).Select(b => b.Label));
+        Assert.Equal(["Try again", "Report a problem", "Back to the ROM"], Buttons(form).Select(b => b.Label));
         Assert.Equal([new DetailRow("", "main.asm(3): unknown instruction")], Section(form, "What went wrong").Rows);
         Assert.False(form.StartImportedTune());
         Assert.NotNull(form.Session);
 
-        // The command again builds the program again.
+        // Try again builds the program again.
         works = true;
-        Reported(form);
+        form.RunPageAction(Buttons(form)[0]);
+        PumpUntil(() => Buttons(form).Any(b => b.Command == PageCommand.StartTune));
         Assert.Equal("2 of 3 tables and settings carry over", FirstNotice(form).Heading);
     });
 

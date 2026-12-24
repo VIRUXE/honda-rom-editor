@@ -79,8 +79,8 @@ public static partial class Details {
         if (said.Count == 0) said.Add((failure.InnerException ?? failure).Message);
         return new DetailPage(ImportTitle(session.FileName), ImportSubtitle(romBase), [
             new PageBlock.Notice(Severity.Problem, ImportFailedTold(romBase),
-                "So this ROM could not be compared with it, and no tune was made. The ROM was not changed. Choose the command again to try once more; if it happens again, please report it with the technical details."),
-            new PageBlock.Actions([new("Report a problem", PageCommand.OpenLink, ReportUrl), BackToRom()]),
+                "So this ROM could not be compared with it, and no tune was made. The ROM was not changed. Try again to build it once more; if it happens again, please report it with the technical details."),
+            new PageBlock.Actions([new("Try again", PageCommand.MakeTune), new("Report a problem", PageCommand.OpenLink, ReportUrl), BackToRom()]),
             new PageBlock.Section("What went wrong", [.. said.Select(line => new DetailRow("", line))], Technical: true),
         ]);
     }
@@ -95,7 +95,7 @@ public static partial class Details {
 
         if (carried == 0) {
             blocks.Add(new PageBlock.Notice(Severity.Warning, "Nothing in this ROM carries over",
-                "Each table and setting is listed below with the reason. To start from the program as it comes, use File > New tune."));
+                "Each table and setting is listed below with the reason. To start from the program as it comes, start a new tune."));
         } else {
             var rest = known - carried;
             blocks.Add(new PageBlock.Notice(refused.Count > 0 ? Severity.Warning : Severity.Info, ImportCount(report),
@@ -130,7 +130,7 @@ public static partial class Details {
                 break;
         }
 
-        blocks.Add(new PageBlock.Actions(carried == 0 ? [BackToRom()] : [new("Start the tune", PageCommand.StartTune, Primary: true), BackToRom()]));
+        blocks.Add(new PageBlock.Actions(carried == 0 ? [new("Start a new tune", PageCommand.NewTune), BackToRom()] : [new("Start the tune", PageCommand.StartTune, Primary: true), BackToRom()]));
 
         if (carried > 0) blocks.Add(new PageBlock.Section("Carried over", [.. plan.Items.Where(i => i.Carried).Select(i => new DetailRow(i.Name, CarriedWords(i)))]));
         if (refused.Count > 0) blocks.Add(new PageBlock.Section("Not carried over", [.. refused.Select(i => new DetailRow(i.Name, RefusalWords(i.Refusal!)))]));

@@ -239,12 +239,13 @@ description says the same.
 
 **The report.** The command changes nothing. It adds an entry to the list, "Tune from this
 ROM", and shows its page. While the program is being built for the comparison (about a second,
-once per run of the editor) the page says so. Then, top to bottom:
+once per run of the editor) the page says so. When the program could not be built, the page
+says so, with **Try again**, which builds it again. Then, top to bottom:
 
 1. A notice with the count: how many of the ROM's tables and settings carry over.
 2. The check on the whole, or the notice that the ROM runs another program.
 3. The buttons **Start the tune** (the main button, with the keyboard on it) and **Back to the
-   ROM**. Start the tune is not offered when nothing carries over.
+   ROM**. When nothing carries over, **Start a new tune** takes the place of Start the tune.
 4. **Carried over**: each table, with how many of its values and steps differ from the
    program's, or "The same as in the program".
 5. **Not carried over**: each table, with its reason in a sentence.
