@@ -587,8 +587,32 @@ public sealed class TuneWindowTests : IDisposable {
         Assert.Equal("mytune.hre (changes not saved) - Honda ROM Editor", form.Text);
     });
 
+    [OtherPathFact(OtherPath.Junction)]
+    public void TheOpenTuneReachedThroughAJunctionIsTheOpenTune() => AppShellTests.OnUiThread(() => {
+        var (folder, _, context) = Setup();
+        var tunes = Path.Combine(folder, "tunes");
+        Directory.CreateDirectory(tunes);
+        var path = FakeTuneBuilds.WriteTune(tunes, "mytune.hre", Plain);
+        var other = FileIdentityTests.Make(OtherPath.Junction, path)!;
+        try {
+            using var form = Window(context, new AppSettings { LastEcu = "a" });
+            form.AskAboutChanges = _ => ChangesAnswer.Save;
+            form.OpenFile(path);
+            Built(form);
+            Assert.True(form.CurrentTune!.Shown!.Document!.Apply("Change", [(FakeTuneBuilds.TblFuel, 0x77)]));
+
+            // The same file by another path: saved before it is read, so the tune read again has the change.
+            form.OpenFile(other);
+            Built(form);
+            Assert.Equal(0x77, form.CurrentTune!.Shown!.Document!.Image[FakeTuneBuilds.TblFuel]);
+            Assert.False(form.CurrentTune.IsDirty);
+        } finally {
+            FileIdentityTests.DeleteJunction(tunes);
+        }
+    });
+
     [Fact]
-    public void TheKeyboardOnAChoiceStaysInItsOwnOptionWhenABuildEnds() => AppShellTests.OnUiThread(() => {
+    public void TheKeyboardOnAChoiceStaysInItsOwnOptionWhenABuildEnds()=> AppShellTests.OnUiThread(() => {
         var folder = NewFolder();
         var twin = FakeTuneBuilds.MiniBaseWithTwinOptions(folder);
         var context = new TuneContext([twin], FakeTuneBuilds.Ecus, Path.Combine(folder, "builds")) { Build = FakeTuneBuilds.Build(null) };

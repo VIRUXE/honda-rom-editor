@@ -872,15 +872,8 @@ public sealed partial class MainForm : ThemedForm {
         };
     }
 
-    /// <summary>Whether the file is that of the open ROM or tune: the same full path, capitals aside.</summary>
-    private bool IsOpenFile(string path) {
-        if (SaveTarget is not { } open) return false;
-        try {
-            return string.Equals(Path.GetFullPath(path), Path.GetFullPath(open), StringComparison.OrdinalIgnoreCase);
-        } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) {
-            return false;
-        }
-    }
+    /// <summary>Whether the file is that of the open ROM or tune, by whatever path it is reached.</summary>
+    private bool IsOpenFile(string path) => SaveTarget is { } open && FileIdentity.SameFile(path, open);
 
     private ChangesAnswer AskInDialog(string fileName) {
         using var ask = new ChangesForm(fileName, barFont ?? Font);
