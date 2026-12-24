@@ -42,8 +42,22 @@ The place in the table at `time of the reading - delay` is worked out in a strai
 There is no pairing, and the reading is refused as `NoOperatingPoint`, when:
 
 - **the history does not reach back that far**: the first readings of a log. Two seconds are kept; a longer delay finds nothing.
-- **frames were lost on the way.** Two samples more than 0.25 s apart are not joined: the history starts again at the second. The slowest HRE stream sends a frame every 0.1 s, so there one lost frame is bridged and two in a row are not. A logger slower than four frames a second pairs nothing, and the count says so.
-- **the clock started again**: a time that is not later than the last one starts the history again.
+- **the engine stands still**, as said above.
+- **too many frames were lost on the way.** A hole of up to 0.25 s between two samples is bridged with the straight line; across a longer one nothing is paired, and the places start again at the sample after it. The slowest HRE stream sends a frame every 0.1 s, so there one lost frame, a hole of 0.197 to 0.205 s, is bridged and two in a row are not. A logger slower than four frames a second pairs nothing, and the count says so.
+- **the caller said that the places before do not belong with those after**: `ForgetPlaces()`, below.
+- **the clock started again**: a time that goes backwards, or `RestartClock()`.
+
+### What is forgotten when
+
+| What happened | Places | Last fuel cut, throttle |
+|---|---|---|
+| A hole of more than 0.25 s | Forgotten | Kept |
+| `ForgetPlaces()`: the engine is in another table now, or it is not known how much time went by | Forgotten | Kept |
+| A time that goes backwards, or `RestartClock()`: the clock started from zero | Forgotten | Forgotten |
+
+- **Why the cut and the throttle are kept.** The air of a fuel cut goes down the pipe whatever becomes of the frames, and a change of cams does not stop it. Were they forgotten there, the readings of a cut would be counted as soon as the places reached one delay back. With a delay of 0.2 s, the default half second after a cut, and a cut that ended at 1.00 s, a change of cams at 1.08 s would let the reading of 1.28 s in, where 1.72 s is the first one to be trusted.
+- **Why a clock that started again forgets them.** Its times cannot be compared with those before: the cut may have been a second ago or an hour.
+- **From the low-cam table to the high-cam one**, and back, `ForgetPlaces()` is to be called before the first sample of the other table: a place in the one and a place in the other cannot be interpolated between. The pipeline does not know of cams.
 
 ### Which clock
 
@@ -52,12 +66,15 @@ There is no pairing, and the reading is refused as `NoOperatingPoint`, when:
 | HRE stream | The ECU's clock, `HreStreamDriver.EcuTime`: when the values were copied, whatever the USB adapter did afterwards |
 | eCtune, CROME QD2 and QD3 | The PC's clock when the frame came. None of the three sends a time, so it is late by the time on the line and in the adapter, and unevenly so |
 
+What the pipeline needs of a clock:
+
+- **It never goes back.** A time earlier than the last one is taken for a clock that started again. So the PC's clock is to be one that only counts on (`Stopwatch` in .NET), not the time of day, which Windows sets right now and then.
+- **It may be coarse.** Several frames can have the same time: the last of them says where the engine was, and the fuel cut and the throttle of each count. A place is then off by what the engine moved in one step of the clock at most. With 83 frames a second and a clock that moves on every 15.6 ms, about one frame in four has the time of the one before, and every reading is paired from the first 0.2 s on, for a delay of that length.
+
 Two things follow from how the ECU's clock works ([the HRE stream routine](HRE-stream.md)):
 
-- It starts from zero when the ECU is found again. The new time can by chance be a little later than the last one, so whoever feeds the pipeline calls `Break()` after the driver has connected again.
-- It comes round every 0.21 s, so a hole longer than that looks shorter than it was, and can look short enough to be bridged. Where the PC's clock says that more than 0.2 s went by between two frames, `Break()` is to be called too.
-
-`Break()` also belongs where the engine goes from the low-cam table to the high-cam one: a place in the one and a place in the other cannot be interpolated between. The pipeline does not know of cams.
+- It starts from zero when the ECU is found again. The new time can by chance be a little later than the last one, so whoever feeds the pipeline calls `RestartClock()` after the driver has connected again.
+- It comes round every 0.21 s, so a hole longer than that looks shorter than it was by one round or more, and can look short enough to be bridged. The PC's clock tells: where it says that a hole was longer than the ECU's clock says by more than 0.1 s, half a round, `ForgetPlaces()` is to be called. The one lost frame of the slowest stream is within a round, so both clocks agree on it but for the unevenness of the adapter, and it is bridged. A hole of 0.21 to 0.25 s, which would be bridged with a clock that counts on, is not bridged on the HRE stream. The ECU's time runs behind after such a hole, so a fuel cut before it is held against the readings a little longer than asked for, never shorter.
 
 ## The filters
 
@@ -65,6 +82,7 @@ A sample is held against them in this order, and the first that refuses it gives
 
 | Reason | Refused when | Setting | Default |
 |---|---|---|---|
+| `NoReading` | The frame has no lambda, or one that is infinite or not a number | Cannot be off | |
 | `ColdEngine` | The coolant is below a temperature | `MinCoolant` | 70 deg C |
 | `NoOperatingPoint` | See above | Cannot be off | |
 | `FuelCut` | Fuel was cut anywhere from some time before the mixture was made up to the reading | `AfterFuelCut` | 0.5 s |
@@ -73,10 +91,12 @@ A sample is held against them in this order, and the first that refuses it gives
 
 A setting of null switches a filter off; for `Loop` it is `Off`.
 
+- **No reading.** Such a frame is remembered like any other: the place it gives, its throttle and its fuel cut count for the readings after it. A sensor may well give nothing during a cut, and the cut has to be known all the same. A lambda of zero or below is not a missing reading but a fault in how it was worked out, and throws.
 - **Coolant.** A cold engine is given more fuel on purpose, by corrections that are not in the fuel map. 70 deg C is a judgement: below the 88 the emulator's warm engine stands at, by a margin.
 - **Throttle, over the whole stretch.** A throttle opened between the mixture and its reading changes the fuel, the air and the delay on the way. When the reading comes the throttle may be steady again, so looking at the throttle of the reading's own frame would let it pass.
-- **Throttle, over a tenth of a second.** The rate is not taken between neighbouring frames. One count of the stored throttle is half a percent (45 counts at 10 %, 230 at 100 %), and frames can come 7 ms apart: a reading that flickers by one count would look like 70 % a second. So each sample is compared with all those of the last 0.1 s, and with the one before when frames are farther apart; one count is then 5 % a second. A short stab that ends where it began is seen too. The default of 20 % a second is two percent within that tenth of a second, about four counts.
-- **After a fuel cut.** The sensor reads air during a cut, and the exhaust of the last cut stroke arrives one delay after the fuel is back. `AfterFuelCut` comes on top of the delay: half a second for the walls of the intake to be wet again and the sensor to come back from its end stop. Zero leaves out only what was made while the fuel was cut.
+- **Throttle, over a tenth of a second.** The rate is not taken between neighbouring frames. One count of the stored throttle is half a percent (45 counts at 10 %, 230 at 100 %), and frames can come 7 ms apart: a reading that flickers by one count would look like 70 % a second. So each sample is compared with all those of the last 0.1 s, the change divided by the whole 0.1 s, which makes one count 5 % a second at most. It is also compared with the last sample before those, the change divided by the time between the two: with the first comparison alone a steady push would be read too low at every spacing of the frames that does not go into 0.1 s a whole number of times, by almost half at 52.4 ms. A short stab that ends where it began is seen too. The default of 20 % a second is two percent within that tenth of a second, about four counts.
+- **After a fuel cut.** The sensor reads air during a cut, and the exhaust of the last cut stroke arrives one delay after the fuel is back. `AfterFuelCut` comes on top of the delay: half a second for the walls of the intake to be wet again and the sensor to come back from its end stop. Zero leaves out what is read from the first frame of the cut until one delay after its last.
+- **Before a fuel cut.** What is read in the first moments of a cut was made just before it, with the fuel on, and could be counted if the delay were exactly right. It is refused, whatever `AfterFuelCut` is. Where the real delay is shorter than the one set, that reading is already of air, and air is so far from any mixture that a few such readings outweigh many good ones on a cell. The delay is a judgement until it is measured, and what is lost is one delay's worth of readings for each cut. That is reasoning; it was not tried on a log.
 - **Not known.** Where a frame does not say whether fuel was cut, or how warm the engine is, nothing is refused for it: a filter acts on what it knows, and refusing all would make the protocol useless for tuning. `ClosedOnly` and `OpenOnly` are the other way round: whoever asks for one of them gets only readings known to be so, and `LoopNotKnown` tells them that the ROM does not say.
 
 ### Closed loop
@@ -87,7 +107,7 @@ In closed loop the ECU changes the fuel until the oxygen sensor reads around lam
 - **With a narrowband sensor**, the reading says something only close to lambda 1; elsewhere it says rich or lean and no more. Closed loop is where it is close to 1, so `ClosedOnly` keeps the readings that mean a number. That number is again what the ECU made of the cell, and not the cell's own error.
 - **The default is `Off`** because no protocol says today which of the two it is (below), and any other choice would refuse every reading.
 
-On the emulator the correction is large. With the P28-230 image held at 3000 rpm, 45 kPa and 15 % throttle, only the oxygen sensor's voltage was changed. At 0.1 V the logged injector time stood at 1170 counts; after three seconds at 0.9 V it was down to 855, a quarter less, with the engine at the same place in the table.
+On the emulator the correction is large. With the P28-230 image held at 3000 rpm, 45 kPa and 15 % throttle, only the oxygen sensor's voltage was changed. At 0.1 V the logged injector time stood at 1170 counts; after three seconds at 0.9 V it was down to 855, a quarter less, with the engine at the same place in the table. It was still falling when the drive ended, so 855 is not a settled value: the correction goes at least that far.
 
 ## What the frames say
 
@@ -105,7 +125,7 @@ From the lists of values on the pages of the three protocols ([HRE stream](HRE-s
 
 ### Fuel cut from the injector time
 
-No frame has a value known to be a fuel cut flag. The injector time does it, but not in every ROM. `tools/research/fuel_cut.py` records a drive on the emulator with the throttle closed at 4000 rpm and a pull past the rev limiter, and compares the time the injectors really stood still with the value a logger would get:
+No frame has a value known to be a fuel cut flag. The injector time does it, but not in every ROM. `tools/research/fuel_cut.py` records a drive on the emulator with the throttle closed at 4000 rpm and a pull past the rev limiter, and compares the time the injectors stood still with the value a logger would get:
 
 | Image | Value | Throttle closed: still, of it at zero | Rev limiter: still, of it at zero |
 |---|---|---|---|
@@ -116,6 +136,7 @@ No frame has a value known to be a fuel cut flag. The injector time does it, but
 | `eCt-273-v0.0.65.bin` (eCtune) | `19E` | 3.98 s, 3.98 s | 0.98 s, 0.98 s |
 | `p2p_p75-rom.bin` (P72 type, QD2) | `3A6` | 5.30 s, 5.30 s | 1.94 s, 1.94 s |
 
+- **The times are lower bounds.** The script counts the injectors as still only where none opened for about 0.11 s, 0.05 s to either side. A shorter cut is not seen, and a longer one comes out about 0.1 s too short.
 - **An injector time of zero is a fuel cut**, in all of them. It never was zero in the cruise. Around the start and the end of a cut the value and the injectors differ by a few hundredths of a second.
 - **In the three images of the P30 type a number above zero does not rule a cut out.** `1C6`, the value named `injector`, goes on as if nothing were the matter while the rev limiter holds the injectors shut. Those readings are of air, and look very lean. So for these ROMs the fuel cut is `true` at zero, `false` above it well below the rev limit, and has to be `null` or worked out from the limit near it. That is for the sensor definitions ([#104](https://github.com/VIRUXE/honda-rom-editor/issues/104)) to settle.
 - **`3D4` tells both cuts** in the one P30-type image it was tried on. The older QD2 lists send it, without a name in the driver.
@@ -160,6 +181,7 @@ rich;        3;    rpm=3000 map=45 tps=15 speed=60 in_gear o2=0.9
 ## What was not done
 
 - Nothing was tried on a car or with a log from one: not the delay, not the defaults.
-- A cut that ended while frames were being lost, or before the log began, is not known of. The readings straight after such a hole can be lean from it.
-- Fuel is also added for a moment when the throttle opens. The filter looks a tenth of a second back from where the mixture was made; an enrichment that lasts longer than that is counted.
+- A cut that ended while frames were being lost, before the log began or before the clock started again is not known of. The readings straight after can be lean from it.
+- Nothing refuses a reading at the end of the sensor's range. A sensor in air may stay at the leanest number it can give, which is a number like any other. It matters at a rev limiter whose cut the protocol does not report, as with the three P30-type images above: those readings are counted, and make the cells at the top of the table look very lean.
+- Fuel is also added for a moment when the throttle opens. The filter looks a tenth of a second back from where the mixture was made, and to the frame before that; an enrichment that lasts longer than that is counted.
 - No value for the closed loop was looked for among those without a name.
