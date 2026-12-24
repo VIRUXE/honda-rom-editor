@@ -156,6 +156,9 @@ public sealed class HreStreamDriver(IEcuLink link, HreStreamPlan plan) : IDatalo
     /// <summary>How many frames the sequence numbers say were lost since the ECU was found.</summary>
     public int Missed { get; private set; }
 
+    /// <summary>How many times the ECU was found. <see cref="EcuTime"/> starts from zero each time, also where <see cref="Read"/> finds it again by itself.</summary>
+    public int TimesFound { get; private set; }
+
     /// <summary>
     /// The ECU's time at the last good frame, counted from when the ECU was found. It is right
     /// while frames come more often than the clock comes round, five a second.
@@ -181,6 +184,7 @@ public sealed class HreStreamDriver(IEcuLink link, HreStreamPlan plan) : IDatalo
             return connected = false;
         }
         OtherRom = id[0] != HreLogging.Version || id[1] != plan.Words || id[2] != plan.Bytes || (id[3] | id[4] << 8) != plan.ListCheck;
+        if (!OtherRom) TimesFound++;
         return connected = !OtherRom;
     }
 
