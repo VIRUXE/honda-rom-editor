@@ -189,7 +189,7 @@ public static partial class Details {
     /// of, as the user knows it, and why; those of one table for one reason on one line. The names
     /// the program's source gives its places are in the technical section, with what the build said.
     /// </summary>
-    private static IEnumerable<string> MisfitLines(DefinitionsFile definitions, IReadOnlyList<OverlayMisfit> misfits) =>
+    internal static IEnumerable<string> MisfitLines(DefinitionsFile definitions, IReadOnlyList<OverlayMisfit> misfits) =>
         misfits.GroupBy(m => (Place: PlaceOf(definitions, m.Edit.Symbol), m.Kind)).Select(group => {
             var count = group.Count();
             var values = count == 1 ? "a changed value" : $"{count} changed values";
@@ -204,15 +204,33 @@ public static partial class Details {
                 : $"{place}: {values} {(count == 1 ? "lies" : "lie")} past the end of the ROM.";
         });
 
-    /// <summary>The table or setting of the program, or the part of a table, that a name of its source stands for; null when none does.</summary>
+    /// <summary>
+    /// The table or setting of the program, or the part of a table, that a name of its source stands
+    /// for; null when none does. Steps shared by several tables are named with every table that
+    /// shares them, the first few by name and the others counted.
+    /// </summary>
     private static string? PlaceOf(DefinitionsFile definitions, string symbol) {
+        if (definitions.Params.FirstOrDefault(p => p.Symbol == symbol) is { } own) return own.Name;
+        var parts = new List<(string Part, string Table)>();
         foreach (var p in definitions.Params) {
-            if (p.Symbol == symbol) return p.Name;
-            if (p.RowAxis is AxisSpec.AtSymbol rows && rows.Symbol == symbol) return $"{p.Name}, the steps of its rows";
-            if (p.ColAxis is AxisSpec.AtSymbol cols && cols.Symbol == symbol) return $"{p.Name}, the steps of its columns";
-            if (p.Multiplier?.Symbol == symbol) return $"{p.Name}, the multipliers of its columns";
+            if (p.RowAxis is AxisSpec.AtSymbol rows && rows.Symbol == symbol) parts.Add(("rows", p.Name));
+            if (p.ColAxis is AxisSpec.AtSymbol cols && cols.Symbol == symbol) parts.Add(("columns", p.Name));
+            if (p.Multiplier?.Symbol == symbol) parts.Add(("multipliers", p.Name));
         }
-        return null;
+        static string Its(string part) => part == "multipliers" ? "the multipliers of its columns" : $"the steps of its {part}";
+        static string Of(string part) => part == "multipliers" ? "the multipliers of the columns of" : $"the steps of the {part} of";
+        if (parts.Count == 0) return null;
+        if (parts.Count == 1) return $"{parts[0].Table}, {Its(parts[0].Part)}";
+        var named = parts.GroupBy(p => p.Part).Select(g => $"{Of(g.Key)} {Tables([.. g.Select(p => p.Table)])}");
+        var place = string.Join(" and ", named);
+        return $"{char.ToUpperInvariant(place[0])}{place[1..]}, which share them";
+    }
+
+    /// <summary>"A", "A and B", "A, B and C"; past four, the first three and how many more.</summary>
+    private static string Tables(IReadOnlyList<string> names) {
+        const int Named = 3;
+        if (names.Count > Named + 1) return $"{string.Join(", ", names.Take(Named))} and {names.Count - Named} more tables";
+        return names.Count == 1 ? names[0] : $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
     }
 
     /// <summary>The page of the notes kept in the tune.</summary>

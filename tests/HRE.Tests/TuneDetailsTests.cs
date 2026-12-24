@@ -977,7 +977,26 @@ public sealed partial class TuneDetailsTests : IDisposable {
     });
 
     [Fact]
-    public void ABuildThatFailsIsToldAboveTheFeaturesPageToo() => Isolated(() => {
+    public void ChangedStepsSharedByTablesNameEveryTableThatSharesThem() {
+        var definitions = RomBase.Open(Workspace.P28Base).Definitions;
+        static OverlayMisfit PastTheEnd(string symbol) => new(new OverlayEdit(symbol, 60000, 1), OverlayErrorKind.OutOfRom);
+        Assert.Equal([
+            "The steps of the columns of Fuel Map (Low Cam), Fuel Map (High Cam), Ignition Map (Low Cam) and Ignition Map (High Cam), which share them: a changed value lies past the end of the ROM.",
+            "The steps of the rows of Fuel Map (Low Cam) and Ignition Map (Low Cam), which share them: a changed value lies past the end of the ROM.",
+            "Fuel Map (Low Cam), the multipliers of its columns: a changed value lies past the end of the ROM.",
+        ], Details.MisfitLines(definitions, [PastTheEnd("load_steps"), PastTheEnd("rpm_steps_low_cam"), PastTheEnd("fuel_low_cam_multipliers")]));
+
+        // Many tables sharing one set of steps: a few are named, and the others counted.
+        var many = definitions with {
+            Params = [.. Enumerable.Range(1, 6).Select(i => definitions.Params[0] with { Name = $"Map {i}" })],
+        };
+        Assert.Equal(
+            ["The steps of the columns of Map 1, Map 2, Map 3 and 3 more tables, which share them: a changed value lies past the end of the ROM."],
+            Details.MisfitLines(many, [PastTheEnd("load_steps")]));
+    }
+
+    [Fact]
+    public void ABuildThatFailsIsToldAboveTheFeaturesPageToo()=> Isolated(() => {
         var (_, _, context) = Setup();
         var failing = Started(context with { Build = Failing(new BuildToolException("rasm66k.exe ended with code 3")) }, "b");
         Idle(failing);
