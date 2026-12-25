@@ -17,11 +17,11 @@ public class DatalogFeedTests {
         public void Pass(int more) => milliseconds += more;
     }
 
-    /// <summary>A driver of eCtune's full frame that gives what the test puts in the queue; null is an ECU that does not answer.</summary>
-    private sealed class QueueDriver : IDatalogDriver {
+    /// <summary>A driver, of eCtune's full frame unless another is said, that gives what the test puts in the queue; null is an ECU that does not answer.</summary>
+    private sealed class QueueDriver(DatalogLayout? layout = null) : IDatalogDriver {
         public Queue<byte[]?> Frames { get; } = new();
 
-        public DatalogLayout Layout => EctuneDriver.FullFrame;
+        public DatalogLayout Layout { get; } = layout ?? EctuneDriver.FullFrame;
 
         public bool Connect() => true;
 
@@ -142,6 +142,63 @@ public class DatalogFeedTests {
         Assert.NotNull(feed.Cells(SmallRom.Low).Cell(1, 1));
         Assert.NotNull(feed.Cells(SmallRom.High).Cell(0, 1));
         Assert.Throws<ArgumentException>(() => feed.Cells(SmallRom.SecondLow));
+    }
+
+    /// <summary>The values that matter of the single-byte lists with the valve and no flag of the table.</summary>
+    private static readonly DatalogLayout WithValve = new([("rpm_period", 2), ("map", 1), ("tps", 1), ("o2", 1), ("ram_022", 1), ("ram_114", 1)]);
+
+    /// <summary>What became of frames that say this of the valve, one at each of these times in ms.</summary>
+    private static (DatalogFeed Feed, List<FeedResult> Results) ByValve(IEnumerable<(int At, bool Open)> frames, bool asked = true, bool said = false) {
+        var (clock, driver) = (new HandClock(), new QueueDriver(WithValve));
+        var reader = new FrameReader(WithValve, SmallRom.Image, Tables) { Lambda = Wideband, ValveTellsTable = asked, WhenNotTold = said ? SmallRom.Low : null };
+        var feed = new DatalogFeed(driver, reader, Plain, clock);
+        var (results, now) = (new List<FeedResult>(), 0);
+        foreach (var (at, open) in frames) {
+            clock.Pass(at - now);
+            now = at;
+            driver.Frames.Enqueue(SmallRom.Frame(WithValve, ("rpm_period", 1875), ("map", Column1), ("tps", 0x7F), ("o2", 100), ("ram_022", open ? 1 : 0)));
+            results.Add(feed.Read());
+        }
+        return (feed, results);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]    // what the user says does not fill the time after a change
+    public void WhereTheValveTellsTheTableNoneIsKnownForHalfASecondAfterItMoved(bool said) {
+        // Ten frames a second; the valve opens at 1.0 s and shuts at 2.0.
+        var (feed, results) = ByValve(Enumerable.Range(0, 30).Select(n => (n * 100, n is >= 10 and < 20)), said: said);
+        for (var n = 0; n < 30; n++) {
+            var reading = results[n].Reading!.Value;
+            // The first frame can come just after a change, so it starts such a time too.
+            var known = n % 10 >= 5;
+            Assert.Equal(known ? FramePlace.InTable : FramePlace.TableNotKnown, reading.Place);
+            Assert.Equal(!known ? null : n / 10 == 1 ? SmallRom.High : SmallRom.Low, reading.Table);
+            Assert.Equal(known, reading.Row is not null && reading.Col is not null);
+            // The first frame of each stretch has no place before it.
+            Assert.Equal(n % 10 > 5 ? SampleOutcome.Counted : SampleOutcome.NoOperatingPoint, results[n].Sample!.Value.Outcome);
+        }
+        Assert.Equal((8, 4), (feed.Cells(SmallRom.Low).Samples, feed.Cells(SmallRom.High).Samples));
+        Assert.Equal((15, 15), (feed.Count(FramePlace.InTable), feed.Count(FramePlace.TableNotKnown)));
+    }
+
+    [Fact]
+    public void TheTimeAfterTheValveMovedStartsAgainWithEachMoveAndEachLongHole() {
+        // Open for one frame at 1.0 s: it moved at 1.0 and at 1.1. No frames from 2.0 to 2.6: it may have moved meanwhile.
+        var times = Enumerable.Range(0, 21).Concat(Enumerable.Range(26, 10));
+        var (_, results) = ByValve(times.Select(n => (n * 100, n == 10)));
+        var known = results.Where(r => r.Reading!.Value.Place == FramePlace.InTable).Select(r => (int)Math.Round(r.Time * 10));
+        Assert.Equal([5, 6, 7, 8, 9, 16, 17, 18, 19, 20, 31, 32, 33, 34, 35], known);
+        // A hole of half a second or less does not start it again.
+        (_, results) = ByValve([(0, false), (500, false), (1000, false), (1501, false)]);
+        Assert.Equal([false, true, true, false], results.Select(r => r.Reading!.Value.Place == FramePlace.InTable));
+    }
+
+    [Fact]
+    public void UnlessItIsAskedForTheValveChangesNothing() {
+        (int, bool)[] frames = [(0, false), (100, true), (200, true), (300, false)];
+        Assert.All(ByValve(frames, asked: false).Results, r => Assert.Equal(FramePlace.TableNotKnown, r.Reading!.Value.Place));
+        Assert.All(ByValve(frames, asked: false, said: true).Results, r => Assert.Same(SmallRom.Low, r.Reading!.Value.Table));
     }
 
     [Fact]

@@ -219,6 +219,51 @@ public class FrameReaderTests {
         Assert.Null(gold.Read(Frame(layout, ("ram_022", 0x46), ("ram_114", 0x20))).Table);
     }
 
+    [Theory]
+    [InlineData("ram_114")]    // P30 type
+    [InlineData("ram_11C")]    // P72 type
+    public void TheValveIsTakenForTheTableWhereTheUserAsksForIt(string other) {
+        var layout = new DatalogLayout([("rpm_period", 2), ("map", 1), ("tps", 1), ("ect", 1), ("ram_022", 1), (other, 1)]);
+        var off = new FrameReader(layout, SmallRom.Image, TwoCams);
+        Assert.Equal((false, null), (off.TellsTable, off.Read(Frame(layout, ("ram_022", 1))).Valve));
+
+        var reader = new FrameReader(layout, SmallRom.Image, TwoCams) { ValveTellsTable = true };
+        Assert.True(reader.TellsTable);
+        // Every bit but the one, and that one alone.
+        var (shut, open) = (reader.Read(Frame(layout, ("ram_022", 0xFE))), reader.Read(Frame(layout, ("ram_022", 0x01))));
+        Assert.Equal((FramePlace.InTable, SmallRom.Low, false), (shut.Place, shut.Table, shut.Valve));
+        Assert.Equal((FramePlace.InTable, SmallRom.High, true), (open.Place, open.Table, open.Valve));
+        // The other road to the high-cam table counts here too.
+        var either = reader.Read(Frame(layout, ("ram_022", 0xFE), (other, 0x20)));
+        Assert.Equal((FramePlace.TableNotKnown, null, false), (either.Place, either.Table, either.Valve));
+    }
+
+    [Fact]
+    public void TheValveIsTakenForTheTableOnlyWhereNothingBetterTellsIt() {
+        FrameReader Asked(DatalogLayout layout, RomImage image, FuelTables tables) => new(layout, image, tables) { ValveTellsTable = true };
+        // A list with the flag itself: the flag goes, whatever the valve does.
+        var flagged = new DatalogLayout([("rpm_period", 2), ("map", 1), ("tps", 1), ("ect", 1), ("ram_022", 1), ("ram_11F", 1), ("ram_114", 1)]);
+        var byFlag = Asked(flagged, SmallRom.Image, TwoCams).Read(Frame(flagged, ("ram_022", 1)));
+        Assert.Equal((SmallRom.Low, null), (byFlag.Table, byFlag.Valve));
+        // One table for both cams, and a list without the valve.
+        var valve = new DatalogLayout([("rpm_period", 2), ("map", 1), ("tps", 1), ("ect", 1), ("ram_022", 1), ("ram_114", 1)]);
+        var one = Asked(valve, SmallRom.Image, OneCam).Read(Frame(valve, ("ram_022", 1)));
+        Assert.Equal((SmallRom.Low, null), (one.Table, one.Valve));
+        Assert.False(Asked(Stream, SmallRom.Image, TwoCams).TellsTable);
+        // The program that switches both at once needs no waiting after the valve.
+        byte[] both = [0xC5, 0x22, 0x18, 0xC4, 0x1F, 0x19, 0xC5, 0x22, 0x08, 0xC4, 0x1F, 0x09];
+        var gold = Asked(valve, SmallRom.Image.With(both.Select((b, i) => (0x300 + i, b))), TwoCams).Read(Frame(valve, ("ram_022", 1)));
+        Assert.Equal((SmallRom.High, null), (gold.Table, gold.Valve));
+        // Where no frame can be placed at all there is nothing to wait for.
+        var nowhere = new FuelTables(SmallRom.Low with { Offset = 0x3F8 }, SmallRom.High with { Offset = 0x3F8 });
+        var none = Asked(valve, SmallRom.Image, nowhere).Read(Frame(valve, ("ram_022", 1)));
+        Assert.Equal((FramePlace.NotPossible, null), (none.Place, none.Valve));
+        // Without the byte of the other road a shut valve says nothing.
+        var alone = new DatalogLayout([("rpm_period", 2), ("map", 1), ("tps", 1), ("ect", 1), ("ram_022", 1)]);
+        var reader = Asked(alone, SmallRom.Image, TwoCams);
+        Assert.Equal((false, null), (reader.TellsTable, reader.Read(Frame(alone)).Table));
+    }
+
     [Fact]
     public void WhereTheFrameDoesNotTellTheUserCan() {
         var reader = new FrameReader(Stream, SmallRom.Image, TwoCams);

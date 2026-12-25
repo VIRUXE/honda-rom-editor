@@ -19,6 +19,7 @@ public class DatalogFeedEcuTests(ITestOutputHelper output) {
     private const string Ectune = Corpus + "editors/ectune/eCt-273-v0.0.65.bin";
     private const string Common = Corpus + "hondabase/ecu-roms/P30USDMCivicD16Y8203.BIN";
     private const string P72 = Corpus + "hondabase/ecu-roms/p2p_p75-rom.bin";
+    private const string LateP30 = Corpus + "hondabase/xenocron/crome/b/cheoh.bin";
     private const string GoldFramed = Corpus + "hondabase/ecu-roms/crome gold.bin";
     private const string GoldBase = Corpus + "editors/crome/CROME GOLD BASE v0.94.NEW";
     private const string LaterFactory = Corpus + "hondabase/ecu-roms/304stock.bin";
@@ -69,7 +70,7 @@ public class DatalogFeedEcuTests(ITestOutputHelper output) {
         private readonly TcpLink link;
         private readonly Control control;
 
-        public Bench(string path, IReadOnlyList<ParamDef> defs, bool told = true, string? declared = null) {
+        public Bench(string path, IReadOnlyList<ParamDef> defs, bool told = true, string? declared = null, bool valve = false) {
             Image = RomImage.Load(path);
             ecu = new VirtualEcu(path, oneWire: false, seconds: 90, control: true);
             link = TcpLink.Connect("127.0.0.1", ecu.LinePort, TimeSpan.FromSeconds(5));
@@ -82,7 +83,7 @@ public class DatalogFeedEcuTests(ITestOutputHelper output) {
             } while (opening.Driver is null);
             Driver = opening.Driver;
             Tables = FuelTables.Of(defs)!;
-            Reader = new FrameReader(Driver.Layout, Image, Tables) { Lambda = _ => 0.98, WhenNotTold = told ? null : Tables.Low };
+            Reader = new FrameReader(Driver.Layout, Image, Tables) { Lambda = _ => 0.98, WhenNotTold = told ? null : Tables.Low, ValveTellsTable = valve };
             Feed = new DatalogFeed(Driver, Reader, new SampleSettings());
         }
 
@@ -218,6 +219,49 @@ public class DatalogFeedEcuTests(ITestOutputHelper output) {
         }
         using var said = new Bench(InWorkspace(P72), defs, told: false);
         Follows(said, Kept.P72, tellsCam: false);
+    }
+
+    /// <summary>
+    /// Two lists with the valve and no flag of the table. With the valve taken for it, no frame
+    /// says another table than the one the program's own flag has before and after the frame.
+    /// </summary>
+    [VirtualEcuFact(P72)]
+    public void TheValveTellsTheTableOfAP72TypeListOnceItHasSettled() => FollowsTheValve(P72, Kept.P72, "127");
+
+    [VirtualEcuFact(LateP30)]
+    public void SoItDoesInAListOfTheP30Type() => FollowsTheValve(LateP30, Kept.P30, "11f");
+
+    private void FollowsTheValve(string rom, Kept kept, string flag) {
+        using var bench = new Bench(InWorkspace(rom), Described(InWorkspace(rom)).Defs, valve: true);
+        Follows(bench, kept);
+        bool High() => (Convert.ToByte(bench.Ask("ram " + flag)[3..], 16) & 0x02) != 0;
+
+        foreach (var (settings, high) in new[] {
+            ("rpm=3000 map=60 tps=20 ect=88 speed=60 in_gear", false),
+            ("rpm=6200 map=100 tps=90 ect=88 speed=120 in_gear vtec_pressure", true),
+            ("rpm=3000 map=60 tps=20 ect=88 speed=60 in_gear", false),
+        }) {
+            bench.Ask(settings);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var (told, untold, early) = (0, 0, 0);
+            FrameReading reading = default;
+            while (clock.Elapsed.TotalSeconds < 2) {
+                var before = High();
+                reading = bench.Next().Reading!.Value;
+                if (before != High()) continue;
+                if (reading.Table is null) {
+                    untold++;
+                    // What the valve by itself would have said wrongly.
+                    if (reading.Valve != before) early++;
+                    continue;
+                }
+                told++;
+                Assert.Equal(before, reading.Table == bench.Tables.High);
+            }
+            output.WriteLine($"{settings}: {told} frames with a table, {untold} without, {early} of them with the valve ahead of the table");
+            Assert.Equal(high, reading.Table == bench.Tables.High);
+            Assert.True(told > 10, $"{told} frames with a table");
+        }
     }
 
     /// <summary>The setting that has eCtune's firmware use its second set of maps, written into a copy of the ROM outside the repository.</summary>

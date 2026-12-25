@@ -24,6 +24,13 @@ public sealed class DatalogFeed {
     /// </summary>
     private const double MostLate = 0.1;
 
+    /// <summary>
+    /// How long after the valve moved the table is not taken from it, in seconds. The program
+    /// changes the table a tenth of a second after the oil pressure has followed the valve; how
+    /// long the oil takes in a car is not known.
+    /// </summary>
+    private const double ValveSettles = 0.5;
+
     private readonly IDatalogDriver driver;
     private readonly FrameReader reader;
     private readonly TimeProvider clock;
@@ -36,6 +43,9 @@ public sealed class DatalogFeed {
 
     /// <summary>The table the last sample with a place was in.</summary>
     private ParamDef? table;
+
+    /// <summary>The valve as the last frame had it, the time it has been so from, and the time of that frame.</summary>
+    private (bool Open, double Since, double Seen)? valve;
 
     /// <summary>The last good frame of an HRE stream by both clocks, which finding of the ECU it was of, and how many frames had been lost by then.</summary>
     private (double Pc, double Ecu, int Found, int Missed)? last;
@@ -85,7 +95,7 @@ public sealed class DatalogFeed {
         if (outcome != ReadOutcome.Good) return new FeedResult(outcome, 0, null, null);
 
         var time = Time();
-        var reading = reader.Read(frame);
+        var reading = Settled(reader.Read(frame), time);
         places[(int)reading.Place]++;
         if (pipeline is null || reading.At(time) is not { } sample) return new FeedResult(outcome, time, reading, null);
         if (reading.Place == FramePlace.InTable && reading.Table != table) {
@@ -115,6 +125,18 @@ public sealed class DatalogFeed {
         }
         last = now;
         return now.Ecu;
+    }
+
+    /// <summary>
+    /// The reading without its table where that goes by the valve and the valve has only just
+    /// moved. What the frames do not show may have been a move: before the first, and in a hole as
+    /// long as the wait.
+    /// </summary>
+    private FrameReading Settled(FrameReading reading, double time) {
+        if (reading.Valve is not { } open) return reading;
+        var since = valve is { } before && before.Open == open && time - before.Seen is >= 0 and <= ValveSettles ? before.Since : time;
+        valve = (open, since, time);
+        return time - since >= ValveSettles ? reading : reading with { Place = FramePlace.TableNotKnown, Problem = null, Table = null, Row = null, Col = null };
     }
 
     /// <summary>Forgets every reading and every count. The driver goes on where it is.</summary>

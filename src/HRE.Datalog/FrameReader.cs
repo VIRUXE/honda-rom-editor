@@ -28,6 +28,12 @@ public readonly record struct FrameReading {
     /// <summary>The fuel table in use.</summary>
     public required ParamDef? Table { get; init; }
 
+    /// <summary>
+    /// Whether the valve that changes the cams was open, where <see cref="FrameReader.ValveTellsTable"/>
+    /// has the table go by it; null everywhere else.
+    /// </summary>
+    public required bool? Valve { get; init; }
+
     /// <summary>The place in it, as <c>TableMath.TablePos</c> gives it.</summary>
     public required double? Row { get; init; }
 
@@ -101,6 +107,9 @@ public sealed class FrameReader {
 
     private readonly RomImage image;
     private readonly (string Id, int Bit, string Other)? camFlag;
+
+    /// <summary>The valve of a program that changes the table some time after it; null where there is no need of it.</summary>
+    private readonly (string Id, int Bit, string Other)? lateValve;
     private readonly ParamDef? whenNotTold;
 
     /// <summary>The tables, and why no frame can be placed in each; null for one it can be.</summary>
@@ -118,7 +127,7 @@ public sealed class FrameReader {
             if (camFlag is null && layout.Has(flag.Id)) camFlag = flag;
         }
         if (camFlag is null && layout.Has(ValvePort) && image.Bytes.IndexOf(BothOn) >= 0 && image.Bytes.IndexOf(BothOff) >= 0) camFlag = (ValvePort, 0, "ram_114");
-        TellsTable = tables is not null && (tables.High is null || camFlag is { } told && layout.Has(told.Other)) && (tables.SecondLow is null || layout.Has(SetFlag));
+        if (camFlag is null && tables?.High is not null && layout.Has(ValvePort)) lateValve = (ValvePort, 0, layout.Has("ram_11C") ? "ram_11C" : "ram_114");
         var ofAll = !layout.Has("rpm_period") ? "the ROM does not log the engine speed"
             : !layout.Has("map") ? "the ROM does not log the manifold pressure"
             : !layout.Has("tps") ? "the ROM does not log the throttle"
@@ -159,7 +168,20 @@ public sealed class FrameReader {
     /// Whether the frames say which of the fuel tables is in use. Where they do not, nothing is
     /// placed unless <see cref="WhenNotTold"/> says one; a flag that is there and set is believed all the same.
     /// </summary>
-    public bool TellsTable { get; }
+    public bool TellsTable => Tables is { } tables && (tables.High is null || TableFlag is { } told && Layout.Has(told.Other)) && (tables.SecondLow is null || Layout.Has(SetFlag));
+
+    /// <summary>
+    /// Whether to go by the valve that changes the cams where the frames have it and not the flag
+    /// of the table, as the 23-value lists of CROME do. The program changes the table only when the
+    /// oil pressure has come or gone and a tenth of a second more, so a frame by itself says the
+    /// other table too early: <see cref="DatalogFeed"/> takes none for a while after the valve has
+    /// moved. Where the pressure does not follow the valve the table is the wrong one for longer
+    /// than that, and nothing in the frame says so; therefore this is off unless the user asks for it.
+    /// </summary>
+    public bool ValveTellsTable { get; init; }
+
+    /// <summary>What the table goes by.</summary>
+    private (string Id, int Bit, string Other)? TableFlag => camFlag ?? (ValveTellsTable ? lateValve : null);
 
     /// <summary>
     /// What makes lambda of the value "o2", the voltage at the ECU's oxygen sensor input as the
@@ -188,6 +210,7 @@ public sealed class FrameReader {
                 : FramePlace.InTable,
             Problem = problem,
             Table = table,
+            Valve = ValveTellsTable && Problem is null && lateValve is { } valve ? Bit(frame, valve.Id, valve.Bit) : null,
             Row = place?.Row,
             Col = place?.Col,
             Rpm = Value(frame, "rpm_period") is { } period ? DatalogLayout.Rpm(period) : null,
@@ -226,8 +249,8 @@ public sealed class FrameReader {
         var second = Bit(frame, SetFlag, 5);
         if (second is null && tables.SecondLow is not null) return null;
         var (low, high) = second == true ? (tables.SecondLow, tables.SecondHigh) : (tables.Low, tables.High);
-        if (camFlag is { } flag && Bit(frame, flag.Id, flag.Bit) == true) return high;
-        var other = camFlag is { } clear ? Bit(frame, clear.Other, 5) : null;
+        if (TableFlag is { } flag && Bit(frame, flag.Id, flag.Bit) == true) return high;
+        var other = TableFlag is { } clear ? Bit(frame, clear.Other, 5) : null;
         return other == false || other is null && tables.High is null ? low : null;
     }
 

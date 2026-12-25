@@ -5,7 +5,7 @@ What stands between a datalog driver and the [sample pipeline](Sample-pipeline.m
 Four kinds of statement are kept apart here:
 
 - **Arithmetic**, checked by `FrameReaderTests`, `DatalogFeedTests`, `MapStepTests` and `SamplePlaceTests` against figures worked out by hand.
-- **Seen on the emulator**: a ROM ran on the virtual ECU, and what the frame or the ECU's RAM said was compared. `DatalogFeedEcuTests` does it again for twelve images: seven through the driver, and five, one for each pack that has none among the seven, with the engine speed and the pressure taken from the ECU's RAM.
+- **Seen on the emulator**: a ROM ran on the virtual ECU, and what the frame or the ECU's RAM said was compared. `DatalogFeedEcuTests` does it again for thirteen images: eight through the driver, and five, one for each pack that has none among the seven, with the engine speed and the pressure taken from the ECU's RAM.
 - **Read in the listing**: the instructions say so, and nobody has seen it happen.
 - **Judgement**: a choice.
 
@@ -16,7 +16,7 @@ Four kinds of statement are kept apart here:
 | Time | The ECU's clock | The PC's | The PC's | The PC's | The PC's | The PC's |
 | Row, from the engine speed | yes | yes | yes | yes | yes | yes |
 | Column, from the pressure sensor | yes | yes | yes | yes | yes | yes |
-| Which cam's table | **no** | yes | **no** | yes | Only on the CROME Gold base | yes |
+| Which cam's table | **no** | yes | **no** | yes | On the CROME Gold base; on others only the valve, [if asked for](#the-valve-for-the-table) | yes |
 | Which of two sets of maps | One set | yes | **no** | One set | One set | One set |
 | Throttle | yes | yes | yes | yes | yes | yes |
 | Coolant | yes | yes | yes | Not in 8 of 36 images | yes | yes |
@@ -90,15 +90,35 @@ A ROM with VTEC has a fuel table for each cam, and a reading on the wrong one is
 
 - **The flag and the table agree** on the eCtune, Gold, P30-type and P72-type images.
 - **eCtune's copy comes 10 to 30 ms after the flag.** No reading goes to the wrong table for it. A frame in that time is taken for one of the table before; its reading was made one delay earlier, more than 0.1 s with the delay the program starts with, when that was true, and once the frames say the other table, the places before are forgotten.
-- **The valve is not the table in the factory programs.** `ram_022` goes up 0.1 s before the table changes, because the program waits for the oil pressure. In the Gold program both are switched by two instructions side by side. `FrameReader` takes the valve for the table only in an image that has those instructions, both to switch on and to switch off: of the corpus, the two Gold images and no other.
+- **The valve is not the table in the factory programs.** `ram_022` goes up 0.1 s before the table changes, because the program waits for the oil pressure and then a tenth of a second more. In the Gold program both are switched by two instructions side by side. `FrameReader` takes the valve for the table only in an image that has those instructions, both to switch on and to switch off: of the corpus, the two Gold images and no other.
 - **eCtune's flag of the second set blinks.** The firmware clears it and sets it again each time round its main loop, and one to two frames in three hundred are sent in between. Such a frame looks as if it were of the first set. With a delay longer than the blink, one frame in what was seen, no reading is counted wrongly for it: the frame has no place before it in the first set, and nothing is paired across a change of table. That is so with the delay the program starts with, which is always more than 0.1 s. With a delay of zero the reading of that frame is counted at once, on the first set's table. Either way the pairing starts again, which costs one delay of readings each time. It happens only on a tune that uses the second set.
 
 **Read in the listing.** Each of these programs can also take the high-cam table with the flag clear: when bit 5 of `114` (P30 type) or `11C` (P72 type, eCtune) is set and the engine turns fast enough. The Gold program has that road too. The lists of the corpus have that byte. With its bit 5 set and the flag clear the table is not known, nor is it with the flag clear in a list that has not got the byte.
 
-**Where the frame does not tell**, the place is `TableNotKnown` and nothing is counted. That is the HRE stream on the P28-230 program, the short frame of eCtune, and the 23-value lists of CROME on a program that is not Gold. It is a judgement: guessing the low cam below some engine speed would be right most of the time, and wrong without a word when it is not. There are two ways out:
+**Where the frame does not tell**, the place is `TableNotKnown` and nothing is counted. That is the HRE stream on the P28-230 program, the short frame of eCtune, and the 23-value lists of CROME on a program that is not Gold. It is a judgement: guessing the low cam below some engine speed would be right most of the time, and wrong without a word when it is not. There are three ways out:
 
 - **The user says it.** `FrameReader.WhenNotTold` takes a table the user names: an engine whose VTEC valve is unplugged, or that has none, only ever uses the low-cam one. If what they say is wrong, the readings go to the wrong table.
+- **The valve**, for the 23-value lists: below.
 - **The HRE stream could send it.** The list of the routine in `features/datalog_serial.asm` is ours. With `11F` and `114` in it, `FrameReader` would know the cam with no other change. That was not done here.
+
+### The valve for the table
+
+The 23-value lists have the valve (`ram_022`, bit 0) on programs that change the table later. `FrameReader.ValveTellsTable`, off unless the user asks for it, takes the valve for the table all the same, and `DatalogFeed` gives no table for 0.5 s after the valve has moved. It goes by the valve only where the frames have neither the flag of the table nor a program that switches both at once. The rule about bit 5 of `114` and `11C` holds here too.
+
+**Seen on the emulator**, on five images with such a list, two of the P72 type and three of the P30 type (`valve.txt` below, one line of the record every 10 ms):
+
+| | Valve to table, opening | Valve to table, shutting |
+|---|---|---|
+| P72 type: `p2p_p75-rom.bin`, `edsohc450cc.bin` | 0.09 to 0.12 s | 0.11 s |
+| P30 type: `cheoh.bin`, `RuebenDynoTune.bin`, `LastDyno.bin` | 0.09 to 0.10 s | 0.12 s |
+
+On one image of each type, no frame of the feed said another table than the program's own flag did before and after that frame. In the first tenth of a second the valve was ahead of the table in five or six frames each time, and none of them was given a table.
+
+- **What the tenth of a second is** (read in the listing). Once the pressure switch has followed the valve, the program counts down from ten (`1A4` and `1A5` on the P30 type, `1CD` and `1CE` on the P72 type) and then changes the table. The emulator's switch follows the valve at once, so the tenth of a second seen there is that count and nothing else. The oil of an engine takes its own time, and that comes on top.
+- **0.5 s is a judgement**: 0.1 s for the program and 0.4 s for the oil, which nobody has measured here. If the oil takes longer, the readings in between are counted on the high-cam table while the ECU still uses the other one. Each change of the cams costs half a second of readings and one delay.
+- **Where the pressure does not follow the valve, this is wrong and nothing says so.** With the pressure held on, the emulator's program kept the high-cam table for as long as the drive went on, 5 s, with the valve shut. A switch or a wire that is at fault does the same. That is why it is asked for and not taken.
+- **The first frame starts the half second too**, and so does a hole longer than it: the valve may have moved where nobody saw it. The `WhenNotTold` of the user does not fill the time after a move.
+- **The age of the valve's byte.** In the single-byte protocol the values of a frame are asked for one after another, and the frame's time is that of the last. In both 23-value lists the engine speed comes in the first two of 25 exchanges and the pressure in the fifth. The valve comes in the 19th, and `114` or `11C` in the 24th. So the valve is younger than the engine speed, and older than the frame's time by six exchanges of 25: 4 ms at the 59 frames a second of the emulator. Through a USB adapter that needs 16 ms for each exchange, for one, it would be 0.1 s of a frame of 0.4 s (arithmetic; not tried). As the program changes the table 0.1 s or more after the valve, a frame that still says the old table is right about it unless it takes longer than that.
 
 One pipeline goes through the tables of all cams, with an accumulator for each, so that a fuel cut in one is known in the other.
 
@@ -153,6 +173,21 @@ idle;       6;  rpm=850 map=35 tps=10
 low cam;    4;  rpm=3000 map=95 tps=70 speed=60 in_gear
 high cam;   4;  rpm=6500 map=95 tps=90 speed=120 in_gear vtec_pressure
 back;       4;  rpm=2500 map=50 tps=20 speed=60 in_gear
+```
+
+`valve.txt`, with `--ram 22,11F,114` for the P30 type and `--ram 22,127,11C` for the P72 type:
+
+```
+key on;     1;  rpm=0 map=100 tps=10
+cranking;   1;  rpm=250 map=95 tps=10 starter
+idle;       6;  rpm=850 map=35 tps=10
+low cam;    3;  rpm=3000 map=95 tps=70 speed=60 in_gear
+high cam;   3;  rpm=6500 map=95 tps=90 speed=120 in_gear vtec_pressure
+back;       3;  rpm=2500 map=50 tps=20 speed=60 in_gear
+again;      5;  rpm=6500 map=95 tps=90 speed=120 in_gear
+back again; 3;  rpm=2500 map=50 tps=20 speed=60 in_gear
+third;      3;  rpm=6500 map=95 tps=90 speed=120 in_gear vtec_pressure
+held;       5;  rpm=2500 map=50 tps=20 speed=60 in_gear vtec_pressure
 ```
 
 ## What was not done
