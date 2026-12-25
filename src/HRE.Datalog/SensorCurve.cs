@@ -22,11 +22,11 @@ public sealed class SensorCurve {
     private const double VoltsPerCount = 5.0 / 255;
 
     /// <summary>
-    /// A stretch of this many volts, on which lambda stays this near to 1 and changes by less than
-    /// this much for a volt, is the step of a narrowband sensor. A wideband that spread so little
-    /// lambda over its 5 V would show a quarter of one in all.
+    /// A curve that stays this near to lambda 1 over more than this share of its voltages is that
+    /// of a narrowband sensor. A wideband whose output is a straight line from 0.7 to 1.3 is as
+    /// near over a fifteenth of them.
     /// </summary>
-    private const double StepVolts = 0.1, StepNear = 0.02, StepSlope = 0.05;
+    private const double StepNear = 0.02, StepShare = 0.2;
 
     private readonly CurvePoint[] points;
     private readonly UnmeasuredSpan[] notMeasuring = [];
@@ -95,14 +95,15 @@ public sealed class SensorCurve {
     }
 
     private bool IsStep() {
-        for (var from = 0; from < points.Length; from++) {
-            for (var to = from + 1; to < points.Length && NearOne(points[from]) && NearOne(points[to]); to++) {
-                var volts = points[to].Volts - points[from].Volts;
-                if (volts >= StepVolts && Math.Abs(points[to].Lambda - points[from].Lambda) <= StepSlope * volts) return true;
-            }
-        }
-        return false;
+        var near = 0.0;
+        for (var n = 1; n < points.Length; n++) near += (points[n].Volts - points[n - 1].Volts) * ShareNearOne(points[n - 1].Lambda, points[n].Lambda);
+        return near > StepShare * (points[^1].Volts - points[0].Volts);
     }
 
-    private static bool NearOne(CurvePoint point) => Math.Abs(point.Lambda - 1) <= StepNear;
+    /// <summary>How much of the way from one lambda to another is near 1.</summary>
+    private static double ShareNearOne(double from, double to) {
+        var (low, high) = (Math.Min(from, to), Math.Max(from, to));
+        if (low == high) return Math.Abs(low - 1) <= StepNear ? 1 : 0;
+        return Math.Max(0, Math.Min(high, 1 + StepNear) - Math.Max(low, 1 - StepNear)) / (high - low);
+    }
 }

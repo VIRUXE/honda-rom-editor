@@ -123,6 +123,9 @@ public class SensorCurveTests {
     [Theory]
     [InlineData(new[] { 0, 0.4, 0.6, 1 }, new[] { 1.2, 1, 1, 0.8 }, true)]                 // the factory sensor: a step around 0.5 V
     [InlineData(new[] { 0, 0.4, 0.5, 0.6, 1 }, new[] { 1.2, 1.004, 1, 0.996, 0.8 }, true)] // the same, not quite flat
+    [InlineData(new[] { 0.07, 0.24, 0.41, 0.6, 0.7, 0.9 }, new[] { 1.264, 1.025, 1.008, 0.99, 0.973, 0.7 }, true)] // no stretch of it is flat
+    [InlineData(new[] { 0.0, 1 }, new[] { 0.91, 1.09 }, true)]                             // 0.04 of 0.18: near 1 over 22 % of the voltages
+    [InlineData(new[] { 0.0, 1 }, new[] { 0.89, 1.11 }, false)]                            // over 18 %
     [InlineData(new[] { 1.0, 2, 4 }, new[] { 0.7, 1, 1.4 }, false)]
     [InlineData(new[] { 0.0, 1, 2, 5 }, new[] { 0.7, 0.7, 1.2, 1.2 }, false)]              // flat at its ends, as a wideband can be
     [InlineData(new[] { 0, 2.4, 2.45, 5 }, new[] { 0.6, 1, 1, 1.5 }, false)]               // two rows of a finely stepped table, rounded to the same lambda
