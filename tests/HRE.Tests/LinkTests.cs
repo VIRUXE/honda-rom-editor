@@ -314,7 +314,7 @@ internal sealed partial class VirtualEcu : IDisposable {
                 // computer slows it down. With every core taken this one would stand still for longer
                 // than the time a driver waits, and a test would fail for what no device does.
                 process.PriorityClass = ProcessPriorityClass.AboveNormal;
-                // Read on: a full pipe would stop it, and what it prints says why it let go of a line.
+                // Read on: a full pipe would stop it, and what it prints says why a line was lost.
                 _ = Listen(process.StandardError);
                 return;
             }
@@ -332,38 +332,20 @@ internal sealed partial class VirtualEcu : IDisposable {
     }
 
     /// <summary>
-    /// Runs <paramref name="test"/> on the serial line of an ECU that <paramref name="start"/> starts,
-    /// and once more, twice at most, on a new one when the emulator hung up on a line that was good.
-    /// <para>
-    /// On Windows it takes a byte that comes just as its 50 ms wait for one runs out for a lost
-    /// connection (error 997 of a receive with a timeout), and a driver that lets the line be quiet
-    /// for 50 ms before it writes meets that moment. The byte is lost with the connection, so there
-    /// is nothing to go on with. No other loss is tried again: an ECU whose program has stopped ends
-    /// its process, and what it printed is in the failure.
-    /// </para>
+    /// Runs <paramref name="test"/> on the serial line of an ECU that <paramref name="start"/> starts.
+    /// When the line is lost, what the ECU last printed is in the failure: it says whether its
+    /// program stopped or it let go of the line.
     /// </summary>
     public static void OnLine(Func<VirtualEcu> start, Action<VirtualEcu, TcpLink> test) {
-        for (var again = 2; ; again--) {
-            using var ecu = start();
-            using var link = TcpLink.Connect("127.0.0.1", ecu.LinePort, TimeSpan.FromSeconds(5));
-            try {
-                test(ecu, link);
-                return;
-            } catch (LinkException e) {
-                if (again > 0 && ecu.HungUp()) continue;
-                throw new LinkException($"{e.Message}; the last the virtual ECU printed: {string.Join(" | ", ecu.printed.TakeLast(5))}", e);
-            }
+        using var ecu = start();
+        using var link = TcpLink.Connect("127.0.0.1", ecu.LinePort, TimeSpan.FromSeconds(5));
+        try {
+            test(ecu, link);
+        } catch (LinkException e) {
+            // Its last lines may still be on their way when the line has just gone.
+            ecu.process.WaitForExit(TimeSpan.FromSeconds(1));
+            throw new LinkException($"{e.Message}; the last the virtual ECU printed: {string.Join(" | ", ecu.printed.TakeLast(5))}", e);
         }
-    }
-
-    /// <summary>
-    /// Whether the emulator has let go of the serial line and runs on. Only for a line this side
-    /// still holds open: it prints the same when the program on the line goes away.
-    /// </summary>
-    private bool HungUp() {
-        // When the ECU's program stops, the line goes first and the process right after it.
-        if (process.WaitForExit(TimeSpan.FromSeconds(1))) return false;
-        return printed.Any(line => LineIsGone().IsMatch(line));
     }
 
     private static int Port(Match match) => int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
@@ -379,9 +361,6 @@ internal sealed partial class VirtualEcu : IDisposable {
 
     [GeneratedRegex(@"serial line .* on TCP 127\.0\.0\.1:(\d+)")]
     private static partial Regex LineIsOn();
-
-    [GeneratedRegex(@"serial line: \S+ gone")]
-    private static partial Regex LineIsGone();
 
     [GeneratedRegex(@"control channel is on TCP 127\.0\.0\.1:(\d+)")]
     private static partial Regex ControlIsOn();
