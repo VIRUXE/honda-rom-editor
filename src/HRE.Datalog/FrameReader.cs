@@ -56,6 +56,13 @@ public readonly record struct FrameReading {
     public required bool? ClosedLoop { get; init; }
 
     /// <summary>
+    /// How much more fuel the ECU gave because of the oxygen sensor, in percent, less being below
+    /// zero; null where the frame does not have it. Zero does not mean open loop, for a correction
+    /// passes through it, and another value does not mean closed loop.
+    /// </summary>
+    public required double? FuelTrim { get; init; }
+
+    /// <summary>
     /// The sample the pipeline takes, taken at <paramref name="time"/> seconds; null when the
     /// frame has no engine speed or no throttle.
     /// </summary>
@@ -105,7 +112,14 @@ public sealed class FrameReader {
 
     private static ReadOnlySpan<byte> BothOff => [0xC5, 0x22, 0x08, 0xC4, 0x1F, 0x09];
 
+    /// <summary>
+    /// The instructions with which a P30-type program multiplies the fuel by the word at 148h, its
+    /// correction by the oxygen sensor. In other programs the address holds something else.
+    /// </summary>
+    private static ReadOnlySpan<byte> TimesTrim => [0xE4, 0x48, 0x90, 0x35, 0x45, 0x7C, 0x46];
+
     private readonly RomImage image;
+    private readonly bool hasTrim;
     private readonly (string Id, int Bit, string Other)? camFlag;
 
     /// <summary>The valve of a program that changes the table some time after it; null where there is no need of it.</summary>
@@ -127,6 +141,7 @@ public sealed class FrameReader {
             if (camFlag is null && layout.Has(flag.Id)) camFlag = flag;
         }
         if (camFlag is null && layout.Has(ValvePort) && image.Bytes.IndexOf(BothOn) >= 0 && image.Bytes.IndexOf(BothOff) >= 0) camFlag = (ValvePort, 0, "ram_114");
+        hasTrim = layout.Has("ram_148") && layout.Has("ram_149") && image.Bytes.IndexOf(TimesTrim) >= 0;
         if (camFlag is null && tables?.High is not null && layout.Has(ValvePort)) lateValve = (ValvePort, 0, layout.Has("ram_11C") ? "ram_11C" : "ram_114");
         var ofAll = !layout.Has("rpm_period") ? "the ROM does not log the engine speed"
             : !layout.Has("map") ? "the ROM does not log the manifold pressure"
@@ -220,6 +235,7 @@ public sealed class FrameReader {
             FuelCut = Cut(frame),
             // No value of any protocol has been identified as the state of the closed loop.
             ClosedLoop = null,
+            FuelTrim = hasTrim && (Value(frame, "ram_149") << 8 | Value(frame, "ram_148")) is > 0 and var trim ? trim * 100 / 32768.0 - 100 : null,
         };
     }
 

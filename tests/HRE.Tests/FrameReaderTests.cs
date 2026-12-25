@@ -117,6 +117,28 @@ public class FrameReaderTests {
     [Fact]
     public void NoProtocolTellsOfTheClosedLoop() => Assert.Null(new FrameReader(EctuneDriver.FullFrame, SmallRom.Image, OneCam).Read(Frame(EctuneDriver.FullFrame)).ClosedLoop);
 
+    [Theory]
+    [InlineData(0x8000, 0.0)]
+    [InlineData(0xC000, 50.0)]
+    [InlineData(0x6000, -25.0)]
+    [InlineData(0x8666, 4.998779296875)]    // 34406 of 32768 is 1.04998779296875
+    [InlineData(0xBC15, 46.93908691406250)] // the highest the Gold program goes: 48149 of 32768
+    [InlineData(0x0000, null)]              // nothing worked out yet: the engine has not run
+    public void TheFrameOfTheGoldRomHasTheCorrectionByTheOxygenSensor(int word, double? percent) {
+        var layout = new DatalogLayout([("rpm_period", 2), ("map", 1), ("tps", 1), ("ect", 1), ("ram_148", 1), ("ram_149", 1)]);
+        var frame = Frame(layout, ("ram_148", word & 0xFF), ("ram_149", word >> 8));
+        // L A, 148h; MUL; MOV 146h, er1: the program multiplies the fuel by it.
+        var rom = SmallRom.Image.With(new byte[] { 0xE4, 0x48, 0x90, 0x35, 0x45, 0x7C, 0x46 }.Select((b, i) => (0x300 + i, b)));
+        var reading = new FrameReader(layout, rom, OneCam).Read(frame);
+        Assert.Equal(percent, reading.FuelTrim);
+        Assert.Null(reading.ClosedLoop);
+        // In another program the address can hold anything.
+        Assert.Null(new FrameReader(layout, SmallRom.Image, OneCam).Read(frame).FuelTrim);
+        // A list without the one half or the other has no value to read.
+        var half = new DatalogLayout([("rpm_period", 2), ("ram_148", 1)]);
+        Assert.Null(new FrameReader(half, rom, OneCam).Read(new byte[3]).FuelTrim);
+    }
+
     [Fact]
     public void AnInjectorTimeOfZeroIsAFuelCutAndMoreIsNotTheEndOfOne() {
         var reader = new FrameReader(Stream, SmallRom.Image, OneCam);

@@ -109,6 +109,8 @@ public class DatalogFeedEcuTests(ITestOutputHelper output) {
         /// <summary>A place the ECU has worked out.</summary>
         public double Kept(string addresses) => Place(control.Ram(addresses));
 
+        public byte[] Ram(string addresses) => control.Ram(addresses);
+
         /// <summary>The next good frame.</summary>
         public FeedResult Next() {
             for (var n = 0; n < 20; n++) {
@@ -201,6 +203,55 @@ public class DatalogFeedEcuTests(ITestOutputHelper output) {
         using var bench = new Bench(InWorkspace(GoldFramed), Described(InWorkspace(GoldFramed)).Defs);
         Assert.IsType<CromeQd3Driver>(bench.Driver);
         Follows(bench, Kept.P30);
+    }
+
+    /// <summary>
+    /// The Gold ROM comes with the correction by the oxygen sensor switched off, and its frames say
+    /// none. In a copy with the switch on, outside the repository, the correction in the frame goes
+    /// up while the sensor says lean and down while it says rich, and the fuel follows it.
+    /// </summary>
+    [VirtualEcuFact(GoldFramed)]
+    public void TheFramedGoldRomTellsTheCorrectionByTheOxygenSensor() {
+        const string cruise = "rpm=3000 map=45 tps=15 ect=88 speed=60 in_gear ";
+        using (var off = new Bench(InWorkspace(GoldFramed), Described(InWorkspace(GoldFramed)).Defs)) {
+            // As long as the copy below takes to have a correction, and longer.
+            off.Ask(cruise + "o2=0.45");
+            off.ReadFor(6);
+            foreach (var sensor in new[] { "o2=0.1", "o2=0.9" }) {
+                off.Engine(cruise + sensor);
+                Assert.Equal(0, off.Next().Reading!.Value.FuelTrim);
+            }
+        }
+        var path = Path.Combine(Path.GetTempPath(), $"hre_oxygen_{Environment.ProcessId}.bin");
+        RomImage.Load(InWorkspace(GoldFramed)).With(0x6005, 0xFF).Save(path);
+        try {
+            using var bench = new Bench(path, Described(path).Defs);
+            // The program waits some seconds after the start before it corrects.
+            bench.Ask(cruise + "o2=0.45");
+            bench.ReadFor(6);
+            // The correction, and the product of which it is the last factor.
+            (double Trim, double Fuel) At(string settings, double seconds) {
+                bench.Ask(settings);
+                bench.ReadFor(seconds);
+                var trim = bench.Next().Reading!.Value.FuelTrim!.Value;
+                var ram = bench.Ram("146,147,148,149");
+                var (fuel, kept) = (ram[0] | ram[1] << 8, ram[2] | ram[3] << 8);
+                output.WriteLine($"{settings}, {seconds} s: {trim:F1} % (ECU {kept / 327.68 - 100:F1} %), fuel {fuel}");
+                // It moves by a few percent a second, and the RAM is read a moment after the frame.
+                Assert.InRange(trim - (kept / 327.68 - 100), -2, 2);
+                return (trim, fuel);
+            }
+            // Full throttle ends the correction.
+            var lean = At(cruise + "o2=0.1", 5);
+            var rich = At(cruise + "o2=0.9", 5);
+            var open = At("rpm=4000 map=98 tps=90 ect=88 speed=80 in_gear o2=0.9", 2);
+            Assert.Equal(0, open.Trim);
+            Assert.InRange(lean.Trim, 10, 50);
+            Assert.True(rich.Trim < lean.Trim - 10, $"{rich.Trim} after {lean.Trim}");
+            Assert.InRange(lean.Fuel / rich.Fuel / ((100 + lean.Trim) / (100 + rich.Trim)), 0.97, 1.03);
+        } finally {
+            File.Delete(path);
+        }
     }
 
     [VirtualEcuFact(GoldBase)]

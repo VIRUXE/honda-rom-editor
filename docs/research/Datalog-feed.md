@@ -23,6 +23,7 @@ Four kinds of statement are kept apart here:
 | Fuel cut | At zero injector time | yes | At zero injector time | At zero injector time, or both halves of it | At zero injector time | At zero injector time |
 | Lambda | **no** | **no** | **no** | **no** | **no** | **no** |
 | Closed loop | **no** | **no** | **no** | **no** | **no** | **no** |
+| Correction by the oxygen sensor | **no** | **no** | **no** | **no** | **no** | yes |
 
 The older lists are those with `ram_11F` or `ram_21F`: 36 images of the P30 type and 2 of the P72 type. The lists of 23 values are in 4 images of the P30 type and 2 of the P72 type. What is not told is null in `FrameReading`, and nothing is put in its place.
 
@@ -129,6 +130,32 @@ One pipeline goes through the tables of all cams, with an accumulator for each, 
 - **Coolant**: the sensor curve the packs use as `temperature`. The emulator's 88 deg C came out as 85.5 on the eCtune and P72-type images and 87.7 on the others.
 - **Fuel cut**: `true` at an injector time of zero. Above zero it is `false` on eCtune only, where both kinds of cut that were tried had it at zero, and null elsewhere: in the P30 type the rev limiter does not show ([why](Sample-pipeline.md#fuel-cut-from-the-injector-time)). The P72 type did show both in the one image tried, but the frame does not say which type it is of; the pipeline treats null and `false` alike, so nothing hangs on it. Where a list has no `injector` but `ram_3D4` and `ram_3D5`, both at zero are a cut. That was tried on one image.
 - **Closed loop**: null. No value has been identified as its state.
+- **Correction by the oxygen sensor** (`FrameReading.FuelTrim`): below, for the one image that sends it.
+
+### The correction by the oxygen sensor
+
+The framed list of `crome gold.bin` has the words at `148` and `14A`, low byte first, as values without a name. What they are was looked for in two ways, and both agree on `148`.
+
+**Read in the listing** of the Gold ROM:
+
+- The program multiplies the fuel by the word at `148`, the last of a chain of factors, and keeps the upper half of the product at `146` (`1D6C` to `1D70`). `8000` is therefore the value that changes nothing. `FrameReader` reads the word only in an image that has those three instructions; 70 images of the corpus have them, and one of these has the word in its list.
+- The word is written at one place (`1C68`). When there is nothing to correct, `8000` goes there, or one of two words the program keeps from earlier corrections (`300`, `304`), or `8666` with certain of the bits in `112` to `115` set. Otherwise a step is added or taken off, depending on the oxygen sensor.
+- It is held within two limits, `BC15`, which is 46.9 % more, and `5E20`, 26.5 % less.
+
+**Seen on the emulator** (`trim.txt` below, one line of the record every 10 ms, and `DatalogFeedEcuTests` through the driver):
+
+- As it is, the image has the correction switched off (the byte at `6005`, `Oxygen Sensor Enabled` of `obd1-p30`, is 0). `148` stayed at `8000` from the start of the engine on, whatever the voltage of the sensor.
+- With `FF` at `6005` in a copy, at 3000 rpm and 45 kPa, it rose while the sensor stood at 0.1 V, to `BC15` and no further, and fell while it stood at 0.9 V. Each second it moved by about 5 %.
+- The fuel followed it: `146` was 507 without a correction and 689 at +35.8 %, which is 1.359 times as much.
+- With the throttle wide open it was `8000` at once.
+- From key on until the engine ran, `148` was `0000`.
+- P28-230, which has the correction switched on, did the same in larger steps and with a lower limit further down: it stood at 56 % less when the drive ended. Its stream does not send the word.
+
+So `FuelTrim` is the word x 100 / 32768 - 100, in percent: above zero the ECU gives more fuel than the map says. `0000` is no value. The two halves are sent one after the other, and a step between them can make a reading wrong by up to 256 of 32768, 0.8 % (arithmetic).
+
+**It does not say whether the loop is closed**, and `ClosedLoop` stays null. A correction passes through zero in closed loop, and in open loop the program can go on with one it has kept. Nothing is done with the value yet: a reading is counted the same whatever it is.
+
+`14A` is another factor of the same chain. It fell from `2640` to `2000` in the 15 s after the engine had started, alike with the correction on and off, and stayed there. That looks like the extra fuel after a start; it was not looked at further, and `FrameReader` does not read it.
 
 ## The clock
 
@@ -173,6 +200,21 @@ idle;       6;  rpm=850 map=35 tps=10
 low cam;    4;  rpm=3000 map=95 tps=70 speed=60 in_gear
 high cam;   4;  rpm=6500 map=95 tps=90 speed=120 in_gear vtec_pressure
 back;       4;  rpm=2500 map=50 tps=20 speed=60 in_gear
+```
+
+`trim.txt`, with `--ram 146,147,148,149,14A,14B,1C6,1C7` on `crome gold.bin` and on a copy with `FF` at `6005`:
+
+```
+key on;      2;    rpm=0 map=101
+cranking;    1.5;  rpm=300 map=95 starter
+cold;        8;    rpm=800 map=35 ect=20
+idle;        10;   rpm=800 map=35 ect=88
+cruise;      8;    rpm=3000 map=45 tps=15 speed=60 in_gear o2=0.45
+lean;        4;    rpm=3000 map=45 tps=15 speed=60 in_gear o2=0.1
+rich;        6;    rpm=3000 map=45 tps=15 speed=60 in_gear o2=0.9
+lean again;  6;    rpm=3000 map=45 tps=15 speed=60 in_gear o2=0.1
+wide open;   4;    rpm=4000 map=98 tps=90 speed=80 in_gear o2=0.9
+after;       4;    rpm=3000 map=45 tps=15 speed=60 in_gear o2=0.9
 ```
 
 `valve.txt`, with `--ram 22,11F,114` for the P30 type and `--ram 22,127,11C` for the P72 type:

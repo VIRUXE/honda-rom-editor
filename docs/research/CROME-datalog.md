@@ -63,6 +63,7 @@ Found by changing one input of the emulator's engine at a time and seeing which 
 
 - `3D4`, `3D5` of the older P30 lists also move with every input, as an injector time would; how they stand to `1C6` was not worked out, so they keep their addresses as names.
 - `112` to `115` (P30) and `11A` to `11D` (P72) read zero throughout; in the eCtune firmware `11A` to `11D` are the stored fault codes ([the eCtune page](eCtune-datalog.md)).
+- `148`, `149` of the framed list are the correction by the oxygen sensor ([how that was found](Datalog-feed.md#the-correction-by-the-oxygen-sensor)).
 - The rest are handed on under their address.
 
 ## How it was measured
