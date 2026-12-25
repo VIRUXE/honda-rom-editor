@@ -51,4 +51,14 @@ public sealed record SampleSettings {
 
     /// <summary>Which readings are taken by the state of the closed loop.</summary>
     public LoopFilter Loop { get; init; } = LoopFilter.Off;
+
+    /// <summary>
+    /// The richest reading that is believed, in lambda. What lies beyond this or
+    /// <see cref="MaxLambda"/> is far more often a sensor at its end stop, a misfire or a fuel cut
+    /// nobody was told of than a cell so far off; a cell that is so far off then stays empty.
+    /// </summary>
+    public double? MinLambda { get; init; } = 0.7;
+
+    /// <summary>The leanest reading that is believed, in lambda.</summary>
+    public double? MaxLambda { get; init; } = 1.3;
 }

@@ -15,6 +15,8 @@ public class SamplePipelineTests(ITestOutputHelper output) {
         MaxThrottleRate = null,
         MinCoolant = null,
         AfterFuelCut = null,
+        MinLambda = null,
+        MaxLambda = null,
     };
 
     /// <summary>A steady warm engine, on cell (1, 1), at <paramref name="time"/> seconds.</summary>
@@ -281,6 +283,32 @@ public class SamplePipelineTests(ITestOutputHelper output) {
     }
 
     [Fact]
+    public void AReadingBeyondTheLimitsIsLeftOut() {
+        var cells = new CellAccumulator(4, 6);
+        var pipeline = new SamplePipeline(cells, Plain with { MinLambda = 0.8, MaxLambda = 1.2 });
+        for (var n = 0; n < 11; n++) pipeline.Add(At(n * 0.02) with { Lambda = null });
+        // 0.2 s after the engine was at column 1; it then goes to column 4 in a frame whose reading is refused.
+        SampleOutcome Next(double time, double lambda, double col = 1) => pipeline.Add(At(time) with { Lambda = lambda, Col = col }).Outcome;
+        Assert.Equal(SampleOutcome.LambdaOutOfRange, Next(0.22, 0.799));
+        Assert.Equal(SampleOutcome.Counted, Next(0.24, 0.8));
+        Assert.Equal(SampleOutcome.Counted, Next(0.26, 1.2));
+        Assert.Equal(SampleOutcome.LambdaOutOfRange, Next(0.28, 1.201, col: 4));
+        Assert.Equal((2, 2), (pipeline.Count(SampleOutcome.LambdaOutOfRange), pipeline.Count(SampleOutcome.Counted)));
+        // (0.8 + 1.2) / 2
+        Assert.Equal(1, Assert.NotNull(cells.Cell(1, 1)).Lambda, 9);
+        // Where the engine was in that frame is known all the same.
+        Assert.Equal(4, pipeline.Add(At(0.48)).Pair!.Value.Col, 6);
+
+        // Each limit by itself.
+        var rich = Pipeline(Plain with { MaxLambda = 1.2 });
+        Run(rich, 0, 400, At);
+        Assert.Equal(SampleOutcome.Counted, rich.Add(At(0.42) with { Lambda = 0.1 }).Outcome);
+        Assert.Equal(SampleOutcome.LambdaOutOfRange, rich.Add(At(0.44) with { Lambda = 5 }).Outcome);
+        // What the program starts with.
+        Assert.Equal((0.7, 1.3), (new SampleSettings().MinLambda, new SampleSettings().MaxLambda));
+    }
+
+    [Fact]
     public void ATipInInsideTheDelaySpoilsThePairing() {
         var pipeline = Pipeline(Plain with { MaxThrottleRate = 20 });
         // The throttle goes from 20 to 30 percent at 1.0 s and stays there.
@@ -521,6 +549,7 @@ public class SamplePipelineTests(ITestOutputHelper output) {
     [InlineData(SampleOutcome.ThrottleMoving)]
     [InlineData(SampleOutcome.WrongLoop)]
     [InlineData(SampleOutcome.LoopNotKnown)]
+    [InlineData(SampleOutcome.LambdaOutOfRange)]
     public void OfSeveralReasonsTheFirstInTheOrderIsGiven(SampleOutcome first) {
         var pipeline = Pipeline(new SampleSettings { Delay = new TransportDelay(0.2, 0), Loop = LoopFilter.OpenOnly });
         // The last reading is refused for this reason and for every one after it in the order.
@@ -528,12 +557,12 @@ public class SamplePipelineTests(ITestOutputHelper output) {
         for (var n = 0; n <= 40; n++) {
             if (n == 38 && first <= SampleOutcome.NoOperatingPoint) pipeline.ForgetPlaces();
             last = pipeline.Add(At(n * 0.03) with {
-                Lambda = n == 40 && first <= SampleOutcome.NoReading ? null : 1,
+                Lambda = n == 40 && first <= SampleOutcome.NoReading ? null : 2,
                 Coolant = n == 40 && first <= SampleOutcome.ColdEngine ? 60 : 88,
                 FuelCut = n == 38 && first <= SampleOutcome.FuelCut,
                 Throttle = n >= 38 && first <= SampleOutcome.ThrottleMoving ? 40 : 20,
                 // The mixture of frame 40 was made between 33 and 34.
-                ClosedLoop = n <= 33 ? null : first <= SampleOutcome.WrongLoop,
+                ClosedLoop = n <= 33 && first <= SampleOutcome.LoopNotKnown ? null : first <= SampleOutcome.WrongLoop,
             });
         }
         Assert.Equal(first, last.Outcome);
@@ -553,6 +582,9 @@ public class SamplePipelineTests(ITestOutputHelper output) {
         Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { Delay = new TransportDelay(2.5, 0) }));
         Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { AfterFuelCut = -1 }));
         Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { MaxThrottleRate = double.NaN }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { MinLambda = double.NaN }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { MaxLambda = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { MinLambda = 1.2, MaxLambda = 0.8 }));
         Assert.All(Enum.GetValues<SampleOutcome>(), outcome => Assert.Equal(0, pipeline.Count(outcome)));
     }
 

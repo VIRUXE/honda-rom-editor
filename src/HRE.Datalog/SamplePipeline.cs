@@ -28,6 +28,9 @@ public enum SampleOutcome {
 
     /// <summary>The ROM does not say whether it was in closed loop, and one of the two was asked for.</summary>
     LoopNotKnown,
+
+    /// <summary>The reading is richer or leaner than is believed, and nothing above explains it.</summary>
+    LambdaOutOfRange,
 }
 
 /// <summary>A lambda reading and the place in the table its mixture was made at.</summary>
@@ -82,6 +85,10 @@ public sealed class SamplePipeline {
         if (settings.MaxThrottleRate is { } rate && !(rate >= 0)) throw new ArgumentOutOfRangeException(nameof(settings), rate, "the throttle rate is a number from zero up");
         if (settings.MinCoolant is double.NaN) throw new ArgumentOutOfRangeException(nameof(settings), settings.MinCoolant, "the coolant temperature is a number");
         if (settings.AfterFuelCut is { } after && !(after >= 0)) throw new ArgumentOutOfRangeException(nameof(settings), after, "the time after a fuel cut is a number from zero up");
+        foreach (var limit in new[] { settings.MinLambda, settings.MaxLambda }) {
+            if (limit is { } lambda && !(lambda > 0)) throw new ArgumentOutOfRangeException(nameof(settings), lambda, "a limit of lambda is a number above zero");
+        }
+        if (settings.MinLambda > settings.MaxLambda) throw new ArgumentOutOfRangeException(nameof(settings), settings.MinLambda, "the lower limit of lambda is below the upper one");
         this.cells = cells;
         this.settings = settings;
     }
@@ -207,6 +214,7 @@ public sealed class SamplePipeline {
             if (before.ClosedLoop == !closed || after.ClosedLoop == !closed) return new(SampleOutcome.WrongLoop, null);
             if (before.ClosedLoop is null || after.ClosedLoop is null) return new(SampleOutcome.LoopNotKnown, null);
         }
+        if (lambda < settings.MinLambda || lambda > settings.MaxLambda) return new(SampleOutcome.LambdaOutOfRange, null);
 
         var share = after.Time > before.Time ? (made - before.Time) / (after.Time - before.Time) : 0;
         // Every sample since the places start has one.

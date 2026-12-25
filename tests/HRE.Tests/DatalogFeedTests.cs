@@ -45,6 +45,8 @@ public class DatalogFeedTests {
         MaxThrottleRate = null,
         MinCoolant = null,
         AfterFuelCut = null,
+        MinLambda = null,
+        MaxLambda = null,
     };
 
     /// <summary>A lambda of 1 at 100 counts, for a wideband somebody wired to the input.</summary>

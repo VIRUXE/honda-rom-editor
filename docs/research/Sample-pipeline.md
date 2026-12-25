@@ -91,6 +91,7 @@ A sample is held against them in this order, and the first that refuses it gives
 | `FuelCut` | Fuel was cut anywhere from some time before the mixture was made up to the reading | `AfterFuelCut` | 0.5 s |
 | `ThrottleMoving` | The throttle moved faster than this anywhere between the mixture and the reading | `MaxThrottleRate` | 20 % a second |
 | `WrongLoop`, `LoopNotKnown` | The state of the closed loop was not the one asked for, or not known | `Loop` | Off |
+| `LambdaOutOfRange` | The reading is below the one limit or above the other | `MinLambda`, `MaxLambda` | 0.7 and 1.3 |
 
 A setting of null switches a filter off; for `Loop` it is `Off`.
 
@@ -101,6 +102,12 @@ A setting of null switches a filter off; for `Loop` it is `Off`.
 - **After a fuel cut.** The sensor reads air during a cut, and the exhaust of the last cut stroke arrives one delay after the fuel is back. `AfterFuelCut` comes on top of the delay: half a second for the walls of the intake to be wet again and the sensor to come back from its end stop. Zero leaves out what is read from the first frame of the cut until one delay after its last.
 - **Before a fuel cut.** What is read in the first moments of a cut was made just before it, with the fuel on, and could be counted if the delay were exactly right. It is refused, whatever number `AfterFuelCut` is; only null, which switches the filter off, lets it in. Where the real delay is shorter than the one set, that reading is already of air, and air is so far from any mixture that a few such readings outweigh many good ones on a cell. The delay is a judgement until it is measured, and what is lost is one delay's worth of readings for each cut. That is reasoning; it was not tried on a log.
 - **Not known.** Where a frame does not say whether fuel was cut, or how warm the engine is, nothing is refused for it: a filter acts on what it knows, and refusing all would make the protocol useless for tuning. `ClosedOnly` and `OpenOnly` are the other way round: whoever asks for one of them gets only readings known to be so, and `LoopNotKnown` tells them that the ROM does not say.
+
+- **Lambda beyond the limits.** A reading of 1.4 is far more often a sensor at its end stop, a misfire or a cut that no frame told of than a cell that is 40 % lean. Such readings are few and far out, and pull a cell more than many good ones.
+  - **Last in the order**, so that a reading of a known fuel cut is called that. What is counted here is what nothing else explains. A count that grows is a sign: of a sensor that is not what was said, of cuts the ROM does not tell of, or of a map that is a long way off.
+  - **0.7 and 1.3 are a judgement.** The settings file a CROME user has starts at 0.80 and 1.20 (`MinLambda` and `MaxLambda` in `crome.ini`). That is close to where a map is tuned to on purpose: an engine with a turbo is run at about 0.8 at full load, and a cell a little rich of that would be refused. After a change of injectors a map can be off by more than 20 % too.
+  - **What the limits cost.** A cell that really is beyond them stays empty and looks as if the engine had never been there; only the count tells. Whoever starts from a map that far off has to widen them or set them to null.
+  - **What they do not catch.** A sensor whose table ends inside the limits reads air as that end, 1.25 for one, and that is counted.
 
 ### Closed loop
 
@@ -185,6 +192,6 @@ rich;        3;    rpm=3000 map=45 tps=15 speed=60 in_gear o2=0.9
 
 - Nothing was tried on a car or with a log from one: not the delay, not the defaults.
 - A cut that ended while frames were being lost, before the log began or before the clock started again is not known of. The readings straight after can be lean from it.
-- Nothing refuses a reading at the end of the sensor's range. A sensor in air may stay at the leanest number it can give, which is a number like any other. It matters at a rev limiter whose cut the protocol does not report, as with the three P30-type images above: those readings are counted, and make the cells at the top of the table look very lean.
+- A sensor in air stays at the leanest number it can give. Where that is within `MaxLambda` nothing refuses it. It matters at a rev limiter whose cut the protocol does not report, as with the three P30-type images above: those readings are then counted, and make the cells at the top of the table look very lean. The pipeline does not know the ends of the sensor's curve; `MaxLambda` set a little below the leaner one does it.
 - Fuel is also added for a moment when the throttle opens. The filter looks a tenth of a second back from where the mixture was made, and to the frame before that; an enrichment that lasts longer than that is counted.
 - No value for the closed loop was looked for among those without a name.
