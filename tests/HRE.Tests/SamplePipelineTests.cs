@@ -309,6 +309,17 @@ public class SamplePipelineTests(ITestOutputHelper output) {
     }
 
     [Fact]
+    public void TwoLimitsThatAreTheSameLetThroughWhatIsAtThem() {
+        var pipeline = Pipeline(Plain with { MinLambda = 1, MaxLambda = 1, MinCoolant = 88, MaxCoolant = 88 });
+        Run(pipeline, 0, 400, At);
+        Assert.Equal(SampleOutcome.Counted, pipeline.Add(At(0.42)).Outcome);
+        Assert.Equal(SampleOutcome.LambdaOutOfRange, pipeline.Add(At(0.44) with { Lambda = 0.999 }).Outcome);
+        Assert.Equal(SampleOutcome.LambdaOutOfRange, pipeline.Add(At(0.46) with { Lambda = 1.001 }).Outcome);
+        Assert.Equal(SampleOutcome.ColdEngine, pipeline.Add(At(0.48) with { Coolant = 87.9 }).Outcome);
+        Assert.Equal(SampleOutcome.HotEngine, pipeline.Add(At(0.5) with { Coolant = 88.1 }).Outcome);
+    }
+
+    [Fact]
     public void AnEngineThatIsTooHotIsLeftOutWhereItIsAskedFor() {
         var pipeline = Pipeline(Plain with { MinCoolant = 70, MaxCoolant = 100 });
         Run(pipeline, 0, 400, At);

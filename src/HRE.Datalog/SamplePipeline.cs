@@ -97,13 +97,13 @@ public sealed class SamplePipeline {
         if (settings.MaxThrottleRate is { } rate && !(rate >= 0)) throw new ArgumentOutOfRangeException(nameof(settings), rate, "the throttle rate is a number from zero up");
         if (settings.MinCoolant is double.NaN) throw new ArgumentOutOfRangeException(nameof(settings), settings.MinCoolant, "the coolant temperature is a number");
         if (settings.MaxCoolant is double.NaN) throw new ArgumentOutOfRangeException(nameof(settings), settings.MaxCoolant, "the coolant temperature is a number");
-        if (settings.MinCoolant > settings.MaxCoolant) throw new ArgumentOutOfRangeException(nameof(settings), settings.MinCoolant, "the lowest coolant temperature is below the highest");
+        if (settings.MinCoolant > settings.MaxCoolant) throw new ArgumentOutOfRangeException(nameof(settings), settings.MinCoolant, "the lowest coolant temperature is not above the highest");
         if (settings.MinThrottle is double.NaN) throw new ArgumentOutOfRangeException(nameof(settings), settings.MinThrottle, "the throttle is a number of percent");
         if (settings.AfterFuelCut is { } after && !(after >= 0)) throw new ArgumentOutOfRangeException(nameof(settings), after, "the time after a fuel cut is a number from zero up");
         foreach (var limit in new[] { settings.MinLambda, settings.MaxLambda }) {
             if (limit is { } lambda && !(lambda > 0)) throw new ArgumentOutOfRangeException(nameof(settings), lambda, "a limit of lambda is a number above zero");
         }
-        if (settings.MinLambda > settings.MaxLambda) throw new ArgumentOutOfRangeException(nameof(settings), settings.MinLambda, "the lower limit of lambda is below the upper one");
+        if (settings.MinLambda > settings.MaxLambda) throw new ArgumentOutOfRangeException(nameof(settings), settings.MinLambda, "the lower limit of lambda is not above the upper one");
         this.cells = cells;
         this.settings = settings;
     }

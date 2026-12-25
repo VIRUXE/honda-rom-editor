@@ -42,7 +42,7 @@ public sealed record SampleSettings {
     /// <summary>The coolant temperature from which an engine counts as warm, in degrees Celsius.</summary>
     public double? MinCoolant { get; init; } = 70;
 
-    /// <summary>The coolant temperature up to which readings are taken, in degrees Celsius. Off unless set.</summary>
+    /// <summary>The coolant temperature up to which readings are taken, in degrees Celsius; not below <see cref="MinCoolant"/>. Off unless set.</summary>
     public double? MaxCoolant { get; init; }
 
     /// <summary>
@@ -65,6 +65,7 @@ public sealed record SampleSettings {
     /// The richest reading that is believed, in lambda. What lies beyond this or
     /// <see cref="MaxLambda"/> is far more often a sensor at its end stop, a misfire or a fuel cut
     /// nobody was told of than a cell so far off; a cell that is so far off then stays empty.
+    /// A reading at a limit is believed, so the two may be the same.
     /// </summary>
     public double? MinLambda { get; init; } = 0.7;
 
