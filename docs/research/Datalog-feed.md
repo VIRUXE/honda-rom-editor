@@ -30,7 +30,17 @@ The older lists are those with `ram_11F` or `ram_21F`: 36 images of the P30 type
 
 **No ROM sends lambda.** What every protocol sends, as `o2`, is the voltage at the ECU's oxygen sensor input: `05`, `17` and `2E` at 0.1, 0.45 and 0.9 V on the emulator, about 51 counts to the volt. That input is made for the factory sensor, which says rich or lean and close to lambda 1 no number worth averaging. Some people wire the output of a wideband controller there, and then the count does mean a lambda, but neither the ROM nor the frame says that they did, nor on what scale.
 
-So `FrameReader` gives no lambda, every sample ends as `NoReading`, and nothing is counted, until the caller sets `FrameReader.Lambda`: what makes lambda of the stored count. That is for a user who knows what is wired to the input. What it gives that is no lambda, which is zero, less, infinite or not a number, is no reading: a scale that runs below zero at one end of the voltage stops nothing. `SamplePipeline` by itself refuses a lambda of zero or less with an exception, as before. No curve for any sensor is in the program. A wideband read by the PC on a cable of its own would come in by another road, which is not built.
+So `FrameReader` gives no lambda, every sample ends as `NoReading`, and nothing is counted, until the caller sets `FrameReader.Lambda`: what makes lambda of the stored count. That is for a user who knows what is wired to the input. What it gives that is no lambda, which is zero, less, infinite or not a number, is no reading: a scale that runs below zero at one end of the voltage stops nothing. `SamplePipeline` by itself refuses a lambda of zero or less with an exception, as before. A wideband read by the PC on a cable of its own would come in by another road, which is not built.
+
+`SensorCurve` makes that function from the table of voltages and lambdas a maker gives with a controller. `SensorCurve.OfCount` is what `FrameReader.Lambda` takes.
+
+- **The line** (arithmetic, in `SensorCurveTests`). Straight from each point to the next. Beyond the first and the last point lambda stays that of the point: past the end of its table a sensor is at its end stop, and a line drawn further would make up numbers. The voltages have to rise from point to point, and lambda has to be above zero; other points are refused with the reason.
+- **Volts are the count x 5 / 255.** The value is one byte in every protocol. Seen on the emulator, on an image each of the P30 type, the P72 type, the HRE stream's program and eCtune: `00`, `05`, `17`, `2E`, `33`, `66`, `7F`, `99`, `CC` and `FF` at 0, 0.1, 0.45, 0.9, 1, 2, 2.5, 3, 4 and 5 V. The emulator's converter has 5 V as its full scale; that a real ECU's has is taken from there and was not measured. A converter that ends at 5.1 V would read 2 % low in volts.
+- **The byte is the upper eight bits of ten**, so a reading is low by up to one count, 0.02 V. On a sensor that gives 0.2 of lambda a volt that is 0.004. Nothing is rounded besides.
+- **`Offset`**, in lambda, is added to every reading, for a controller that is known to be off. It is 0 unless set.
+- **A curve that is flat around lambda 1 carries a warning.** That is the shape of a narrowband sensor: the voltage goes from one end to the other while lambda stays near 1, so it says rich or lean and not how much. The curve is used all the same if the user wants it. Flat is, by judgement: a stretch of 0.1 V or more within 0.02 of lambda 1, on which lambda changes by less than 0.05 a volt. A sensor written down with a single point at 1 and slopes to both sides is not found out by that.
+
+**No sensor's curve is in the program.** The user types one in. To ship any, the maker's own data for it would be needed.
 
 ## The column
 
