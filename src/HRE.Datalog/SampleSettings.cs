@@ -42,6 +42,15 @@ public sealed record SampleSettings {
     /// <summary>The coolant temperature from which an engine counts as warm, in degrees Celsius.</summary>
     public double? MinCoolant { get; init; } = 70;
 
+    /// <summary>The coolant temperature up to which readings are taken, in degrees Celsius. Off unless set.</summary>
+    public double? MaxCoolant { get; init; }
+
+    /// <summary>
+    /// How far open the throttle must have been where the mixture was made, in percent. Off unless
+    /// set. The percent are those of the reader's line, which on a car can be off at its ends.
+    /// </summary>
+    public double? MinThrottle { get; init; }
+
     /// <summary>
     /// How long after a fuel cut the mixture is still not trusted, in seconds. The delay comes on
     /// top of it. Zero leaves out what is read from the start of the cut to one delay after its

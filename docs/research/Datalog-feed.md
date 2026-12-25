@@ -105,7 +105,7 @@ One pipeline goes through the tables of all cams, with an accumulator for each, 
 ## The other values
 
 - **Engine speed**: 1,875,000 / `rpm_period`, as on the pages of the protocols.
-- **Throttle**: 10 + (`tps` - 45) x 90 / 185 percent, the line through 45 counts at 10 % and 230 at 100 % of the [sample pipeline](Sample-pipeline.md#the-filters). Those are the ends of the emulator's sensor. A real one can end elsewhere, and only how fast the throttle moves is judged, so the error is that of the slope.
+- **Throttle**: 10 + (`tps` - 45) x 90 / 185 percent, the line through 45 counts at 10 % and 230 at 100 % of the [sample pipeline](Sample-pipeline.md#the-filters). Those are the ends of the emulator's sensor. A real one can end elsewhere. For how fast the throttle moves the error is that of the slope. `MinThrottle`, which is off unless the user sets it, goes by the percent itself: on a car whose shut throttle reads 5 % here, a limit of 5 lets it through.
 - **Coolant**: the sensor curve the packs use as `temperature`. The emulator's 88 deg C came out as 85.5 on the eCtune and P72-type images and 87.7 on the others.
 - **Fuel cut**: `true` at an injector time of zero. Above zero it is `false` on eCtune only, where both kinds of cut that were tried had it at zero, and null elsewhere: in the P30 type the rev limiter does not show ([why](Sample-pipeline.md#fuel-cut-from-the-injector-time)). The P72 type did show both in the one image tried, but the frame does not say which type it is of; the pipeline treats null and `false` alike, so nothing hangs on it. Where a list has no `injector` but `ram_3D4` and `ram_3D5`, both at zero are a cut. That was tried on one image.
 - **Closed loop**: null. No value has been identified as its state.

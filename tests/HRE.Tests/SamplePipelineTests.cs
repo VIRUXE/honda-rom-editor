@@ -309,6 +309,33 @@ public class SamplePipelineTests(ITestOutputHelper output) {
     }
 
     [Fact]
+    public void AnEngineThatIsTooHotIsLeftOutWhereItIsAskedFor() {
+        var pipeline = Pipeline(Plain with { MinCoolant = 70, MaxCoolant = 100 });
+        Run(pipeline, 0, 400, At);
+        Assert.Equal(SampleOutcome.HotEngine, pipeline.Add(At(0.42) with { Coolant = 100.1 }).Outcome);
+        Assert.Equal(SampleOutcome.Counted, pipeline.Add(At(0.44) with { Coolant = 100 }).Outcome);
+        Assert.Equal(SampleOutcome.ColdEngine, pipeline.Add(At(0.46) with { Coolant = 60 }).Outcome);
+        Assert.Equal(SampleOutcome.Counted, pipeline.Add(At(0.48) with { Coolant = null }).Outcome);
+        Assert.Null(new SampleSettings().MaxCoolant);
+    }
+
+    [Fact]
+    public void AThrottleThatWasTooFarShutWhereTheMixtureWasMadeLeavesTheReadingOut() {
+        var pipeline = Pipeline(Plain with { MinThrottle = 15 });
+        // 20 percent, 10 from 1.0 to 1.18 s, and 15, the limit itself, from there on.
+        var results = Run(pipeline, 0, 2000, t => At(t) with { Throttle = t < 0.999 ? 20 : t < 1.199 ? 10 : 15 });
+        // The mixture read at 1.1 was made at 0.9: the throttle of the reading does not count.
+        Assert.Equal(SampleOutcome.Counted, results[1100].Outcome);
+        // Those made at 1.0 to 1.18 are of the shut throttle. The mixture of 1.2 s was made with 15.
+        for (var ms = 1200; ms <= 1380; ms += 20) Assert.Equal(SampleOutcome.ThrottleLow, results[ms].Outcome);
+        Assert.Equal(SampleOutcome.Counted, results[1420].Outcome);
+        // One made between a frame of 20 and one of 10 is left out as well: 0.21 before 1.2 is 0.99.
+        var between = Pipeline(Plain with { MinThrottle = 15, Delay = new TransportDelay(0.21, 0) });
+        Assert.Equal(SampleOutcome.ThrottleLow, Run(between, 0, 1200, t => At(t) with { Throttle = t < 0.999 ? 20 : 10 })[1200].Outcome);
+        Assert.Null(new SampleSettings().MinThrottle);
+    }
+
+    [Fact]
     public void ATipInInsideTheDelaySpoilsThePairing() {
         var pipeline = Pipeline(Plain with { MaxThrottleRate = 20 });
         // The throttle goes from 20 to 30 percent at 1.0 s and stays there.
@@ -544,23 +571,26 @@ public class SamplePipelineTests(ITestOutputHelper output) {
     [Theory]
     [InlineData(SampleOutcome.NoReading)]
     [InlineData(SampleOutcome.ColdEngine)]
+    [InlineData(SampleOutcome.HotEngine)]
     [InlineData(SampleOutcome.NoOperatingPoint)]
     [InlineData(SampleOutcome.FuelCut)]
     [InlineData(SampleOutcome.ThrottleMoving)]
+    [InlineData(SampleOutcome.ThrottleLow)]
     [InlineData(SampleOutcome.WrongLoop)]
     [InlineData(SampleOutcome.LoopNotKnown)]
     [InlineData(SampleOutcome.LambdaOutOfRange)]
     public void OfSeveralReasonsTheFirstInTheOrderIsGiven(SampleOutcome first) {
-        var pipeline = Pipeline(new SampleSettings { Delay = new TransportDelay(0.2, 0), Loop = LoopFilter.OpenOnly });
-        // The last reading is refused for this reason and for every one after it in the order.
+        var pipeline = Pipeline(new SampleSettings { Delay = new TransportDelay(0.2, 0), Loop = LoopFilter.OpenOnly, MaxCoolant = 100, MinThrottle = 30 });
+        // The last reading is refused for this reason and for every one after it in the order, but
+        // that no engine is cold and hot at once.
         SampleResult last = default;
         for (var n = 0; n <= 40; n++) {
             if (n == 38 && first <= SampleOutcome.NoOperatingPoint) pipeline.ForgetPlaces();
             last = pipeline.Add(At(n * 0.03) with {
                 Lambda = n == 40 && first <= SampleOutcome.NoReading ? null : 2,
-                Coolant = n == 40 && first <= SampleOutcome.ColdEngine ? 60 : 88,
+                Coolant = n < 40 || first > SampleOutcome.HotEngine ? 88 : first == SampleOutcome.HotEngine ? 110 : 60,
                 FuelCut = n == 38 && first <= SampleOutcome.FuelCut,
-                Throttle = n >= 38 && first <= SampleOutcome.ThrottleMoving ? 40 : 20,
+                Throttle = (n >= 38 && first <= SampleOutcome.ThrottleMoving ? 20 : 0) + (first <= SampleOutcome.ThrottleLow ? 20 : 40),
                 // The mixture of frame 40 was made between 33 and 34.
                 ClosedLoop = n <= 33 && first <= SampleOutcome.LoopNotKnown ? null : first <= SampleOutcome.WrongLoop,
             });
@@ -582,6 +612,9 @@ public class SamplePipelineTests(ITestOutputHelper output) {
         Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { Delay = new TransportDelay(2.5, 0) }));
         Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { AfterFuelCut = -1 }));
         Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { MaxThrottleRate = double.NaN }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { MaxCoolant = double.NaN }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { MinCoolant = 90, MaxCoolant = 80 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { MinThrottle = double.NaN }));
         Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { MinLambda = double.NaN }));
         Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { MaxLambda = 0 }));
         Assert.Throws<ArgumentOutOfRangeException>(() => Pipeline(Plain with { MinLambda = 1.2, MaxLambda = 0.8 }));

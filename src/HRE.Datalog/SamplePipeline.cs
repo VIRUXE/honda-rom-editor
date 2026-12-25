@@ -11,6 +11,9 @@ public enum SampleOutcome {
     /// <summary>The engine was below the temperature it is tuned at.</summary>
     ColdEngine,
 
+    /// <summary>The engine was above the temperature the user set as the highest.</summary>
+    HotEngine,
+
     /// <summary>
     /// It is not known where the engine was one delay earlier: the log has only begun, too many
     /// frames were lost, the table changed, a frame did not tell, or the engine stands still.
@@ -22,6 +25,9 @@ public enum SampleOutcome {
 
     /// <summary>The throttle moved too fast between the mixture and its reading.</summary>
     ThrottleMoving,
+
+    /// <summary>The throttle was less open than the user asked for where the mixture was made.</summary>
+    ThrottleLow,
 
     /// <summary>The ECU was in closed loop where open loop was asked for, or the other way round.</summary>
     WrongLoop,
@@ -84,6 +90,9 @@ public sealed class SamplePipeline {
         if (!(settings.Delay.Turns >= 0) || !double.IsFinite(settings.Delay.Turns)) throw new ArgumentOutOfRangeException(nameof(settings), settings.Delay, "the turns of the delay are a number from zero up");
         if (settings.MaxThrottleRate is { } rate && !(rate >= 0)) throw new ArgumentOutOfRangeException(nameof(settings), rate, "the throttle rate is a number from zero up");
         if (settings.MinCoolant is double.NaN) throw new ArgumentOutOfRangeException(nameof(settings), settings.MinCoolant, "the coolant temperature is a number");
+        if (settings.MaxCoolant is double.NaN) throw new ArgumentOutOfRangeException(nameof(settings), settings.MaxCoolant, "the coolant temperature is a number");
+        if (settings.MinCoolant > settings.MaxCoolant) throw new ArgumentOutOfRangeException(nameof(settings), settings.MinCoolant, "the lowest coolant temperature is below the highest");
+        if (settings.MinThrottle is double.NaN) throw new ArgumentOutOfRangeException(nameof(settings), settings.MinThrottle, "the throttle is a number of percent");
         if (settings.AfterFuelCut is { } after && !(after >= 0)) throw new ArgumentOutOfRangeException(nameof(settings), after, "the time after a fuel cut is a number from zero up");
         foreach (var limit in new[] { settings.MinLambda, settings.MaxLambda }) {
             if (limit is { } lambda && !(lambda > 0)) throw new ArgumentOutOfRangeException(nameof(settings), lambda, "a limit of lambda is a number above zero");
@@ -193,6 +202,7 @@ public sealed class SamplePipeline {
     private SampleResult Judge(Sample sample) {
         if (sample.Lambda is not { } lambda || !double.IsFinite(lambda)) return new(SampleOutcome.NoReading, null);
         if (sample.Coolant < settings.MinCoolant) return new(SampleOutcome.ColdEngine, null);
+        if (sample.Coolant > settings.MaxCoolant) return new(SampleOutcome.HotEngine, null);
 
         // The two samples around the moment the mixture was made.
         var made = sample.Time - settings.Delay.At(sample.Rpm);
@@ -209,6 +219,7 @@ public sealed class SamplePipeline {
                 if (history[i].ThrottleRate > most) return new(SampleOutcome.ThrottleMoving, null);
             }
         }
+        if (Math.Min(before.Throttle, after.Throttle) < settings.MinThrottle) return new(SampleOutcome.ThrottleLow, null);
         if (settings.Loop != LoopFilter.Off) {
             var closed = settings.Loop == LoopFilter.ClosedOnly;
             if (before.ClosedLoop == !closed || after.ClosedLoop == !closed) return new(SampleOutcome.WrongLoop, null);

@@ -215,8 +215,8 @@ public sealed class FrameReader {
 
     /// <summary>
     /// The throttle on the line through the two ends of the sensor of the notes: 45 counts at
-    /// 10 percent and 230 at 100. Only how fast it moves is judged, so a sensor whose ends are
-    /// elsewhere changes little.
+    /// 10 percent and 230 at 100. How fast it moves is judged by it, for which a sensor whose ends
+    /// are elsewhere changes little, and how far open it is only where the user sets a limit.
     /// </summary>
     private static double Percent(int tps) => 10 + (tps - 45) * 90 / 185.0;
 
