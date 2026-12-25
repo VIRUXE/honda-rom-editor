@@ -69,7 +69,7 @@ The drivers share one interface, `IDatalogDriver`: the layout of a frame, `Conne
 |---|---|
 | `FuelTables` | Finds the fuel tables among the parameters of a ROM: one for each cam, and the second set of eCtune |
 | `FrameReader` | Says what a frame means: the fuel table in use, the place in it, engine speed, throttle, coolant, fuel cut, and the correction by the oxygen sensor where a frame has it. What the frame does not tell is null, and why it has no place is said |
-| `SensorCurve`, `SensorIni` | What the voltage of a wideband means in lambda, by the points of its table; and the sensors of a CROME user's `wideband.ini` as such curves |
+| `SensorCurve` | What the voltage of a wideband means in lambda, by the points of its table |
 | `DatalogFeed` | Owns the driver, the pipeline and an accumulator for each fuel table. Each call of `Read` asks for one frame and returns what became of it; it counts the outcomes |
 
 - **The feed has no thread and no timer.** Its `Read` waits as long as the driver's does. Whoever calls it from a thread reads its counts and cells from the same thread.
