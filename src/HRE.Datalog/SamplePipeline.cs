@@ -5,6 +5,12 @@ public enum SampleOutcome {
     /// <summary>The reading was counted on the cells the engine was at when the mixture was made.</summary>
     Counted,
 
+    /// <summary>
+    /// The sensor gave a voltage that is no mixture: at its end stop, unplugged, warming up or on
+    /// a fault. What else the frame says is kept for the readings after it.
+    /// </summary>
+    NotMeasuring,
+
     /// <summary>The frame has no lambda reading. What else it says is kept for the readings after it.</summary>
     NoReading,
 
@@ -200,6 +206,7 @@ public sealed class SamplePipeline {
     }
 
     private SampleResult Judge(Sample sample) {
+        if (sample.NotMeasuring) return new(SampleOutcome.NotMeasuring, null);
         if (sample.Lambda is not { } lambda || !double.IsFinite(lambda)) return new(SampleOutcome.NoReading, null);
         if (sample.Coolant < settings.MinCoolant) return new(SampleOutcome.ColdEngine, null);
         if (sample.Coolant > settings.MaxCoolant) return new(SampleOutcome.HotEngine, null);

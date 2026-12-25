@@ -85,6 +85,7 @@ A sample is held against them in this order, and the first that refuses it gives
 
 | Reason | Refused when | Setting | Default |
 |---|---|---|---|
+| `NotMeasuring` | The sensor gave a voltage that is no mixture: it is at an end of its curve, unplugged, warming up or on a fault | Cannot be off | |
 | `NoReading` | The frame has no lambda, or one that is infinite or not a number | Cannot be off | |
 | `ColdEngine` | The coolant is below a temperature | `MinCoolant` | 70 deg C |
 | `HotEngine` | The coolant is above a temperature | `MaxCoolant` | Off |
@@ -97,6 +98,7 @@ A sample is held against them in this order, and the first that refuses it gives
 
 A setting of null switches a filter off; for `Loop` it is `Off`.
 
+- **The sensor does not measure.** A lambda for the end of a curve can be one that could be true, so the limits below do not find it. Which voltages those are is a matter of [the sensor's curve](Datalog-feed.md#lambda); the pipeline is told by `Sample.NotMeasuring`. The frame is remembered like any other, as one without a reading is.
 - **No reading.** Such a frame is remembered like any other: the place it gives, its throttle and its fuel cut count for the readings after it. A sensor may well give nothing during a cut, and the cut has to be known all the same. A lambda of zero or below is not a missing reading but a fault in how it was worked out, and throws.
 - **Coolant.** A cold engine is given more fuel on purpose, by corrections that are not in the fuel map. 70 deg C is a judgement: below the 88 the emulator's warm engine stands at, by a margin.
 - **Throttle, over the whole stretch.** A throttle opened between the mixture and its reading changes the fuel, the air and the delay on the way. When the reading comes the throttle may be steady again, so looking at the throttle of the reading's own frame would let it pass.
@@ -111,7 +113,7 @@ A setting of null switches a filter off; for `Loop` it is `Off`.
   - **Last in the order**, so that a reading of a known fuel cut is called that. What is counted here is what nothing else explains. A count that grows is a sign: of a sensor that is not what was said, of cuts the ROM does not tell of, or of a map that is a long way off.
   - **0.7 and 1.3 are a judgement.** The settings file a CROME user has starts at 0.80 and 1.20 (`MinLambda` and `MaxLambda` in `crome.ini`). That is close to where a map is tuned to on purpose: an engine with a turbo is run at about 0.8 at full load, and a cell a little rich of that would be refused. After a change of injectors a map can be off by more than 20 % too.
   - **What the limits cost.** A cell that really is beyond them stays empty and looks as if the engine had never been there; only the count tells. Whoever starts from a map that far off has to widen them or set them to null.
-  - **What they do not catch.** A sensor whose table ends inside the limits reads air as that end, 1.25 for one, and that is counted.
+  - **What they do not have to catch** is a sensor at the end of its table where that lies inside the limits, 1.23 for one: that is `NotMeasuring`.
 
 ### Closed loop
 
@@ -196,6 +198,6 @@ rich;        3;    rpm=3000 map=45 tps=15 speed=60 in_gear o2=0.9
 
 - Nothing was tried on a car or with a log from one: not the delay, not the defaults.
 - A cut that ended while frames were being lost, before the log began or before the clock started again is not known of. The readings straight after can be lean from it.
-- A sensor in air stays at the leanest number it can give. Where that is within `MaxLambda` nothing refuses it. It matters at a rev limiter whose cut the protocol does not report, as with the three P30-type images above: those readings are then counted, and make the cells at the top of the table look very lean. The pipeline does not know the ends of the sensor's curve; `MaxLambda` set a little below the leaner one does it.
+- A sensor in air goes to the end of its curve, and those readings are left out. On its way there and back it passes through every lambda in between. At a rev limiter whose cut the protocol does not report, as with the three P30-type images above, the readings of that way are counted where they are within `MinLambda` and `MaxLambda`. How many they are on a car was not seen.
 - Fuel is also added for a moment when the throttle opens. The filter looks a tenth of a second back from where the mixture was made, and to the frame before that; an enrichment that lasts longer than that is counted.
 - The state of the closed loop was not found among the values without a name. The Gold ROM's frame has the size of the correction by the oxygen sensor, [which does not tell it](Datalog-feed.md#the-correction-by-the-oxygen-sensor). The pipeline does not use it.

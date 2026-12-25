@@ -458,21 +458,30 @@ public class SamplePipelineTests(ITestOutputHelper output) {
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
-    [InlineData(double.NegativeInfinity)]
-    public void AFrameWithoutAReadingStillSaysWhereTheEngineWas(double? lambda) {
+    [InlineData(null, false)]
+    [InlineData(double.NaN, false)]
+    [InlineData(double.PositiveInfinity, false)]
+    [InlineData(double.NegativeInfinity, false)]
+    [InlineData(null, true)]    // the sensor was at its end stop
+    public void AFrameWithoutAReadingStillSaysWhereTheEngineWas(double? lambda, bool notMeasuring) {
         var pipeline = Pipeline(Plain with { MaxThrottleRate = 20 });
         Run(pipeline, 0, 380, At);
-        Assert.Equal(new SampleResult(SampleOutcome.NoReading, null), pipeline.Add(At(0.4) with { Col = 3, Lambda = lambda }));
+        var expected = notMeasuring ? SampleOutcome.NotMeasuring : SampleOutcome.NoReading;
+        Assert.Equal(new SampleResult(expected, null), pipeline.Add(At(0.4) with { Col = 3, Lambda = lambda, NotMeasuring = notMeasuring }));
+        Assert.Equal((1, 1), (pipeline.Count(expected), pipeline.Count(SampleOutcome.NoReading) + pipeline.Count(SampleOutcome.NotMeasuring)));
         var after = Run(pipeline, 420, 620, At);
         Assert.InRange(Assert.NotNull(after[600].Pair).Col, 2.999, 3);
 
         // And how the throttle stood.
         Run(pipeline, 640, 980, At);
-        pipeline.Add(At(1) with { Throttle = 30, Lambda = lambda });
+        pipeline.Add(At(1) with { Throttle = 30, Lambda = lambda, NotMeasuring = notMeasuring });
         Assert.Equal(SampleOutcome.ThrottleMoving, Run(pipeline, 1020, 1200, At)[1200].Outcome);
+
+        // And that fuel was cut.
+        var cut = Pipeline(Plain with { AfterFuelCut = 0 });
+        Run(cut, 0, 380, At);
+        cut.Add(At(0.4) with { FuelCut = true, Lambda = lambda, NotMeasuring = notMeasuring });
+        Assert.Equal(SampleOutcome.FuelCut, Run(cut, 420, 600, At)[600].Outcome);
     }
 
     [Fact]
@@ -569,6 +578,7 @@ public class SamplePipelineTests(ITestOutputHelper output) {
     }
 
     [Theory]
+    [InlineData(SampleOutcome.NotMeasuring)]
     [InlineData(SampleOutcome.NoReading)]
     [InlineData(SampleOutcome.ColdEngine)]
     [InlineData(SampleOutcome.HotEngine)]
@@ -588,6 +598,7 @@ public class SamplePipelineTests(ITestOutputHelper output) {
             if (n == 38 && first <= SampleOutcome.NoOperatingPoint) pipeline.ForgetPlaces();
             last = pipeline.Add(At(n * 0.03) with {
                 Lambda = n == 40 && first <= SampleOutcome.NoReading ? null : 2,
+                NotMeasuring = n == 40 && first == SampleOutcome.NotMeasuring,
                 Coolant = n < 40 || first > SampleOutcome.HotEngine ? 88 : first == SampleOutcome.HotEngine ? 110 : 60,
                 FuelCut = n == 38 && first <= SampleOutcome.FuelCut,
                 Throttle = (n >= 38 && first <= SampleOutcome.ThrottleMoving ? 20 : 0) + (first <= SampleOutcome.ThrottleLow ? 20 : 40),

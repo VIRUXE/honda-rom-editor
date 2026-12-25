@@ -69,12 +69,12 @@ The drivers share one interface, `IDatalogDriver`: the layout of a frame, `Conne
 |---|---|
 | `FuelTables` | Finds the fuel tables among the parameters of a ROM: one for each cam, and the second set of eCtune |
 | `FrameReader` | Says what a frame means: the fuel table in use, the place in it, engine speed, throttle, coolant, fuel cut, and the correction by the oxygen sensor where a frame has it. What the frame does not tell is null, and why it has no place is said |
-| `SensorCurve` | What the voltage of a wideband means in lambda, by the points of its table |
+| `SensorCurve` | What the voltage of a wideband means in lambda, by the points of its table, and at which voltages it does not measure |
 | `DatalogFeed` | Owns the driver, the pipeline and an accumulator for each fuel table. Each call of `Read` asks for one frame and returns what became of it; it counts the outcomes |
 
 - **The feed has no thread and no timer.** Its `Read` waits as long as the driver's does. Whoever calls it from a thread reads its counts and cells from the same thread.
 - **What is known of the ROM comes from its definitions.** Which column belongs to a reading of the pressure sensor is `from_map` in the pack (see [[Definition packs]]). Where no frame can be placed in a table, `FrameReader.ProblemOf` says why in words, and so does each frame that is of that table (`FrameReading.Problem`). `FrameReader.Problem` is the reason when it is so for every fuel table of the ROM; without one, the table in use can still be one that cannot be placed. `FrameReader.TellsTable` says whether the frames tell the cam.
-- **Two things only the user can say**: what the voltage at the oxygen sensor input means in lambda (`FrameReader.Lambda`, which a `SensorCurve` gives), and which table is in use where the frames do not tell (`FrameReader.WhenNotTold`). Without the first no reading is counted.
+- **Two things only the user can say**: what the voltage at the oxygen sensor input means in lambda (`FrameReader.Sensor`, a `SensorCurve`), and which table is in use where the frames do not tell (`FrameReader.WhenNotTold`). Without the first no reading is counted.
 - **One thing the user can allow**: `FrameReader.ValveTellsTable` takes the VTEC valve for the table in the lists that have the valve and no flag of the table. It is wrong where the oil pressure does not follow the valve, so it is off. The reader has no clock; the feed leaves out the table for half a second after the valve has moved.
 - **The PC's clock is given to the feed** as a `TimeProvider`, so a test moves it by hand.
 

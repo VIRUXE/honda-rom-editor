@@ -28,6 +28,9 @@ public readonly record struct Sample {
     /// </summary>
     public required double? Lambda { get; init; }
 
+    /// <summary>Whether there is no reading because the sensor was not measuring: at its end stop, unplugged, warming up or on a fault.</summary>
+    public bool NotMeasuring { get; init; }
+
     /// <summary>How far the throttle is open, in percent.</summary>
     public required double Throttle { get; init; }
 

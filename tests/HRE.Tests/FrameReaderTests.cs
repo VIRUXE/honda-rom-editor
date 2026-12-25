@@ -104,14 +104,20 @@ public class FrameReaderTests {
     }
 
     [Fact]
-    public void LambdaIsWhatTheCallerMakesOfTheSensorsInput() {
+    public void LambdaIsWhatTheUsersSensorMakesOfItsInput() {
         var frame = Frame(Stream, ("o2", 51));
         // The frame has a voltage, and nothing says which sensor gives it.
         Assert.Null(new FrameReader(Stream, SmallRom.Image, OneCam).Read(frame).Lambda);
-        var wideband = new FrameReader(Stream, SmallRom.Image, OneCam) { Lambda = count => count == 0 ? null : 0.7 + count / 510.0 };
+        var sensor = new SensorCurve("Bench", [new(0, 0.7), new(5, 1.2)]);
+        var wideband = new FrameReader(Stream, SmallRom.Image, OneCam) { Sensor = sensor };
         Assert.Equal(0.8, wideband.Read(frame).Lambda!.Value, 6);
-        Assert.Null(wideband.Read(Frame(Stream)).Lambda);
-        Assert.Null(new FrameReader(Common, SmallRom.Image, OneCam) { Lambda = _ => 1 }.Read(Frame(Common)).Lambda);
+        Assert.False(wideband.Read(frame).NotMeasuring);
+        // At 0 V it is unplugged.
+        Assert.Equal((null, true), (wideband.Read(Frame(Stream)).Lambda, wideband.Read(Frame(Stream)).NotMeasuring));
+        // A frame without the voltage says nothing of the sensor, and nor does one nobody named a sensor for.
+        var without = new FrameReader(Common, SmallRom.Image, OneCam) { Sensor = sensor }.Read(Frame(Common));
+        Assert.Equal((null, false), (without.Lambda, without.NotMeasuring));
+        Assert.False(new FrameReader(Stream, SmallRom.Image, OneCam).Read(Frame(Stream)).NotMeasuring);
     }
 
     [Fact]
@@ -361,9 +367,10 @@ public class FrameReaderTests {
 
     [Fact]
     public void AReadingBecomesASample() {
-        var reader = new FrameReader(Stream, SmallRom.Image, OneCam) { Lambda = _ => 0.95 };
-        var sample = Assert.NotNull(reader.Read(Frame(Stream, ("injector", 700))).At(12.5));
+        var reader = new FrameReader(Stream, SmallRom.Image, OneCam) { Sensor = new SensorCurve("Bench", [new(0, 0.95), new(5, 0.95)]) };
+        var sample = Assert.NotNull(reader.Read(Frame(Stream, ("injector", 700), ("o2", 51))).At(12.5));
         Assert.Equal((12.5, 3000, 0.95, null, null), (sample.Time, sample.Rpm, sample.Lambda, sample.FuelCut, sample.ClosedLoop));
+        Assert.Equal((false, true), (sample.NotMeasuring, Assert.NotNull(reader.Read(Frame(Stream)).At(1)).NotMeasuring));
         Assert.Equal(2.5, sample.Row!.Value, 4);
         Assert.Equal(87.7, sample.Coolant!.Value, 0.1);
         // Without a place it is still a sample; without engine speed or throttle it is none.

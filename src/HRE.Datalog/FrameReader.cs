@@ -49,6 +49,9 @@ public readonly record struct FrameReading {
 
     public required double? Lambda { get; init; }
 
+    /// <summary>Whether <see cref="FrameReader.Sensor"/> was not measuring: at an end of its curve, warming up or on a fault. There is no lambda then.</summary>
+    public required bool NotMeasuring { get; init; }
+
     /// <summary>Whether the ECU kept the injectors shut.</summary>
     public required bool? FuelCut { get; init; }
 
@@ -72,6 +75,7 @@ public readonly record struct FrameReading {
         Col = Col,
         Rpm = rpm,
         Lambda = Lambda,
+        NotMeasuring = NotMeasuring,
         Throttle = throttle,
         Coolant = Coolant,
         FuelCut = FuelCut,
@@ -199,13 +203,13 @@ public sealed class FrameReader {
     private (string Id, int Bit, string Other)? TableFlag => camFlag ?? (ValveTellsTable ? lateValve : null);
 
     /// <summary>
-    /// What makes lambda of the value "o2", the voltage at the ECU's oxygen sensor input as the
-    /// ECU stores it (one byte, about 51 to the volt). Null, the default, gives no lambda: the
-    /// factory sensor only says rich or lean, and no ROM says that another one is wired there.
-    /// For the user who knows that a wideband is, and its scale; it gives null for no reading, and
-    /// what it gives that is no lambda (zero, less, infinite, not a number) is taken for none too.
+    /// The sensor that makes lambda of the value "o2", the voltage at the ECU's oxygen sensor
+    /// input as the ECU stores it (one byte, about 51 to the volt). Null, the default, gives no
+    /// lambda: the factory sensor only says rich or lean, and no ROM says that another one is
+    /// wired there. For the user who knows that a wideband is, and which. What its offset makes
+    /// zero or less of is taken for no reading.
     /// </summary>
-    public Func<int, double?>? Lambda { get; init; }
+    public SensorCurve? Sensor { get; init; }
 
     /// <summary>The table the user says is in use, taken where a frame does not tell: an engine with its VTEC valve unplugged only ever uses the low-cam one.</summary>
     public ParamDef? WhenNotTold {
@@ -218,6 +222,8 @@ public sealed class FrameReader {
         var table = Problem is null ? InUse(frame) ?? WhenNotTold : null;
         var problem = table is null ? Problem : ProblemOf(table);
         var place = table is null || problem is not null ? null : PlaceIn(table, frame);
+        var o2 = Sensor is null ? null : Value(frame, "o2");
+        var lambda = o2 is { } count ? Sensor!.OfCount(count) : null;
         return new FrameReading {
             Place = problem is not null ? FramePlace.NotPossible
                 : table is null ? FramePlace.TableNotKnown
@@ -231,7 +237,8 @@ public sealed class FrameReader {
             Rpm = Value(frame, "rpm_period") is { } period ? DatalogLayout.Rpm(period) : null,
             Throttle = Value(frame, "tps") is { } tps ? Percent(tps) : null,
             Coolant = Value(frame, "ect") is { } ect ? Conversions.Display(Conversion.Temperature, 1, 0, ect) : null,
-            Lambda = Lambda is { } lambda && Value(frame, "o2") is { } o2 && lambda(o2) is { } made && made > 0 && double.IsFinite(made) ? made : null,
+            Lambda = lambda > 0 ? lambda : null,
+            NotMeasuring = o2 is not null && lambda is null,
             FuelCut = Cut(frame),
             // No value of any protocol has been identified as the state of the closed loop.
             ClosedLoop = null,

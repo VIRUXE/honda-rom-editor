@@ -5,11 +5,14 @@ namespace HRE.Datalog;
 /// <summary>One row of the table a maker gives for a wideband controller's output.</summary>
 public readonly record struct CurvePoint(double Volts, double Lambda);
 
+/// <summary>Voltages, both ends included, at which a controller does not say a mixture, and what it says instead, in words for the user.</summary>
+public sealed record UnmeasuredSpan(double From, double To, string Why);
+
 /// <summary>
 /// What the voltage of an oxygen sensor's output means in lambda: a straight line from each point
-/// to the next, and beyond the first and the last the lambda of that point. <see cref="OfCount"/>
-/// is what <see cref="FrameReader.Lambda"/> takes. No sensor's curve is in the program: it comes
-/// from the user, who knows what is wired to the ECU's oxygen sensor input.
+/// to the next. At the first and the last point and beyond them the sensor is at its end stop,
+/// unplugged or on a fault, and what it gives is no reading; nor is it in the spans of
+/// <see cref="NotMeasuring"/>. This is what <see cref="FrameReader.Sensor"/> takes.
 /// </summary>
 public sealed class SensorCurve {
     /// <summary>
@@ -26,6 +29,7 @@ public sealed class SensorCurve {
     private const double StepVolts = 0.1, StepNear = 0.02, StepSlope = 0.05;
 
     private readonly CurvePoint[] points;
+    private readonly UnmeasuredSpan[] notMeasuring = [];
 
     /// <summary>The curve through <paramref name="points"/>, which <see cref="ProblemOf"/> has nothing against.</summary>
     public SensorCurve(string name, IReadOnlyList<CurvePoint> points) {
@@ -42,6 +46,12 @@ public sealed class SensorCurve {
     public double Offset {
         get;
         init => field = double.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "the offset is a number");
+    }
+
+    /// <summary>Where the output says something else than a mixture, as while the sensor warms up. The ends of the curve need not be named here.</summary>
+    public IReadOnlyList<UnmeasuredSpan> NotMeasuring {
+        get => notMeasuring;
+        init => notMeasuring = value.All(s => s.From <= s.To) ? [.. value] : throw new ArgumentException("a span goes from a voltage to one that is not lower", nameof(value));
     }
 
     /// <summary>
@@ -62,18 +72,27 @@ public sealed class SensorCurve {
         return null;
     }
 
-    /// <summary>Lambda at this voltage, the offset added. Nothing is rounded.</summary>
-    public double At(double volts) {
-        if (volts <= points[0].Volts) return points[0].Lambda + Offset;
-        for (var n = 1; n < points.Length; n++) {
-            var (from, to) = (points[n - 1], points[n]);
-            if (volts <= to.Volts) return from.Lambda + (to.Lambda - from.Lambda) * (volts - from.Volts) / (to.Volts - from.Volts) + Offset;
-        }
-        return points[^1].Lambda + Offset;
+    /// <summary>Lambda at this voltage, the offset added and nothing rounded; null where the sensor does not measure, and for a voltage that is not a number.</summary>
+    public double? At(double volts) {
+        // Not a number is neither above the one nor below the other.
+        if (!(volts > points[0].Volts && volts < points[^1].Volts)) return null;
+        if (notMeasuring.Any(s => volts >= s.From && volts <= s.To)) return null;
+        var n = 1;
+        while (volts > points[n].Volts) n++;
+        var (from, to) = (points[n - 1], points[n]);
+        return from.Lambda + (to.Lambda - from.Lambda) * (volts - from.Volts) / (to.Volts - from.Volts) + Offset;
     }
 
-    /// <summary>Lambda of the value "o2" of a frame, one byte. What an offset makes zero or less of is for the reader to refuse.</summary>
-    public double? OfCount(int count) => At(count * VoltsPerCount);
+    /// <summary>
+    /// Lambda of the value "o2" of a frame, one byte; null where the sensor does not measure. What
+    /// an offset makes zero or less of is for the reader to refuse.
+    /// </summary>
+    public double? OfCount(int count) {
+        // The byte is cut off and not rounded: the voltage is from this one to just below that of
+        // the next count, and a sensor that stands still at its last point may be anywhere in there.
+        var (low, next) = (count * VoltsPerCount, (count + 1) * VoltsPerCount);
+        return points[^1].Volts < next || notMeasuring.Any(s => s.From >= low && s.From < next) ? null : At(low);
+    }
 
     private bool IsStep() {
         for (var from = 0; from < points.Length; from++) {

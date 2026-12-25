@@ -49,8 +49,8 @@ public class DatalogFeedTests {
         MaxLambda = null,
     };
 
-    /// <summary>A lambda of 1 at 100 counts, for a wideband somebody wired to the input.</summary>
-    private static double? Wideband(int count) => count == 0 ? null : count / 100.0;
+    /// <summary>A wideband somebody wired to the input: a lambda of 1 at 100 counts, a line from a hundredth at 1 count to its end at 255.</summary>
+    private static readonly SensorCurve Wideband = new("Bench", [new(5 / 255.0, 0.01), new(5, 2.55)]);
 
     /// <summary>1000 rpm, row 1 of the low cam's table and row 0 of the high cam's, at one of its columns.</summary>
     private static byte[] Ectune(int map, int o2, bool high = false, int injector = 700) => SmallRom.Frame(EctuneDriver.FullFrame,
@@ -61,7 +61,7 @@ public class DatalogFeedTests {
 
     private static (DatalogFeed Feed, HandClock Clock, QueueDriver Driver) Feed(FuelTables? tables, SampleSettings? settings = null) {
         var (clock, driver) = (new HandClock(), new QueueDriver());
-        var reader = new FrameReader(driver.Layout, SmallRom.Image, tables) { Lambda = Wideband };
+        var reader = new FrameReader(driver.Layout, SmallRom.Image, tables) { Sensor = Wideband };
         return (new DatalogFeed(driver, reader, settings ?? Plain, clock), clock, driver);
     }
 
@@ -102,26 +102,28 @@ public class DatalogFeedTests {
     }
 
     [Theory]
-    [InlineData(0.0)]
-    [InlineData(-0.5)]
-    [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
-    [InlineData(double.NegativeInfinity)]
-    public void WhatIsNoLambdaIsNoReading(double made) {
-        // A scale that runs below zero at 20 counts, and one that divides by zero there.
+    [InlineData(20, SampleOutcome.NoReading)]        // 0.2 less 0.5: an offset that makes no lambda of it
+    [InlineData(50, SampleOutcome.NoReading)]        // zero, or as good as
+    [InlineData(1, SampleOutcome.NotMeasuring)]      // the first point of the curve
+    [InlineData(0, SampleOutcome.NotMeasuring)]      // unplugged
+    [InlineData(255, SampleOutcome.NotMeasuring)]    // the last point, the end stop
+    public void WhatIsNoLambdaIsCountedOnceByItsReasonAndTheFrameSaysTheRest(int o2, SampleOutcome expected) {
         var (clock, driver) = (new HandClock(), new QueueDriver());
-        var reader = new FrameReader(driver.Layout, SmallRom.Image, Tables) { Lambda = count => count == 20 ? made : count / 100.0 };
+        var reader = new FrameReader(driver.Layout, SmallRom.Image, Tables) { Sensor = new SensorCurve("Bench", Wideband.Points) { Offset = -0.5001 } };
         var feed = new DatalogFeed(driver, reader, Plain, clock);
-        var outcomes = new List<SampleOutcome>();
-        foreach (var o2 in new[] { 100, 20, 100 }) {
-            driver.Frames.Enqueue(Ectune(Column1, o2));
+        var pairs = new List<PairedReading?>();
+        foreach (var (count, map) in new[] { (150, Column1), (o2, Column2), (150, Column1) }) {
+            driver.Frames.Enqueue(Ectune(map, count));
             var result = feed.Read();
-            Assert.Equal(o2 == 20 ? null : 1.0, result.Reading!.Value.Lambda);
-            outcomes.Add(result.Sample!.Value.Outcome);
+            Assert.Equal(count == o2, result.Reading!.Value.Lambda is null);
+            Assert.Equal(count == o2 && expected == SampleOutcome.NotMeasuring, result.Reading.Value.NotMeasuring);
+            if (count == o2) Assert.Equal(new SampleResult(expected, null), result.Sample);
+            pairs.Add(result.Sample!.Value.Pair);
             clock.Pass(100);
         }
-        // The frame says where the engine was all the same.
-        Assert.Equal([SampleOutcome.NoOperatingPoint, SampleOutcome.NoReading, SampleOutcome.Counted], outcomes);
+        // The frame says where the engine was all the same: the last mixture was made halfway from its column to the next.
+        Assert.Equal(1.5, Assert.NotNull(pairs[2]).Col, 4);
+        Assert.Equal((1, 1, 1), (feed.Count(SampleOutcome.NoOperatingPoint), feed.Count(expected), feed.Count(SampleOutcome.Counted)));
         Assert.Equal((3, 1), (feed.Count(ReadOutcome.Good), feed.Cells(SmallRom.Low).Samples));
     }
 
@@ -150,7 +152,7 @@ public class DatalogFeedTests {
     /// <summary>What became of frames that say this of the valve, one at each of these times in ms.</summary>
     private static (DatalogFeed Feed, List<FeedResult> Results) ByValve(IEnumerable<(int At, bool Open)> frames, bool asked = true, bool said = false) {
         var (clock, driver) = (new HandClock(), new QueueDriver(WithValve));
-        var reader = new FrameReader(WithValve, SmallRom.Image, Tables) { Lambda = Wideband, ValveTellsTable = asked, WhenNotTold = said ? SmallRom.Low : null };
+        var reader = new FrameReader(WithValve, SmallRom.Image, Tables) { Sensor = Wideband, ValveTellsTable = asked, WhenNotTold = said ? SmallRom.Low : null };
         var feed = new DatalogFeed(driver, reader, Plain, clock);
         var (results, now) = (new List<FeedResult>(), 0);
         foreach (var (at, open) in frames) {
@@ -276,7 +278,7 @@ public class DatalogFeedTests {
         var plan = HreLogging.Plan(image)!;
         var (clock, driver) = (new HandClock(), new HreStreamDriver(link, plan));
         // Its frames do not tell the cam, so the ROM is taken to have one table.
-        var reader = new FrameReader(plan.Layout, SmallRom.Image, new FuelTables(SmallRom.Low)) { Lambda = Wideband };
+        var reader = new FrameReader(plan.Layout, SmallRom.Image, new FuelTables(SmallRom.Low)) { Sensor = Wideband };
         return (new DatalogFeed(driver, reader, settings ?? Plain, clock), clock, driver);
     }
 

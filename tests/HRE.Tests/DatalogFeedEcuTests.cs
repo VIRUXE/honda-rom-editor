@@ -64,6 +64,9 @@ public class DatalogFeedEcuTests(ITestOutputHelper output) {
         }
     }
 
+    /// <summary>A made-up sensor that gives this lambda at every voltage of the input.</summary>
+    private static readonly SensorCurve Bench098 = new("Bench", [new(-1, 0.98), new(6, 0.98)]);
+
     /// <summary>A feed on a ROM that runs on the virtual ECU, whose engine the test sets.</summary>
     private sealed class Bench : IDisposable {
         private readonly VirtualEcu ecu;
@@ -83,7 +86,7 @@ public class DatalogFeedEcuTests(ITestOutputHelper output) {
             } while (opening.Driver is null);
             Driver = opening.Driver;
             Tables = FuelTables.Of(defs)!;
-            Reader = new FrameReader(Driver.Layout, Image, Tables) { Lambda = _ => 0.98, WhenNotTold = told ? null : Tables.Low, ValveTellsTable = valve };
+            Reader = new FrameReader(Driver.Layout, Image, Tables) { Sensor = Bench098, WhenNotTold = told ? null : Tables.Low, ValveTellsTable = valve };
             Feed = new DatalogFeed(Driver, Reader, new SampleSettings());
         }
 
