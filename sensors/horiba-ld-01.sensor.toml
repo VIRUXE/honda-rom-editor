@@ -1,0 +1,11 @@
+id = "horiba-ld-01"
+name = "Horiba Lambda Checker LD-01"
+doc = "The lambda meter LD-01 by Horiba."
+output = "The 0 to 5 V output. What it can be set to was not found."
+source_kind = "program"
+source = "CROME 1.7.6, wideband.ini, the section Horiba Lamda Checker LD-01"
+unit = "lambda"
+points = [[0, 0.6], [5, 1.6]]
+notices = [
+    "No document of Horiba's with this output was found. This is the curve the tuning program CROME uses.",
+]

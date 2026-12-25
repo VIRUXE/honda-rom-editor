@@ -4,7 +4,7 @@ using HRE.Definitions;
 
 namespace HRE.Tests;
 
-/// <summary>Sensor files (<c>*.sensor.toml</c>), and those in <c>sensors/</c> against what their makers print (issue 22).</summary>
+/// <summary>Sensor files (<c>*.sensor.toml</c>), and those in <c>sensors/</c> against what their makers print, or the program they are from uses (issue 22).</summary>
 public class SensorsTests {
     private const string Full = """
         id = "bench"
@@ -121,15 +121,13 @@ public class SensorsTests {
     [Fact]
     public void EveryShippedSensorReadsAndSaysWhereItsCurveIsFrom() {
         Assert.Equal(
-            ["14point7-spartan-3", "14point7-spartan-3-lite", "aem-30-2300", "aem-30-4110", "aem-30-4110-narrowband", "aem-x-series", "fjo-cwc0002", "innovate-lc-1", "innovate-lc-2",
-                "motec-plm", "plx-m-300", "plx-sm-afr", "tech-edge-2j", "tech-edge-3a1", "tech-edge-diy-wb", "zeitronix-zt-2", "zeitronix-zt-3"],
+            ["14point7-jaw", "14point7-spartan-3", "14point7-spartan-3-lite", "aem-30-2300", "aem-30-4110", "aem-30-4110-narrowband", "aem-x-series", "fjo-cwc0002", "horiba-ld-01", "innovate-lc-1", "innovate-lc-2",
+                "motec-plm", "narrowband-stock", "plx-m-300", "plx-sm-afr", "tech-edge-2j", "tech-edge-3a1", "tech-edge-diy-wb", "zeitronix-zt-2", "zeitronix-zt-2-before-2010", "zeitronix-zt-3"],
             Shipped.Value.Select(s => s.Id).Order(StringComparer.Ordinal));
         Assert.All(Shipped.Value, sensor => {
             Assert.False(string.IsNullOrWhiteSpace(sensor.Output));
             Assert.False(string.IsNullOrWhiteSpace(sensor.Source));
-            Assert.Equal(CurveSource.Maker, sensor.SourceKind);
-            Assert.StartsWith("https://", sensor.Url, StringComparison.Ordinal);
-            // No correction of ours on what the maker says.
+            // No correction of ours on what the source says.
             Assert.Equal(0, sensor.Curve.Offset);
             // Every one of them says something around lambda 1, and nothing when it is unplugged from the ECU.
             Assert.Contains(Enumerable.Range(0, 256), count => sensor.Curve.OfCount(count) is > 0.98 and < 1.02);
@@ -140,8 +138,34 @@ public class SensorsTests {
     }
 
     [Fact]
-    public void OnlyTheNarrowbandAmongThemWarns() =>
-        Assert.Equal(["aem-30-4110-narrowband"], Shipped.Value.Where(s => s.Curve.Warning is not null).Select(s => s.Id));
+    public void AShippedCurveIsItsMakersOrSaysWhichProgramItIsFrom() {
+        Assert.Equal(["14point7-jaw", "horiba-ld-01", "narrowband-stock", "zeitronix-zt-2-before-2010"],
+            Shipped.Value.Where(s => s.SourceKind == CurveSource.Program).Select(s => s.Id).Order(StringComparer.Ordinal));
+        Assert.All(Shipped.Value, sensor => {
+            if (sensor.SourceKind == CurveSource.Program) {
+                var program = sensor.Source!.Split(' ')[0];
+                Assert.Contains(program, (string[])["CROME", "eCtune", "Uberdata"]);
+                Assert.Contains(sensor.Notices, n => n.Contains($"This is the curve the tuning program {program} uses", StringComparison.Ordinal));
+            } else {
+                Assert.Equal(CurveSource.Maker, sensor.SourceKind);
+                Assert.StartsWith("https://", sensor.Url, StringComparison.Ordinal);
+            }
+        });
+    }
+
+    [Fact]
+    public void OnlyTheNarrowbandsAmongThemWarn() =>
+        Assert.Equal(["aem-30-4110-narrowband", "narrowband-stock"], Shipped.Value.Where(s => s.Curve.Warning is not null).Select(s => s.Id).Order(StringComparer.Ordinal));
+
+    /// <summary>0 to 1 V is 0 to 51 counts. Where the factory sensor says only lean or only rich there is no number.</summary>
+    [Fact]
+    public void TheFactorySensorHasNoNumberAtItsTwoEnds() {
+        var stock = Shipped.Value.Single(s => s.Id == "narrowband-stock").Curve;
+        Assert.Equal((null, null, null, null), (stock.At(0.1), stock.At(0.2), stock.At(0.8), stock.At(0.9)));
+        // Count 10 is 0.196 to 0.216 V and count 40 is 0.784 to 0.804 V: each reaches into an end.
+        Assert.Equal(Enumerable.Range(11, 29), Enumerable.Range(0, 256).Where(count => stock.OfCount(count) is not null));
+        Assert.All(Enumerable.Range(11, 29), count => Assert.InRange(stock.OfCount(count)!.Value, 0.9, 1.1));
+    }
 
     /// <summary>
     /// What the maker's document prints for a voltage, typed in from it and not from the file.
@@ -196,6 +220,25 @@ public class SensorsTests {
         // From 0.51 to 4.47 V. Its lean end is a lambda of 1.23, which no limit would find.
         Assert.Equal(Enumerable.Range(26, 203), Enumerable.Range(0, 256).Where(count => xSeries.OfCount(count) is not null));
     }
+
+    /// <summary>What the program a curve is from makes of a voltage, typed in or worked out by hand from its table.</summary>
+    [Theory]
+    [InlineData("narrowband-stock", 0.25, 1.05)]           // 0 V = 1.30, 0.30 V = 1.00
+    [InlineData("narrowband-stock", 0.5, 1)]
+    [InlineData("narrowband-stock", 0.75, 0.95)]           // 0.70 V = 1.00, 1.00 V = 0.70
+    [InlineData("horiba-ld-01", 0.5, 0.7)]
+    [InlineData("horiba-ld-01", 2, 1)]
+    [InlineData("horiba-ld-01", 4.5, 1.5)]
+    [InlineData("14point7-jaw", 1.28, 0.87)]
+    [InlineData("14point7-jaw", 1.47, 1)]
+    [InlineData("14point7-jaw", 2.02, 1.37)]
+    [InlineData("zeitronix-zt-2-before-2010", 0.706, 10.40 / 14.7)]   // the table for counts 36, 64, 102, 127 and 140
+    [InlineData("zeitronix-zt-2-before-2010", 1.255, 11.44 / 14.7)]
+    [InlineData("zeitronix-zt-2-before-2010", 2, 13.15 / 14.7)]
+    [InlineData("zeitronix-zt-2-before-2010", 2.49, 1)]
+    [InlineData("zeitronix-zt-2-before-2010", 2.745, 16.41 / 14.7)]
+    public void AShippedSensorGivesWhatTheProgramItIsFromMakesOfIt(string id, double volts, double lambda) =>
+        Assert.Equal(lambda, Shipped.Value.Single(s => s.Id == id).Curve.At(volts)!.Value, 0.0011);
 
     private static bool Near(double a, double b) => Math.Abs(a - b) < 1e-12;
 }

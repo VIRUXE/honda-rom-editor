@@ -1,0 +1,16 @@
+id = "narrowband-stock"
+name = "Factory oxygen sensor (narrowband)"
+doc = "The oxygen sensor the car left the factory with, which says rich or lean and gives 0 to 1 V."
+output = "The signal wire of the sensor."
+source_kind = "program"
+source = "CROME 1.7.6, wideband.ini, the section Stock Narrow-Band"
+unit = "lambda"
+points = [[0, 1.3], [0.3, 1], [0.7, 1], [1, 0.7]]
+not_measuring = [
+    { from = 0, to = 0.2, why = "the sensor only says lean, not how lean" },
+    { from = 0.8, to = 1, why = "the sensor only says rich, not how rich" },
+]
+notices = [
+    "No curve of a maker's was found for this sensor. This is the curve the tuning program CROME uses.",
+    "Such a sensor tells rich from lean. How rich or how lean it does not say, so at its two ends there is no reading, and between them the number is only good for being close to lambda 1.",
+]

@@ -1,0 +1,17 @@
+id = "zeitronix-zt-2-before-2010"
+name = "Zeitronix Zt-2, before model 2010"
+doc = "The wideband controller Zt-2 by Zeitronix, of the models before 2010, whose output is not a straight line."
+output = "The wideband output, the curved one."
+source_kind = "program"
+source = "Uberdata 1.70, L1H1_AF.ASM, the table ZT_AF_Table"
+unit = "afr"
+stoich = 14.7
+points = [
+    [0.294, 9.80], [0.314, 9.90], [0.509, 10.17], [0.804, 10.53], [1.000, 10.83], [1.098, 11.00],
+    [1.255, 11.44], [1.451, 11.83], [1.765, 12.55], [2.039, 13.26], [2.490, 14.70], [2.510, 14.70],
+    [2.647, 15.60], [2.804, 16.90], [2.961, 18.50], [3.000, 18.80], [3.118, 19.90],
+]
+notices = [
+    "Zeitronix shows this output only as a small graph. This is the curve the tuning program Uberdata uses; it was compared with the graph.",
+    "The curve ends at 3.12 V, an AFR of 19.9. The output goes on, and what it says there is no reading.",
+]
