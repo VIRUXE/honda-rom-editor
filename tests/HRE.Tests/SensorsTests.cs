@@ -11,6 +11,7 @@ public class SensorsTests {
         name = "Bench sensor"
         doc = "A sensor for the test."
         output = "The red wire."
+        source_kind = "maker"
         source = "A manual"
         url = "https://example.com/manual.pdf"
         unit = "afr"
@@ -31,7 +32,7 @@ public class SensorsTests {
     public void ReadsEveryKey() {
         var sensor = Sensors.Parse(Full);
         Assert.Equal(("bench", "Bench sensor", "A sensor for the test.", "The red wire."), (sensor.Id, sensor.Name, sensor.Doc, sensor.Output));
-        Assert.Equal(("A manual", "https://example.com/manual.pdf"), (sensor.Source, sensor.Url));
+        Assert.Equal((CurveSource.Maker, "A manual", "https://example.com/manual.pdf"), (sensor.SourceKind, sensor.Source, sensor.Url));
         Assert.Equal(["First notice.", "Second notice."], sensor.Notices);
         Assert.Equal(("Bench sensor", -0.02), (sensor.Curve.Name, sensor.Curve.Offset));
         Assert.Equal([0.5, 2.5, 4], sensor.Curve.Points.Select(p => p.Volts));
@@ -43,9 +44,9 @@ public class SensorsTests {
     }
 
     [Fact]
-    public void AUsersFileNeedsNoMoreThanANameAUnitAndPoints() {
-        var sensor = Sensors.Parse("id = \"a\"\nname = \"A\"\ndoc = \"Mine.\"\nunit = \"lambda\"\npoints = [[0, 0.5], [5, 1.5]]\n");
-        Assert.Equal((null, null, null), (sensor.Output, sensor.Source, sensor.Url));
+    public void AUsersFileNeedsNoMoreThanANameWhoseCurveItIsAUnitAndPoints() {
+        var sensor = Sensors.Parse("id = \"a\"\nname = \"A\"\ndoc = \"Mine.\"\nsource_kind = \"own\"\nunit = \"lambda\"\npoints = [[0, 0.5], [5, 1.5]]\n");
+        Assert.Equal((null, CurveSource.Own, null, null), (sensor.Output, sensor.SourceKind, sensor.Source, sensor.Url));
         Assert.Empty(sensor.Notices);
         Assert.Equal(1, sensor.Curve.At(2.5)!.Value, 12);
     }
@@ -70,6 +71,10 @@ public class SensorsTests {
     [InlineData("from = 1,", "from = 2,", "`not_measuring`: `from` must not be above `to`")]
     [InlineData("why = \"warming up\"", "reason = \"warming up\"", "`not_measuring` has no key `reason`")]
     [InlineData(", why = \"warming up\"", "", "missing `why`")]
+    [InlineData("source_kind = \"maker\"", "", "missing `source_kind`")]
+    [InlineData("source_kind = \"maker\"", "source_kind = \"crome\"", "unknown source_kind `crome`; expected maker, program or own")]
+    [InlineData("source = \"A manual\"", "", "`source` must say which document or which program the points are from")]
+    [InlineData("source_kind = \"maker\"\nsource = \"A manual\"", "source_kind = \"program\"\nsource = \" \"", "`source` must say which document or which program the points are from")]
     [InlineData("offset =", "ofset =", "unknown key `ofset`")]
     [InlineData("\"bench\"", "\"My Bench\"", "`id` = `My Bench`")]
     [InlineData("\"Bench sensor\"", "\" \"", "`name` must not be empty")]
@@ -122,6 +127,7 @@ public class SensorsTests {
         Assert.All(Shipped.Value, sensor => {
             Assert.False(string.IsNullOrWhiteSpace(sensor.Output));
             Assert.False(string.IsNullOrWhiteSpace(sensor.Source));
+            Assert.Equal(CurveSource.Maker, sensor.SourceKind);
             Assert.StartsWith("https://", sensor.Url, StringComparison.Ordinal);
             // No correction of ours on what the maker says.
             Assert.Equal(0, sensor.Curve.Offset);

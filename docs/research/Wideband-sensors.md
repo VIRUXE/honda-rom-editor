@@ -12,6 +12,8 @@ One file for a sensor, `<id>.sensor.toml`, in `sensors/`, copied beside the prog
 id = "aem-x-series"
 name = "AEM X-Series inline 30-0310"
 doc = "The inline wideband controller 30-0310 of the X-Series by AEM, a box in the cable without a gauge."
+source_kind = "maker"
+source = "Instruction manual 10-0310, page 6"
 unit = "afr"
 stoich = 14.65
 points = [[0.5, 8.50], [4.5, 18.00]]
@@ -28,7 +30,9 @@ not_measuring = [{ from = 0, to = 0.5, why = "the sensor is not ready" }]
 | `offset` | Optional: what is added to every reading, in lambda |
 | `not_measuring` | Optional: voltages `from` and `to`, both included, at which the output is no mixture, and `why` |
 | `output` | Optional: which output of the controller, at which setting, the points are for |
-| `source`, `url` | Optional: the document the points are from. Every file that ships has both |
+| `source_kind` | Whose curve it is: `"maker"`, the sensor's maker gives it; `"program"`, another tuning program uses it and nothing of the maker's was found; `"own"`, whoever wrote the file measured it or set the output so. It has to be there |
+| `source` | The document, or the program and its file, the points are from. Required unless they are `"own"` |
+| `url` | Optional: where the document was read |
 | `notices` | Optional: what a user has to know |
 
 An unknown key is refused. The unit has to be said because 14.7 typed where lambda is meant would otherwise be a curve like any other; a curve that lies wholly above a lambda of 5 or below 0.3 is refused too, as one in the other unit than it says. Both ends of a curve are no reading whether `not_measuring` names them or not.

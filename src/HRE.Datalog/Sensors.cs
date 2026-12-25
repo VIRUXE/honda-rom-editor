@@ -5,10 +5,23 @@ namespace HRE.Datalog;
 /// <summary>
 /// A sensor or its controller, as somebody wires it to the ECU's oxygen sensor input.
 /// <see cref="Doc"/> says which one it is and <see cref="Output"/> which of its outputs, at which
-/// setting, <see cref="Curve"/> is for. <see cref="Source"/> is the maker's document the curve is
-/// from, <see cref="Url"/> where it was read, and <see cref="Notices"/> are things to tell the user.
+/// setting, <see cref="Curve"/> is for. <see cref="SourceKind"/> says whose curve it is,
+/// <see cref="Source"/> the document or the file it is from, <see cref="Url"/> where that was read,
+/// and <see cref="Notices"/> are things to tell the user.
 /// </summary>
-public sealed record SensorDef(string Id, string Name, string Doc, string? Output, string? Source, string? Url, IReadOnlyList<string> Notices, SensorCurve Curve);
+public sealed record SensorDef(string Id, string Name, string Doc, string? Output, CurveSource SourceKind, string? Source, string? Url, IReadOnlyList<string> Notices, SensorCurve Curve);
+
+/// <summary>Whose word there is for a sensor's curve.</summary>
+public enum CurveSource {
+    /// <summary>The sensor's maker gives it.</summary>
+    Maker,
+
+    /// <summary>Another tuning program uses it, and nothing of the maker's was found.</summary>
+    Program,
+
+    /// <summary>Whoever wrote the file measured it, or set the output so.</summary>
+    Own,
+}
 
 /// <summary>Sensor files (<c>*.sensor.toml</c>).</summary>
 public static class Sensors {
@@ -20,7 +33,7 @@ public static class Sensors {
     /// </summary>
     private const double NoLambdaAbove = 5, NoLambdaBelow = 0.3;
 
-    private static readonly string[] Keys = ["id", "name", "doc", "output", "source", "url", "unit", "stoich", "points", "offset", "not_measuring", "notices"];
+    private static readonly string[] Keys = ["id", "name", "doc", "output", "source_kind", "source", "url", "unit", "stoich", "points", "offset", "not_measuring", "notices"];
 
     /// <exception cref="HreFormatException">The text is no sensor file, or its points make no curve; the message says why.</exception>
     public static SensorDef Parse(string text) {
@@ -32,6 +45,15 @@ public static class Sensors {
         if (string.IsNullOrWhiteSpace(name)) throw new HreFormatException("`name` must not be empty");
         var doc = TomlReader.String(root, "doc");
         if (string.IsNullOrWhiteSpace(doc)) throw new HreFormatException("`doc` must not be empty");
+
+        var kind = TomlReader.String(root, "source_kind") switch {
+            "maker" => CurveSource.Maker,
+            "program" => CurveSource.Program,
+            "own" => CurveSource.Own,
+            var other => throw new HreFormatException($"unknown source_kind `{other}`; expected maker, program or own"),
+        };
+        var source = TomlReader.OptionalString(root, "source");
+        if (kind != CurveSource.Own && string.IsNullOrWhiteSpace(source)) throw new HreFormatException("`source` must say which document or which program the points are from; points of your own have `source_kind` = \"own\"");
 
         // What a value is divided by to be lambda.
         var unit = TomlReader.String(root, "unit");
@@ -49,7 +71,7 @@ public static class Sensors {
         if (points.All(p => p.Lambda > NoLambdaAbove)) throw new HreFormatException("`points`: no engine runs at such a lambda; if these are AFR, `unit` must be \"afr\"");
         if (points.All(p => p.Lambda < NoLambdaBelow)) throw new HreFormatException("`points`: no engine runs at such an AFR; if these are lambda, `unit` must be \"lambda\"");
 
-        return new SensorDef(id, name, doc, TomlReader.OptionalString(root, "output"), TomlReader.OptionalString(root, "source"), TomlReader.OptionalString(root, "url"),
+        return new SensorDef(id, name, doc, TomlReader.OptionalString(root, "output"), kind, source, TomlReader.OptionalString(root, "url"),
             TomlReader.Strings(root, "notices"),
             new SensorCurve(name, points) {
                 Offset = TomlReader.OptionalDouble(root, "offset") ?? 0,
