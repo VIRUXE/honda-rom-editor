@@ -47,8 +47,10 @@ An unknown key is refused. The unit has to be said because 14.7 typed where lamb
 | Innovate LC-2 | AFR, 14.7 | The same | Analog output 1 (yellow), factory setting | LC-2 manual, sections 2.2, 5.3.1 and 5.3.2, [copy](https://sdda.semadata.org/Standard/Auto%20Meter/LC-2_Manual.pdf) |
 | AEM gauge 30-4110 | AFR and lambda, 14.64 | 0 V = 10.00, 4.99 V = 19.98 | Switch at P0, as it comes, or P1 | Installation Instructions for 30-4110, tables 2 and 3, [copy](https://images.carid.com/aem/custom-gauges/pdf/30-4110-installation-instructions.pdf) |
 | The same, as a narrowband | Lambda | 35 points from 0.07 to 0.905 V | Switch at P4 | The same, table 3 |
+| AEM controllers 30-2300 and 30-2301 | AFR and lambda, 14.64 | 33 points from 0 to 4.99 V, not a straight line | The 0 to 5 V output, orange, and blue for the second sensor | Installation Instructions 10-2300 Rev 4 of 2003, page 7, [copy](https://www.bmotorsports.com/download/products/o2/30-2300_30-2301.pdf) |
 | AEM X-Series inline 30-0310 | AFR and lambda, 14.65 | 0.5 V = 8.50, 4.5 V = 18.00 | The analog output | Instruction manual 10-0310 of 29 September 2015, page 6, [copy](https://bar-tek.com/media/80/e9/29/1706516779/30-0310-X-Series-Inline-Wideband-UEGO-Sensor-Controller.pdf) |
 | PLX SM-AFR | AFR and lambda, 14.7 | 2 x volts + 10 | The 0 to 5 V wideband output | SM-AFR Manual V5.1, [PLX](https://cdn.shopify.com/s/files/1/0054/6786/5134/files/PLX-AFRManualV5_1_1.pdf) |
+| PLX M-300 | AFR and lambda, 14.7 | The same | The 0 to 5 V linear wideband output | M-300 TE User's Guide, the specifications, [copy](https://www.manualsdir.com/manuals/570357/plx-devices-m-300-te.html?page=4) |
 | Zeitronix Zt-2, model 2010 | AFR, 14.7 | 2 x volts + 9.6 | White wire, factory setting | Zt-2 Model 2010 instructions, [Zeitronix](https://www.zeitronix.com/installation/Zt-2_Model2010_Instructions.pdf) |
 | Zeitronix Zt-3 | AFR, 14.7 | The same | White wire, factory setting | Zt-3 instructions, [Zeitronix](https://www.zeitronix.com/installation/Zt-3%20Instructions.pdf) |
 | FJO CWC0002 | AFR, 14.7 | 26 points from 0.81 to 3.10 V | The analog output | Installation guide MWI0002 revision I, section 8, [Internet Archive](https://web.archive.org/web/20040522031536/http://fjoinc.com:80/PDFs/MWI0002%20rev%20I%20(WBO2%20Controller%20with%20RPM&AUX%20Installation%20Manual).pdf) |
@@ -62,6 +64,7 @@ What was worked out and not read:
 
 - **FJO CWC0002**: the table in the guide ends at AFR 15.00 and leaves out 14.75. Those points, 14.75 and 16 to 20, were read off the graph beside it. Read the same way, the graph agrees with the table within 0.01 V.
 - **The ratio of Innovate, Zeitronix, FJO and Tech Edge** is not always printed next to the curve. Innovate's follows from the two ends given in both units (7.35 is 0.5), FJO's from its own table (14.7 is 1.00), the others' from their statement that 14.7 is lambda 1.
+- **AEM 30-2300**: the points are the AFR of its table, which has more digits than the lambda beside it.
 - **X-Series**: the table of the manual rounds; the points are its two ends, and its formula, 2.3750 x volts + 7.3125, is the line through them.
 
 ## What the output says outside measurement
@@ -72,12 +75,13 @@ What was worked out and not read:
 | Innovate LC-2 | 0 V while it warms up and on an error, unless changed | `not_measuring`; also the end of the curve |
 | Innovate LC-1 | A voltage that can be programmed. The manual does not state one from the factory without contradicting itself | A notice |
 | AEM 30-4110 | 2.35 V with the sensor unplugged | A notice |
+| AEM 30-2300 and 30-2301 | 4.00 V with the sensor unplugged | A notice |
 | PLX SM-AFR | 2.30 to 2.40 V with the sensor unplugged and at the start of the warm-up, 5 V in air | A notice; 5 V is the end of the curve |
 | MoTeC PLM | A voltage that can be set, while it is not active or the output is disabled | A notice |
 | Tech Edge DIY-WB | About 4 V in free air | A notice; 4 V is beyond the end of the curve |
 | The others | Nothing was found | |
 
-**An unplugged AEM 30-4110 or PLX cannot be told from an engine at lambda 1.** The voltage lies in the middle of the curve. Leaving it out would leave out the readings around lambda 1 of every sensor that works, so it is said to the user and not filtered.
+**An unplugged AEM 30-4110, AEM 30-2300 or PLX SM-AFR cannot be told from an engine at lambda 1.** The voltage lies in the middle of the curve. Leaving it out would leave out the readings around lambda 1 of every sensor that works, so it is said to the user and not filtered.
 
 ## Against CROME's list
 
@@ -100,6 +104,6 @@ Where they differ, a sensor whose output was set to CROME's curve needs a file o
 - **A factory narrowband.** Makers give a voltage for rich and one for lean, 800 to 1000 mV and 100 to 200 mV in [NTK's leaflet](https://ngksparkplugs.com/wp-content/uploads/2019/04/Oxygen-Sensors.pdf), and no curve between. The imitation of the AEM 30-4110 is the only table of a maker that was found. It is one maker's idea of such a sensor, and its name says so.
 - **Horiba LD-01**, which CROME offers: no document of the maker's with the output was found.
 - **The curved output of the Zeitronix Zt-2 before 2010**, which CROME offers: the maker shows a graph of 600 by 195 pixels, too coarse to read points off.
-- **The older AEM gauges and inline controllers** (30-4100, 30-2310, 30-0300): their documents could not be opened. That theirs is the same line as that of the 30-4110 is likely and was not checked.
+- **AEM 30-4100 and 30-2310** have no file of their own. The manual of the gauge [30-4100](https://documents.aemelectronics.com/techlibrary_30-4100_digital_wideband_uego_gauge.pdf) prints the line of the 30-4110, 0 V = 10.00 and 4.99 V = 19.98, and that of the inline controller [30-2310](https://documents.aemelectronics.com/techlibrary_30-2310_inline_wideband_uego_controller.pdf) the line of the X-Series, 2.375 x volts + 7.3125. The files of those two serve. Unplugged, the 30-4100 stands at 2.35 V like the 30-4110; the manual of the 30-2310 gives no voltage for a sensor that does not measure.
 - **The load of the ECU's input.** FJO asks for 1 megohm or more and Tech Edge for more than 100 kilohms. What the oxygen sensor input of these ECUs loads an output with was not measured, and a load too heavy reads richer than it is.
 - **Outputs against a ground of their own.** AEM's X-Series and Tech Edge's WBlin give the voltage between two wires. The ECU's input measures against its own ground.

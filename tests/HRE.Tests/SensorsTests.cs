@@ -121,8 +121,8 @@ public class SensorsTests {
     [Fact]
     public void EveryShippedSensorReadsAndSaysWhereItsCurveIsFrom() {
         Assert.Equal(
-            ["14point7-spartan-3", "14point7-spartan-3-lite", "aem-30-4110", "aem-30-4110-narrowband", "aem-x-series", "fjo-cwc0002", "innovate-lc-1", "innovate-lc-2",
-                "motec-plm", "plx-sm-afr", "tech-edge-2j", "tech-edge-3a1", "tech-edge-diy-wb", "zeitronix-zt-2", "zeitronix-zt-3"],
+            ["14point7-spartan-3", "14point7-spartan-3-lite", "aem-30-2300", "aem-30-4110", "aem-30-4110-narrowband", "aem-x-series", "fjo-cwc0002", "innovate-lc-1", "innovate-lc-2",
+                "motec-plm", "plx-m-300", "plx-sm-afr", "tech-edge-2j", "tech-edge-3a1", "tech-edge-diy-wb", "zeitronix-zt-2", "zeitronix-zt-3"],
             Shipped.Value.Select(s => s.Id).Order(StringComparer.Ordinal));
         Assert.All(Shipped.Value, sensor => {
             Assert.False(string.IsNullOrWhiteSpace(sensor.Output));
@@ -158,9 +158,15 @@ public class SensorsTests {
     [InlineData("aem-30-4110-narrowband", 0.6, 0.990)]
     [InlineData("aem-30-4110-narrowband", 0.41, 1.008)]
     [InlineData("aem-30-4110-narrowband", 0.1, 1.093)]
+    [InlineData("aem-30-2300", 4.06, 1)]                   // 14.64 AFR
+    [InlineData("aem-30-2300", 2.5, 11.15 / 14.64)]        // a straight line from its ends would give 0.95
+    [InlineData("aem-30-2300", 4.84, 18.19 / 14.64)]
+    [InlineData("aem-30-2300", 0.31, 8.64 / 14.64)]
     [InlineData("aem-x-series", 3, 0.985)]                 // 0.1621 x volts + 0.4990
     [InlineData("aem-x-series", 0.51, 0.582)]
     [InlineData("aem-x-series", 4.49, 1.227)]
+    [InlineData("plx-m-300", 0.001, 0.68)]
+    [InlineData("plx-m-300", 4.999, 1.36)]
     [InlineData("plx-sm-afr", 2.35, 1)]
     [InlineData("plx-sm-afr", 0.001, 0.68)]
     [InlineData("plx-sm-afr", 4.999, 1.36)]

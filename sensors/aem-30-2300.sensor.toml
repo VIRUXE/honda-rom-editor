@@ -1,0 +1,20 @@
+id = "aem-30-2300"
+name = "AEM controller 30-2300 and 30-2301"
+doc = "The wideband controllers 30-2300, for two sensors, and 30-2301, for one, by AEM, of 2003."
+output = "The 0 to 5 V output: the orange wire, or the blue one for the second sensor."
+source_kind = "maker"
+source = "Installation Instructions for 30-2300 Dual Channel and 30-2301 Single Channel O2 Sensor Controller, 10-2300 Rev 4, page 7"
+url = "https://www.bmotorsports.com/download/products/o2/30-2300_30-2301.pdf"
+unit = "afr"
+stoich = 14.64
+points = [
+    [0.00, 8.41], [0.16, 8.52], [0.31, 8.64], [0.47, 8.81], [0.62, 8.98], [0.78, 9.09],
+    [0.94, 9.26], [1.09, 9.44], [1.25, 9.61], [1.40, 9.78], [1.56, 9.95], [1.72, 10.12],
+    [1.87, 10.29], [2.03, 10.47], [2.18, 10.69], [2.34, 10.92], [2.50, 11.15], [2.65, 11.38],
+    [2.81, 11.67], [2.96, 11.95], [3.12, 12.24], [3.28, 12.58], [3.43, 12.92], [3.59, 13.27],
+    [3.74, 13.67], [3.90, 14.13], [4.06, 14.64], [4.21, 15.21], [4.37, 15.84], [4.52, 16.53],
+    [4.68, 17.27], [4.84, 18.19], [4.99, 19.44],
+]
+notices = [
+    "With the sensor unplugged the output is at 4.00 V, which also stands for lambda 1. Such readings cannot be told from real ones.",
+]

@@ -1,0 +1,10 @@
+id = "plx-m-300"
+name = "PLX M-300"
+doc = "The wideband gauge M-300 of the M-Series by PLX Devices."
+output = "The 0 to 5 V linear wideband output."
+source_kind = "maker"
+source = "M-300 TE User's Guide, the specifications"
+url = "https://www.manualsdir.com/manuals/570357/plx-devices-m-300-te.html?page=4"
+unit = "afr"
+stoich = 14.7
+points = [[0, 10], [5, 20]]

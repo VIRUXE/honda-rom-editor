@@ -47,7 +47,7 @@ So `FrameReader` gives no lambda, every sample ends as `NoReading`, and nothing 
 - **`Offset`**, in lambda, is added to every reading, for a controller that is known to be off. It is 0 unless set.
 - **A curve that hardly changes around lambda 1 carries a warning.** That is the shape of a narrowband sensor: the voltage goes from one end to the other while lambda stays near 1, so it says rich or lean and not how much. The curve is used all the same if the user wants it. The limit is a judgement: more than a fifth of the curve's voltages within 0.02 of lambda 1. The one narrowband table a maker gives that was found, the output of an AEM gauge that imitates one, has 44 % of them there; a wideband has 3 to 6 %.
 
-**The curves of fifteen sensors and outputs ship with the program**, one file each in `sensors/`, read by `Sensors`. Each is from the maker's document, and a user can add a file for another. The format, the sources and what no source was found for are in [Wideband sensors](Wideband-sensors.md).
+**The curves of seventeen sensors and outputs ship with the program**, one file each in `sensors/`, read by `Sensors`. Each is from the maker's document, and a user can add a file for another. The format, the sources and what no source was found for are in [Wideband sensors](Wideband-sensors.md).
 
 ## The column
 
