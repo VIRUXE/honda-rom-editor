@@ -150,14 +150,15 @@ public class DatalogFeedTests {
     private static readonly DatalogLayout WithValve = new([("rpm_period", 2), ("map", 1), ("tps", 1), ("o2", 1), ("ram_022", 1), ("ram_114", 1)]);
 
     /// <summary>What became of frames that say this of the valve, one at each of these times in ms.</summary>
-    private static (DatalogFeed Feed, List<FeedResult> Results) ByValve(IEnumerable<(int At, bool Open)> frames, bool asked = true, bool said = false) {
+    private static (DatalogFeed Feed, List<FeedResult> Results) ByValve(IEnumerable<(int At, bool Open)> frames, bool asked = true, bool said = false, int? clearAt = null, FuelTables? tables = null) {
         var (clock, driver) = (new HandClock(), new QueueDriver(WithValve));
-        var reader = new FrameReader(WithValve, SmallRom.Image, Tables) { Sensor = Wideband, ValveTellsTable = asked, WhenNotTold = said ? SmallRom.Low : null };
+        var reader = new FrameReader(WithValve, SmallRom.Image, tables ?? Tables) { Sensor = Wideband, ValveTellsTable = asked, WhenNotTold = said ? SmallRom.Low : null };
         var feed = new DatalogFeed(driver, reader, Plain, clock);
         var (results, now) = (new List<FeedResult>(), 0);
         foreach (var (at, open) in frames) {
             clock.Pass(at - now);
             now = at;
+            if (at == clearAt) feed.Clear();
             driver.Frames.Enqueue(SmallRom.Frame(WithValve, ("rpm_period", 1875), ("map", Column1), ("tps", 0x7F), ("o2", 100), ("ram_022", open ? 1 : 0)));
             results.Add(feed.Read());
         }
@@ -194,6 +195,36 @@ public class DatalogFeedTests {
         // A hole of half a second or less does not start it again.
         (_, results) = ByValve([(0, false), (500, false), (1000, false), (1501, false)]);
         Assert.Equal([false, true, true, false], results.Select(r => r.Reading!.Value.Place == FramePlace.InTable));
+    }
+
+    [Theory]
+    [InlineData(800, new[] { 5, 6, 7, 8, 9, 15, 16, 17, 18, 19 })]     // still since 0 s: the table is known in the next frame
+    [InlineData(1200, new[] { 5, 6, 7, 8, 9, 15, 16, 17, 18, 19 })]    // moved at 1.0 s: not before 1.5, and not later
+    public void ClearingDoesNotForgetWhenTheValveMoved(int clearAt, int[] known) {
+        var (feed, results) = ByValve(Enumerable.Range(0, 20).Select(n => (n * 100, n >= 10)), clearAt: clearAt);
+        Assert.Equal(known, Enumerable.Range(0, 20).Where(n => results[n].Reading!.Value.Place == FramePlace.InTable));
+        // The counts are those of the frames since.
+        Assert.Equal((20 - clearAt / 100, known.Count(n => n * 100 >= clearAt)), (feed.Count(ReadOutcome.Good), feed.Count(FramePlace.InTable)));
+    }
+
+    [Fact]
+    public void WhileTheTableIsNotKnownNothingIsSaidAgainstOne() {
+        // The high cam's table is one no frame can be placed in, which is no matter as long as it may be the other's.
+        var tables = new FuelTables(SmallRom.Low, SmallRom.High with { ColAxis = SmallRom.High.ColAxis with { FromMap = null } });
+        var (_, results) = ByValve(Enumerable.Range(0, 6).Select(n => (n * 100, true)), tables: tables);
+        Assert.All(results.Take(5), r => Assert.Equal((FramePlace.TableNotKnown, null, null), (r.Reading!.Value.Place, r.Reading.Value.Table, r.Reading.Value.Problem)));
+        var settled = results[5].Reading!.Value;
+        Assert.Equal((FramePlace.NotPossible, tables.High), (settled.Place, settled.Table));
+        Assert.Contains("which column of Fuel Map (High Cam)", settled.Problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FramesFurtherApartThanTheHoleThatIsBridgedAreNotCounted() {
+        // 0.25 s is bridged and more is not, so at 0.4 s nothing has a place.
+        var (feed, _) = ByValve(Enumerable.Range(0, 100).Select(n => (n * 400, false)));
+        Assert.Equal((0, 100), (feed.Count(SampleOutcome.Counted), feed.Count(SampleOutcome.NoOperatingPoint)));
+        (feed, _) = ByValve(Enumerable.Range(0, 100).Select(n => (n * 250, false)));
+        Assert.Equal((97, 3), (feed.Count(SampleOutcome.Counted), feed.Count(SampleOutcome.NoOperatingPoint)));
     }
 
     [Fact]

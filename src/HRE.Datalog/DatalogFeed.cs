@@ -139,7 +139,12 @@ public sealed class DatalogFeed {
         return time - since >= ValveSettles ? reading : reading with { Place = FramePlace.TableNotKnown, Problem = null, Table = null, Row = null, Col = null };
     }
 
-    /// <summary>Forgets every reading and every count. The driver goes on where it is.</summary>
+    /// <summary>
+    /// Forgets every reading and every count. The driver goes on where it is, and when the valve
+    /// last moved is still known: that is of the engine and not of the readings. So the table
+    /// stays known where the valve has been still, and stays unknown for the rest of the half
+    /// second where it has just moved.
+    /// </summary>
     public void Clear() {
         foreach (var (_, cells) in tables) cells.Clear();
         pipeline?.Clear();
