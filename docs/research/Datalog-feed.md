@@ -40,7 +40,14 @@ So `FrameReader` gives no lambda, every sample ends as `NoReading`, and nothing 
 - **`Offset`**, in lambda, is added to every reading, for a controller that is known to be off. It is 0 unless set.
 - **A curve that is flat around lambda 1 carries a warning.** That is the shape of a narrowband sensor: the voltage goes from one end to the other while lambda stays near 1, so it says rich or lean and not how much. The curve is used all the same if the user wants it. Flat is, by judgement: a stretch of 0.1 V or more within 0.02 of lambda 1, on which lambda changes by less than 0.05 a volt. A sensor written down with a single point at 1 and slopes to both sides is not found out by that.
 
-**No sensor's curve is in the program.** The user types one in. To ship any, the maker's own data for it would be needed.
+**A `wideband.ini` can be read** (`SensorIni`), the file a CROME user has next to that program. It holds a section for each sensor, with `voltN` and `lambdaN` for each point.
+
+- The points are taken in the order of N, as many as there are. Numbers have a decimal point whatever the language of the PC.
+- A `lambda` without a number is taken for `lambda0` where that is missing. The file CROME installs has that slip in one of its sections.
+- A section that makes no curve is given back with the reason: a voltage without its lambda, a point that is there twice, something that is no number, voltages that do not rise. The other sections are read all the same.
+- What is no point of a sensor is passed over. The formulas CROME keeps for some sensors in `wideband.js` are not read.
+
+**No sensor's curve is in the program.** Curves come from the user's file or are typed in. To ship any, the maker's own data for it would be needed.
 
 ## The column
 
