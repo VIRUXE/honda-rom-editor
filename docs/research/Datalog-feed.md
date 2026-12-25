@@ -1,10 +1,10 @@
 # From the frames to the pipeline
 
-What stands between a datalog driver and the [sample pipeline](Sample-pipeline.md) ([#22](https://github.com/VIRUXE/honda-rom-editor/issues/22)): how a frame becomes a place in a fuel table, which fuel table, by which clock, and what the frames of each protocol cannot say. The code is `FrameReader`, `FuelTables` and `DatalogFeed` of `HRE.Datalog`, and `from_map` in the definition packs.
+What stands between a datalog driver and the [sample pipeline](Sample-pipeline.md) ([#22](https://github.com/VIRUXE/honda-rom-editor/issues/22)): how a frame becomes a place in a fuel table, which fuel table, by which clock, and what the frames of each protocol cannot say. The code is `FrameReader`, `FuelTables`, `SensorCurve`, `SensorIni` and `DatalogFeed` of `HRE.Datalog`, and `from_map` in the definition packs.
 
 Four kinds of statement are kept apart here:
 
-- **Arithmetic**, checked by `FrameReaderTests`, `DatalogFeedTests`, `MapStepTests` and `SamplePlaceTests` against figures worked out by hand.
+- **Arithmetic**, checked by `FrameReaderTests`, `DatalogFeedTests`, `SensorCurveTests`, `SensorIniTests`, `MapStepTests` and `SamplePlaceTests` against figures worked out by hand.
 - **Seen on the emulator**: a ROM ran on the virtual ECU, and what the frame or the ECU's RAM said was compared. `DatalogFeedEcuTests` does it again for thirteen images: eight through the driver, and five, one for each pack that has none among the seven, with the engine speed and the pressure taken from the ECU's RAM.
 - **Read in the listing**: the instructions say so, and nobody has seen it happen.
 - **Judgement**: a choice.
@@ -236,5 +236,6 @@ held;       5;  rpm=2500 map=50 tps=20 speed=60 in_gear vtec_pressure
 
 - Nothing was tried on a car, with a real adapter or with a wideband. In the tests on the virtual ECU lambda is a made-up constant, so they show where a reading is counted and not that a reading is right.
 - The sensor of the emulator is not the factory one: its 100 kPa reads `66`. The way from the reading to the column does not depend on that, the pressures in kPa do.
+- How long the oil pressure takes to follow the valve in a car, and that the converter of a real ECU ends at 5 V, are taken as said above and were not measured.
 - Whether bit 5 of `114` and `11C` ever is set on a healthy engine was not seen.
 - `JoeyBuiltB16.bin` of the corpus cannot be logged: its list has an address twice, and `CromeLogging.Qd2` fails on it with an exception.
