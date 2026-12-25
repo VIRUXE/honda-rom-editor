@@ -1,0 +1,12 @@
+id = "motec-plm"
+name = "MoTeC PLM"
+doc = "The Professional Lambda Meter PLM by MoTeC."
+output = "The analog output with the configuration for M8 and M800 ECUs."
+source = "PLM User Manual, Analog Output, the configuration for the M8 and M800 ECU"
+url = "https://www.manualsdir.com/manuals/322362/motec-plm.html?page=5"
+unit = "lambda"
+points = [[0, 0.500], [5, 1.750]]
+notices = [
+    "The manual names no setting as the one from the factory. The output has to be set to this configuration.",
+    "While it does not measure, the output is at a voltage that can be set, the Default Output. Unless that is 0 or 5 V, such readings cannot be told from real ones.",
+]

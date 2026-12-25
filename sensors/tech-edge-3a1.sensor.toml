@@ -1,0 +1,13 @@
+id = "tech-edge-3a1"
+name = "Tech Edge 3A1"
+doc = "The wideband controller 3A1 of the WBo2 series by Tech Edge."
+output = "WBlin, the linear wideband output, with the default mapping."
+source = "The WBo2 3A1 page of the maker, the linear wideband output"
+url = "https://www.wbo2.com/3a1/default.htm"
+unit = "afr"
+stoich = 14.7
+points = [[0, 9], [5, 19]]
+notices = [
+    "The output is a pair of wires, and the voltage is between the two.",
+    "The mapping can be changed. This curve is only for one nobody has changed.",
+]

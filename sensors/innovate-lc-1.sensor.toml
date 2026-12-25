@@ -1,0 +1,12 @@
+id = "innovate-lc-1"
+name = "Innovate LC-1"
+doc = "The wideband controller LC-1 by Innovate Motorsports."
+output = "Analog output 2, the brown wire, as the factory programs it."
+source = "LC-1 Digital Air/Fuel Ratio (Lambda) Sensor Controller Manual, version 1.5 of 16 March 2006, sections 6.5 and 7.9"
+url = "https://www.racedom.com/media/catalog/down/LC-1_Manual.pdf"
+unit = "afr"
+stoich = 14.7
+points = [[0, 7.35], [5, 22.39]]
+notices = [
+    "Both ends of the output and the voltage during warm-up and on an error can be changed with the maker's program. This curve is only for an output nobody has changed.",
+]

@@ -1,0 +1,11 @@
+id = "14point7-spartan-3"
+name = "14point7 Spartan 3"
+doc = "The wideband controller Spartan 3 by 14point7."
+output = "The high performance linear output, as the factory programs it."
+source = "Spartan 3 User Manual, 24 November 2021"
+url = "https://cdn.shopify.com/s/files/1/0189/1312/files/Spartan_3_User_Manual_05f586d2-18ff-4d86-b72b-8c1d7818e26d.pdf"
+unit = "lambda"
+points = [[0, 0.68], [5, 1.36]]
+notices = [
+    "The output can be changed by a command. This curve is only for one nobody has changed.",
+]

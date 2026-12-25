@@ -1,0 +1,16 @@
+id = "aem-x-series"
+name = "AEM X-Series inline 30-0310"
+doc = "The inline wideband controller 30-0310 of the X-Series by AEM, a box in the cable without a gauge."
+output = "The analog output, 0.5 to 4.5 V. It has no other setting."
+source = "30-0310 X-Series Inline Wideband UEGO Sensor Controller, Instruction Manual, document 10-0310 of 29 September 2015, page 6"
+url = "https://bar-tek.com/media/80/e9/29/1706516779/30-0310-X-Series-Inline-Wideband-UEGO-Sensor-Controller.pdf"
+unit = "afr"
+stoich = 14.65
+points = [[0.5, 8.50], [4.5, 18.00]]
+not_measuring = [
+    { from = 0, to = 0.5, why = "the sensor is not ready" },
+    { from = 4.5, to = 5, why = "the controller reports a sensor error" },
+]
+notices = [
+    "The output is a pair of wires, and the voltage is between the two.",
+]

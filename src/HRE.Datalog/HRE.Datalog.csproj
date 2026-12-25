@@ -7,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="..\HRE.Core\HRE.Core.csproj" />
     <ProjectReference Include="..\HRE.Comms\HRE.Comms.csproj" />
+    <ProjectReference Include="..\HRE.Definitions\HRE.Definitions.csproj" />
   </ItemGroup>
 
 </Project>

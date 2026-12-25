@@ -88,6 +88,26 @@ internal static class TomlReader {
         };
     }
 
+    /// <summary>A number, also written as an integer. TOML's <c>inf</c> and <c>nan</c> are refused.</summary>
+    public static double Double(TomlTable table, string key) =>
+        table.TryGetValue(key, out var value) ? AsDouble(value, key) : throw Missing(key);
+
+    public static double? OptionalDouble(TomlTable table, string key) =>
+        table.TryGetValue(key, out var value) ? AsDouble(value, key) : null;
+
+    /// <summary>An array of pairs of numbers, <c>[[1, 2], [3, 4]]</c>.</summary>
+    public static IReadOnlyList<(double First, double Second)> Pairs(TomlTable table, string key) {
+        if (!table.TryGetValue(key, out var value)) throw Missing(key);
+        if (value is not TomlArray array || !array.All(item => item is TomlArray { Count: 2 })) throw new HreFormatException($"`{key}` must be an array of pairs of numbers");
+        return [.. array.Cast<TomlArray>().Select(pair => (AsDouble(pair[0], key), AsDouble(pair[1], key)))];
+    }
+
+    private static double AsDouble(object? value, string key) => value switch {
+        double d when double.IsFinite(d) => d,
+        long l => l,
+        _ => throw new HreFormatException($"`{key}` must be a number"),
+    };
+
     public static long AsInteger(object? value, string key, long min, long max) {
         var n = value switch {
             long l => l,

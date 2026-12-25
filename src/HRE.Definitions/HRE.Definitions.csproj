@@ -8,6 +8,10 @@
     <PackageReference Include="Tomlyn" Version="2.11.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="HRE.Datalog" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
   </PropertyGroup>

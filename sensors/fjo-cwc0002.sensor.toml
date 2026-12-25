@@ -1,0 +1,18 @@
+id = "fjo-cwc0002"
+name = "FJO CWC0002"
+doc = "The wideband controller CWC0002 by FJO Racing Products."
+output = "The analog output. It has no other setting."
+source = "CWC0002 Wideband Oxygen Sensor Controller Installation Guide, MWI0002 revision I, section 8. AFR 14.75 and 16 to 20 are read off the graph there, the others are in its table"
+url = "https://web.archive.org/web/20040522031536/http://fjoinc.com:80/PDFs/MWI0002%20rev%20I%20(WBO2%20Controller%20with%20RPM&AUX%20Installation%20Manual).pdf"
+unit = "afr"
+stoich = 14.7
+points = [
+    [0.81, 10.00], [0.91, 10.25], [1.01, 10.50], [1.11, 10.75], [1.21, 11.00], [1.31, 11.25],
+    [1.42, 11.50], [1.52, 11.75], [1.61, 12.00], [1.71, 12.25], [1.80, 12.50], [1.88, 12.75],
+    [1.97, 13.00], [2.06, 13.25], [2.14, 13.50], [2.22, 13.75], [2.30, 14.00], [2.38, 14.25],
+    [2.45, 14.50], [2.50, 14.75], [2.54, 15.00], [2.68, 16.00], [2.80, 17.00], [2.91, 18.00],
+    [3.00, 19.00], [3.10, 20.00],
+]
+notices = [
+    "The maker asks for an input of 1 megohm or more. An input that loads the output more gives a lower voltage, and so a richer reading.",
+]

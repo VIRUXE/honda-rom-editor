@@ -1,0 +1,12 @@
+id = "plx-sm-afr"
+name = "PLX SM-AFR"
+doc = "The wideband module SM-AFR by PLX Devices."
+output = "The 0 to 5 V wideband output."
+source = "Setting up the SM-AFR, SM-AFR Manual V5.1"
+url = "https://cdn.shopify.com/s/files/1/0054/6786/5134/files/PLX-AFRManualV5_1_1.pdf"
+unit = "afr"
+stoich = 14.7
+points = [[0, 10], [5, 20]]
+notices = [
+    "With the sensor unplugged and at the start of the warm-up the output is at 2.30 to 2.40 V, which also stands for lambda 1. Such readings cannot be told from real ones.",
+]

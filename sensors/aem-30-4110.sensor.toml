@@ -1,0 +1,12 @@
+id = "aem-30-4110"
+name = "AEM gauge 30-4110"
+doc = "The gauge type wideband controller 30-4110 by AEM, with a digital display."
+output = "The 0 to 5 V output with the switch at position P0, as it comes, or P1."
+source = "Installation Instructions for 30-4110 Gauge-Type UEGO Controller, tables 2 and 3"
+url = "https://images.carid.com/aem/custom-gauges/pdf/30-4110-installation-instructions.pdf"
+unit = "afr"
+stoich = 14.64
+points = [[0, 10.00], [4.99, 19.98]]
+notices = [
+    "With the sensor unplugged the output is at 2.35 V, which also stands for lambda 1. Such readings cannot be told from real ones.",
+]

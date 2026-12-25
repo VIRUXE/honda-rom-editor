@@ -1,0 +1,12 @@
+id = "zeitronix-zt-2"
+name = "Zeitronix Zt-2, model 2010"
+doc = "The wideband controller Zt-2 by Zeitronix, from model 2010 on."
+output = "The linear wideband output, the white wire, as the factory programs it."
+source = "Zt-2 Wideband Air/Fuel Ratio Meter and Datalogging System, Model 2010 with LSU 4.9 O2 Sensor, instructions"
+url = "https://www.zeitronix.com/installation/Zt-2_Model2010_Instructions.pdf"
+unit = "afr"
+stoich = 14.7
+points = [[0, 9.6], [5, 19.6]]
+notices = [
+    "Models before 2010 have another output, which is not a straight line. This curve is not for it.",
+]

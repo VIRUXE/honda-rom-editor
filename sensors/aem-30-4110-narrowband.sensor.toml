@@ -1,0 +1,18 @@
+id = "aem-30-4110-narrowband"
+name = "AEM gauge 30-4110, as a narrowband"
+doc = "The gauge type wideband controller 30-4110 by AEM, set to imitate a narrowband sensor of 0 to 1 V."
+output = "The output with the switch at position P4."
+source = "Installation Instructions for 30-4110 Gauge-Type UEGO Controller, table 3"
+url = "https://images.carid.com/aem/custom-gauges/pdf/30-4110-installation-instructions.pdf"
+unit = "lambda"
+points = [
+    [0.070, 1.264], [0.071, 1.247], [0.072, 1.230], [0.073, 1.212], [0.074, 1.195], [0.075, 1.178],
+    [0.076, 1.161], [0.077, 1.144], [0.083, 1.127], [0.091, 1.110], [0.100, 1.093], [0.113, 1.076],
+    [0.137, 1.059], [0.170, 1.042], [0.240, 1.025], [0.410, 1.008], [0.600, 0.990], [0.700, 0.973],
+    [0.750, 0.956], [0.775, 0.939], [0.800, 0.922], [0.820, 0.905], [0.830, 0.888], [0.840, 0.871],
+    [0.850, 0.854], [0.860, 0.837], [0.870, 0.820], [0.880, 0.803], [0.890, 0.786], [0.900, 0.768],
+    [0.901, 0.751], [0.902, 0.734], [0.903, 0.717], [0.904, 0.700], [0.905, 0.683],
+]
+notices = [
+    "This is the table of the imitation, not of a factory sensor. Position P0 gives the mixture itself.",
+]

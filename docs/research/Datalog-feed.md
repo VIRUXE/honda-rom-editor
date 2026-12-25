@@ -1,10 +1,10 @@
 # From the frames to the pipeline
 
-What stands between a datalog driver and the [sample pipeline](Sample-pipeline.md) ([#22](https://github.com/VIRUXE/honda-rom-editor/issues/22)): how a frame becomes a place in a fuel table, which fuel table, by which clock, and what the frames of each protocol cannot say. The code is `FrameReader`, `FuelTables`, `SensorCurve` and `DatalogFeed` of `HRE.Datalog`, and `from_map` in the definition packs.
+What stands between a datalog driver and the [sample pipeline](Sample-pipeline.md) ([#22](https://github.com/VIRUXE/honda-rom-editor/issues/22)): how a frame becomes a place in a fuel table, which fuel table, by which clock, and what the frames of each protocol cannot say. The code is `FrameReader`, `FuelTables`, `SensorCurve`, `Sensors` and `DatalogFeed` of `HRE.Datalog`, and `from_map` in the definition packs.
 
 Four kinds of statement are kept apart here:
 
-- **Arithmetic**, checked by `FrameReaderTests`, `DatalogFeedTests`, `SensorCurveTests`, `MapStepTests` and `SamplePlaceTests` against figures worked out by hand.
+- **Arithmetic**, checked by `FrameReaderTests`, `DatalogFeedTests`, `SensorCurveTests`, `SensorsTests`, `MapStepTests` and `SamplePlaceTests` against figures worked out by hand.
 - **Seen on the emulator**: a ROM ran on the virtual ECU, and what the frame or the ECU's RAM said was compared. `DatalogFeedEcuTests` does it again for thirteen images: eight through the driver, and five, one for each pack that has none among the seven, with the engine speed and the pressure taken from the ECU's RAM.
 - **Read in the listing**: the instructions say so, and nobody has seen it happen.
 - **Judgement**: a choice.
@@ -47,7 +47,7 @@ So `FrameReader` gives no lambda, every sample ends as `NoReading`, and nothing 
 - **`Offset`**, in lambda, is added to every reading, for a controller that is known to be off. It is 0 unless set.
 - **A curve that hardly changes around lambda 1 carries a warning.** That is the shape of a narrowband sensor: the voltage goes from one end to the other while lambda stays near 1, so it says rich or lean and not how much. The curve is used all the same if the user wants it. The limit is a judgement: more than a fifth of the curve's voltages within 0.02 of lambda 1. The one narrowband table a maker gives that was found, the output of an AEM gauge that imitates one, has 44 % of them there; a wideband has 3 to 6 %.
 
-**No sensor's curve is in the program.** Curves are typed in by the user. To ship any, the maker's own data for it would be needed.
+**The curves of fifteen sensors and outputs ship with the program**, one file each in `sensors/`, read by `Sensors`. Each is from the maker's document, and a user can add a file for another. The format, the sources and what no source was found for are in [Wideband sensors](Wideband-sensors.md).
 
 ## The column
 

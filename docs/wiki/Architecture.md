@@ -63,13 +63,14 @@ The drivers share one interface, `IDatalogDriver`: the layout of a frame, `Conne
 
 ## From a driver to the cells
 
-`HRE.Datalog` holds what lies between a driver and the cells of a fuel table. It refers to `HRE.Comms` for the frames and to `HRE.Core` for the tables, and to nothing of the window. The drivers do not know of it, and `HRE.Comms` still needs no other project.
+`HRE.Datalog` holds what lies between a driver and the cells of a fuel table. It refers to `HRE.Comms` for the frames, to `HRE.Core` for the tables and to `HRE.Definitions` for reading its sensor files, and to nothing of the window. The drivers do not know of it, and `HRE.Comms` still needs no other project.
 
 | Type | What it does |
 |---|---|
 | `FuelTables` | Finds the fuel tables among the parameters of a ROM: one for each cam, and the second set of eCtune |
 | `FrameReader` | Says what a frame means: the fuel table in use, the place in it, engine speed, throttle, coolant, fuel cut, and the correction by the oxygen sensor where a frame has it. What the frame does not tell is null, and why it has no place is said |
 | `SensorCurve` | What the voltage of a wideband means in lambda, by the points of its table, and at which voltages it does not measure |
+| `Sensors` | Reads the sensor files (`sensors/*.sensor.toml`), each a named sensor with its curve and the maker's document it is from |
 | `DatalogFeed` | Owns the driver, the pipeline and an accumulator for each fuel table. Each call of `Read` asks for one frame and returns what became of it; it counts the outcomes |
 
 - **The feed has no thread and no timer.** Its `Read` waits as long as the driver's does. Whoever calls it from a thread reads its counts and cells from the same thread.
